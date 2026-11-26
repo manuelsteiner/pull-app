@@ -1,0 +1,170 @@
+# PULL for iPhone: screens, flows, open questions
+
+Design only. The mockup is `pull-app-prototype.html` (open it in a browser; the
+controls on the right drive the machine, the conditions and the jumps). It
+follows `pull-hub/design/pull-design-spec.md`: same tokens (dark and light),
+one family in two weights with tabular numbers, units on the baseline, amber
+for problems only, green for "confirmed", crema for a running shot. Motion
+uses the firmware's values (`pull-hub/ui/src/screens/*.rs`), not only the
+older prototype: the hold pill (`hold.rs`), the countdown drop (`done.rs`),
+the bag morph and slot morph (`ready.rs`), the cycle drops and the clean done
+screen (`clean.rs`), the wake (`wake.rs`), and the status row (`status.rs`).
+Only sizes are scaled to the phone.
+
+## Screens
+
+Two tabs, **Pull** and **Shots**. Everything else is a sheet over them. When a
+sheet opens, the screen behind scales to .94 and dims, like the hub's system
+center (which is also what iOS sheets do).
+
+0. **Launch.** The hub's wake animation on a cold launch: the drop outline
+   draws in (1.4 s), the crema curve follows from 0.8 s, "PULL" rises at 1 s,
+   then it cross-fades to ready at 2.8 s. The ready screen then plays the bag
+   morph, and any existing problems announce once more, as on every hub wake.
+   The iOS launch screen is just the background colour (it has to be static),
+   so the outline draws in from nothing with no flash. BLE and the server
+   connect while it plays. A tap skips it. Launching while a shot runs goes
+   straight to the clock with no animation, like the hub waking on the reed
+   switch. Coming back from the background never plays it.
+1. **Pull (ready).** The hub's ready screen, bigger. Status row (problems only,
+   the same announce-then-fold animation), small caps tag ("Picked on this
+   phone", "New bag", "Pulled yesterday"), bean, origin, the target as the big
+   number, and under it what to set before the shot: "18 g in · grind 2.5".
+   The bag image takes the target's slot for 0.9 s whenever the screen appears
+   or the bean changes (the hub's bag morph). Bottom slot: "Hold to start", the
+   hub's hold pill (0.7 s, crema sweep, the drop draws its crema curve). The
+   slot is shared with the one-line states: "Manual: stop with the paddle",
+   "No scale: start with the paddle", "Out of reach: the hub still times
+   shots", and the amber refusals for 4 s ("Move the paddle back first", "The
+   ShotStopper is busy, try again", "No answer from the ShotStopper").
+   Top corners: Clean (group head icon) and Info.
+2. **Bean picker** (tap the bean). Sheet "Next bean": new bags first, then
+   pulled, most recent first. Row: bag thumbnail, name, roaster, "17 days off
+   roast · 5 shots left", target. A tap puts a muted check on the row; it
+   turns green when the server has stored the pick, then the sheet closes and
+   the ready screen plays the bag morph.
+3. **Target** (tap the big number). − / + stepper and the "Manual next shot"
+   switch (FF16, one shot only, like tapping the target on the hub). Done
+   saves the target to the bean on the server (see question 1).
+4. **Running shot.** Takes over from any tab or sheet (like the reed switch on
+   the hub). Small caps source on top only when it was not the paddle ("From
+   this phone", "From the hub"). Clock counting from FF12 status 1, bean under
+   it. Paddle shot: mini paddle + "Keep the paddle left", on status 2 it swings
+   green "Move the paddle back" (haptic: success), then drop + "Stopping at
+   36 g". Remote shot: the "Stopping at 36 g" hold pill that turns into "Hold
+   to stop". No live weight: the ShotStopper never sends weight samples.
+5. **Done.** Time from FF13 (replaces the live clock), lifts; "36.2 g ·
+   bean" (yield arrives with status 4); saved line ("The hub saves it" muted,
+   then green "Saved" once it is on the server; "Saved on the hub" / "Saved on
+   this phone" + "Syncs when the server is back"). Then the one thing only the
+   phone does well right after a shot: rate it with five drops (tap twice for
+   a half). "Grind, dose, note" opens the edit sheet. The countdown drop returns
+   to ready; any rating restarts it.
+6. **Flush.** A paddle run under 8 s that never latched: "FLUSH, Not logged",
+   1.6 s.
+7. **Shots** (tab). Large title, grouped by day; row: time, bean, "36.2 g ·
+   07:42 · grind 2.5", rating drops if rated (nothing if not).
+8. **Shot detail.** Date, time as the big number, "36.1 g out of 36 g", bean
+   card, Dose, Grind, Ratio, Stopped by, Rating, Note. "Edit" opens:
+9. **Edit shot** sheet: bean (correction, PATCH), grind, dose, rating drops,
+   note, filled "Save" pill (the one main action, as on the setup page). A
+   green check + "Saved" appears in the nav bar.
+10. **Clean** sheet: Flush, Backflush, Backflush with detergent, with the hub's
+    descriptions and the crema "Due · last one 9 days ago" line. A row opens
+    its prep (blind basket drawing with detergent specks, one sentence, dim
+    duration, Back + "Hold to start"). Running: title, one drop per cycle,
+    seconds left as the big number, "Water on"/"Pause", "Hold to stop".
+    Done: green check, what to do next, countdown drop; after detergent,
+    "Hold to backflush with water". Works without the scale.
+11. **Live Activity** (lock screen) and **Dynamic Island.** Started when a run
+    begins while the app is open. Card: breathing crema drop, bean, "Stopping
+    at 36 g" (green "Move the paddle back" at the latch), seconds on the right.
+    Done: green check, "36.2 g · bean", "Saved", time. Backflush: "2 of 5 ·
+    water on" and the seconds left. Compact island: drop left, seconds right;
+    tap expands. The island keeps dark-palette colours in light mode (it is
+    always black).
+12. **Info** sheet (the hub's Info page): Server, ShotStopper (with its FF19
+    update: "build 12", "build 13 at power-on", "downloading 40%", amber dot
+    for "Wi-Fi failed"), Scale, Hub (last seen on the server), queued on this
+    phone, appearance.
+13. **Problems.** Amber marks in the status row, in the hub's order: Stopper
+    ("ShotStopper not in reach", or "Bluetooth is off"), scale ("Scale not
+    found"; not shown while the Stopper is out of reach, since then it is
+    unknown), server ("Server offline"). Effects: no Stopper → target muted, no
+    hold pill, Clean greyed out, beans and shots still work. No scale → target
+    muted, no hold-to-start, Clean works. Server offline → lists from the cache
+    with a dim "last synced 07:41", picks and edits wait; a green "3 shots
+    synced" toast when queued shots go up.
+
+Haptics (shown under the controls in the mockup): a tick when a hold starts,
+medium impact when it fills, success at the latch and at done, warning on a
+refusal, selection on the bean list, the rating and the stepper. Nothing on
+screen changes without a haptic reason, and no sound.
+
+## Left out on purpose
+
+- **Timing without the ShotStopper and scale.** The phone has no reed switch;
+  without a scale the ShotStopper doesn't follow the paddle. The phone says so
+  ("the hub still times shots") instead of guessing.
+- **Live weight or a flow graph.** FF12–FF14 notify on state only.
+- **Bean management** (add bags, photos, roasters, archive). PocketBase admin
+  for now; it is the biggest candidate for a later version.
+- **Settings for the hub or the ShotStopper** (Wi-Fi, server, update host,
+  Improv). They stay on the hub's setup page and the fork's Improv page.
+- **Swiping beans on the ready screen.** The picker sheet replaces the
+  carousel: on a phone a list with photos is quicker than paging.
+- **Brew ratio, stats, charts, dial-in suggestions.** Ratio shows in the
+  detail; nothing else until there's a reason.
+- **Micra BLE** (temperature, standby): that idea belongs to the hub, and the
+  Micra takes one BLE client.
+- **Widgets, Watch, notifications.** Only the Live Activity, because it is the
+  one place a running shot needs to be seen with the app closed.
+- **Sound.** The hub decides on sound; the phone stays silent.
+- **Sleep, power-off and the wake bottom lines** ("Updated to x.y.z", low
+  battery). They belong to the hub; iOS suspends the app without ceremony.
+
+## Open questions
+
+1. **Who owns the goal weight (FF11)?** The hub writes FF11 from the bean on
+   its screen, only when its cached value differs, and FF11 doesn't notify. A
+   phone write would be invisible to the hub and overwritten by the next bean
+   change. The mockup saves the target to the bean on the server and lets the
+   hub write FF11. Alternatives: a one-shot target from the phone (needs FF11
+   to notify, or a new field), or the phone writes FF11 only when the hub is
+   asleep.
+2. **Phone vs. hub commands in FF18.** Source 2 means "a BLE client", so the
+   phone can't tell its own run from the hub's except by its own write, and
+   both clients take "the next counter change" as the answer to their
+   command. Two commands close together could mix up. Add a client byte to
+   FF18 (fork change), or accept the race (two clients, one person)?
+3. **May the phone stop a run the hub started** (op 2 stops any remote run),
+   and vice versa? The mockup offers "Hold to stop" on both. And what does
+   `stopped_by` say for a phone stop: `hub`, or a new `phone`?
+4. **Upload without double storing.** If the hub uploads, the phone must find
+   that shot on the server to attach a rating (match by start time and
+   duration?). If the hub is asleep, the phone uploads after a wait, but a
+   waking hub could upload the same shot later. A shared shot id derived from
+   the ShotStopper's run would settle both; the ShotStopper has no clock, so
+   it would need a run counter in FF18/FF13. Also, `shots.hub` is required:
+   the phone needs its own "hub" record or the field becomes optional.
+5. **Phone auth and API.** The hub has `/hub/*` with a hub token. The phone
+   needs beans with full images, shots with edits, and writing the pick.
+   PocketBase's own records API with a user account, or a `/phone/*` contract
+   that can survive the move to Topcoat?
+6. **Where does the pick go when the hub picks?** The pick is per hub and only
+   flows phone → hub. If you swipe on the hub, the phone's ready screen shows
+   a stale bean until the next shot. Should the hub post its swipe back?
+7. **Live Activity reliability.** Starting one needs the app in the
+   foreground; updating it from background BLE works only while iOS keeps the
+   connection (bluetooth-central background mode). Is "starts when the app is
+   open" good enough, or should the server push updates (APNs) from the hub's
+   uploads? That needs an Apple developer account and a push key on the server.
+8. **Access to remote starts.** The spec's open point gets sharper with a
+   phone: any BLE app in range can start the pump. Bonding or a shared secret,
+   before the app is built?
+9. **Ratings: drops, half steps.** The backend allows 0.5–5. Is a five-drop
+   scale with half drops what you want, or a plain 1–5?
+10. **Is the phone ever the only screen?** If the hub is always next to the
+    machine, the running-shot screen matters less than history and editing,
+    and the app could be a history + bean app with a small live card. The
+    mockup assumes both matter equally.

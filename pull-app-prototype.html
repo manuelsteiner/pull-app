@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PULL phone mockup</title>
+<style>
+/* page around the phone: same chrome as pull-hub-prototype.html */
+:root{--pbg:#f1efe8;--pfg:#2c2c2a;--pmu:#6b6a65;--pbd:#cfccc2;--pbt:#fff;--pbta:#e3e0d6}
+@media (prefers-color-scheme:dark){:root{--pbg:#1b1b1a;--pfg:#eceae4;--pmu:#9a978f;--pbd:#3a3936;--pbt:#252524;--pbta:#33322f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--pbg);color:var(--pfg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px 12px 40px}
+h1{font-size:16px;font-weight:500;margin:0 0 4px}
+.sub{font-size:13px;color:var(--pmu);margin:0 0 18px;text-align:center;max-width:520px;line-height:1.4}
+.wrap{display:flex;gap:28px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+.ctl{display:flex;flex-direction:column;gap:14px;width:320px}
+.grp{display:flex;flex-direction:column;gap:6px}
+.grp>b{font-size:11px;font-weight:500;color:var(--pmu);letter-spacing:.06em;text-transform:uppercase}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.ctl button{font:inherit;font-size:13px;padding:7px 12px;background:var(--pbt);color:var(--pfg);border:1px solid var(--pbd);border-radius:8px;cursor:pointer}
+.ctl button:active{transform:scale(.98)}
+.ctl button.on{background:var(--pbta)}
+#note{font-size:13px;color:var(--pmu);min-height:54px;line-height:1.4}
+#hap{font-size:12px;color:var(--pmu);height:18px;opacity:0;transition:opacity .3s}
+#hap.on{opacity:1}
+
+/* phone */
+#holder{flex:none}
+#phone{
+  --bg:#000;--text:#F2EEE7;--muted:#8C877F;--dim:#5F5C57;--track:#1F1E1D;--hair:#2E2D2B;--crema:#C9A97A;--green:#A9C9A4;--amber:#E3A65B;
+  --chamfer:#5A5752;--dot:#3A3936;--card:#141413;--cardb:#2A2927;--div:#1A1918;--toastb:#2E3A2C;--scrim:rgba(0,0,0,.0);
+  position:relative;width:393px;height:852px;border-radius:58px;border:10px solid #1d1d1c;background:var(--bg);color:var(--text);
+  overflow:hidden;user-select:none;-webkit-user-select:none;transform-origin:top left;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-weight:400}
+#phone.light{--bg:#F4F1EA;--text:#1C1A17;--muted:#6B665E;--dim:#8F897F;--track:#E6E1D7;--hair:#D9D3C8;--crema:#9C7440;--green:#4C7547;--amber:#A85F16;
+  --chamfer:#A39D93;--dot:#D2CCC1;--card:#FFFDF8;--cardb:#E3DDD2;--div:#ECE7DE;--toastb:#C9D8C5}
+.tn{font-variant-numeric:tabular-nums}
+.mu{color:var(--muted)}
+.dim{color:var(--dim)}
+.cap{font-size:12px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.u{color:var(--muted);margin-left:.12em}
+.big{font-size:96px;line-height:1;font-weight:400;letter-spacing:-.02em}
+.big .u{font-size:30px;letter-spacing:0}
+
+/* system chrome */
+#sbar{position:absolute;top:0;left:0;right:0;height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 46px;font-size:16px;font-weight:500;z-index:50;pointer-events:none;transition:color .3s}
+#sbar svg{display:block}
+#island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:60;
+  transition:width .5s cubic-bezier(.3,1.4,.5,1),height .5s cubic-bezier(.3,1.4,.5,1),border-radius .5s;overflow:hidden;color:#F2EEE7;cursor:default}
+#homeind{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--text);z-index:55;opacity:.9}
+
+/* app */
+#app{position:absolute;inset:0;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s,border-radius .45s;transform-origin:50% 60%;overflow:hidden;background:var(--bg)}
+#app.back{transform:scale(.94) translateY(8px);opacity:.42;border-radius:38px}
+.view{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .5s ease}
+.view.on{opacity:1;pointer-events:auto}
+.nav{position:absolute;top:54px;left:0;right:0;height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+.ib{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:22px;cursor:pointer;color:var(--muted);transition:opacity .3s}
+.ib:active{background:var(--card)}
+.ib.off{opacity:.35;pointer-events:none}
+.st{position:absolute;left:16px;right:16px;top:50px;height:24px;display:flex;justify-content:center;align-items:center;gap:12px;transition:opacity .4s}
+.chip{display:inline-flex;align-items:center;color:var(--amber);font-size:13px;white-space:nowrap;transition:opacity .5s}
+.chip .w{display:inline-block;overflow:hidden;max-width:0;opacity:0;transition:max-width .5s cubic-bezier(.2,.8,.2,1),opacity .3s,margin .5s}
+.chip.lab .w{max-width:200px;opacity:1;margin-left:7px}
+.chip .i{display:inline-flex}
+.chip.lab .i{animation:blink2 1.5s ease-in-out 2}
+#toast{position:absolute;top:65px;left:50%;transform:translate(-50%,-6px);font-size:13px;color:var(--green);border:1px solid var(--toastb);border-radius:20px;padding:5px 12px;opacity:0;transition:opacity .4s,transform .5s cubic-bezier(.2,.8,.2,1);white-space:nowrap}
+
+/* tab bar */
+#tabs{position:absolute;bottom:0;left:0;right:0;height:83px;display:flex;justify-content:center;gap:90px;padding-top:9px;border-top:1px solid var(--div);background:var(--bg);transition:opacity .4s,transform .4s cubic-bezier(.2,.8,.2,1)}
+#tabs.hide{opacity:0;transform:translateY(20px);pointer-events:none}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted);cursor:pointer;width:64px;transition:color .3s}
+.tab.on{color:var(--text)}
+
+/* ready */
+#col{position:absolute;left:0;right:0;top:150px;display:flex;flex-direction:column;align-items:center;cursor:pointer}
+#rtag{min-height:15px}
+#rname{font-size:30px;font-weight:500;margin-top:8px;white-space:nowrap}
+#rorig{font-size:16px;margin-top:3px}
+#slot{position:relative;width:100%;height:170px;margin-top:22px}
+#slot>*{position:absolute;left:50%;top:50%;transition:opacity .4s ease,transform .4s ease,color .3s cubic-bezier(.2,.8,.2,1)}
+#rtg{transform:translate(-50%,-50%);cursor:pointer;white-space:nowrap}
+#rbag{transform:translate(-50%,-50%) scale(.92);opacity:0;pointer-events:none}
+#rdial{font-size:16px;margin-top:4px;transition:opacity .4s ease}
+.bslot{position:absolute;left:0;right:0;bottom:118px;height:56px}
+.bslot>*{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;transition:opacity .3s ease .12s,transform .3s ease .12s,color .4s}
+.bslot>.hide{opacity:0;pointer-events:none;transition-delay:0s}
+.bslot>.pill.hide{transform:translate(-50%,-50%) scale(.94)}
+.bslot>.hint.hide{transform:translate(-50%,calc(-50% + 6px))}
+.hint.b26 .t{animation:breatheF 2.6s ease-in-out .42s infinite}
+@keyframes breatheF{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes riseC{from{opacity:0;transform:translate(-50%,calc(-50% + 6px))}to{opacity:1;transform:translate(-50%,-50%)}}
+.hint{font-size:15px;color:var(--muted);display:flex;align-items:center;gap:8px}
+
+/* hold pill (design/mockups/hold-to-start.html) */
+.pill{height:50px;padding:0 22px 0 18px;border-radius:25px;border:1.5px solid var(--hair);color:var(--muted);display:inline-flex;align-items:center;gap:10px;font-size:17px;cursor:pointer;overflow:hidden;touch-action:none}
+.pill .lbl,.pill svg{position:relative;z-index:1;transition:color .2s}
+.pill .fill{position:absolute;inset:0;border-radius:25px;background:var(--crema);opacity:.22;clip-path:inset(0 100% 0 0 round 25px)}
+.pill.mfill .fill{background:var(--muted)}
+.pill.holding,.pill.done{color:var(--text)}
+.lnk{font-size:15px;color:var(--muted);cursor:pointer;padding:9px 18px;border:1.5px solid var(--hair);border-radius:22px;display:inline-block}
+.main{font-size:17px;font-weight:500;color:var(--bg);background:var(--text);border-radius:25px;height:50px;display:flex;align-items:center;justify-content:center;cursor:pointer;margin:0 20px}
+
+/* shot */
+#v-shot,#v-done,#v-flush,#v-run,#v-cdone{z-index:5;background:var(--bg)}
+#v-launch{z-index:6;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center}
+#src{position:absolute;top:150px;left:0;right:0;text-align:center}
+#clock{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center}
+#sbean{position:absolute;left:0;right:0;top:calc(50% + 62px);text-align:center;font-size:16px}
+#slab{transition:opacity .3s,color .4s}
+.mp{transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
+
+/* done */
+#dtime{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+#dinfo{position:absolute;left:0;right:0;top:calc(50% + 6px);display:flex;flex-direction:column;align-items:center}
+#rate{display:flex;gap:14px;margin-top:34px}
+.rd{cursor:pointer;display:block}
+#dcd{position:absolute;bottom:40px;left:0;right:0;display:flex;justify-content:center}
+
+/* lists */
+.lt{font-size:34px;font-weight:500;letter-spacing:-.01em;padding:0 20px;margin:104px 0 6px}
+.scroll{position:absolute;inset:0;overflow-y:auto;padding-bottom:110px;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.sec{padding:22px 20px 8px}
+.srow{display:flex;align-items:center;gap:14px;padding:12px 20px;cursor:pointer;position:relative}
+.srow:after{content:"";position:absolute;left:20px;right:0;bottom:0;border-bottom:1px solid var(--div)}
+.srow:active{background:var(--card)}
+.stime{font-size:22px;width:76px;flex:none}
+.stime .u{font-size:14px}
+.sb{flex:1;min-width:0}
+.sb div:first-child{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb div+div{font-size:14px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drops{display:flex;gap:3px;flex:none}
+
+/* detail */
+.dnav{position:absolute;top:54px;left:0;right:0;height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 4px;font-size:17px;z-index:2;background:var(--bg)}
+.back{display:flex;align-items:center;gap:2px;color:var(--muted);cursor:pointer;padding:10px}
+.irow{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--div);font-size:16px;gap:16px}
+.irow>span:first-child{color:var(--muted);flex:none}
+.irow>span:last-child{text-align:right}
+.card{background:var(--card);border:1px solid var(--cardb);border-radius:18px}
+.sd{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
+
+/* sheets */
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:38px 38px 0 0;transform:translateY(105%);transition:transform .45s cubic-bezier(.2,.8,.2,1);z-index:40;padding-bottom:34px;border-top:1px solid var(--cardb)}
+#phone:not(.light) .sheet{border-top-color:#211f1d}
+.sheet.on{transform:none}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--hair);margin:7px auto 0}
+.sh-h{display:flex;align-items:center;justify-content:space-between;padding:14px 20px 4px}
+.sh-h b{font-size:20px;font-weight:500}
+.x{width:30px;height:30px;border-radius:15px;background:var(--div);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted)}
+#scrim{position:absolute;inset:0;z-index:30;display:none}
+.brow{display:flex;align-items:center;gap:14px;padding:10px 20px;cursor:pointer;position:relative}
+.brow:after{content:"";position:absolute;left:94px;right:0;bottom:0;border-bottom:1px solid var(--div)}
+.brow:active{background:var(--div)}
+.thumb{width:60px;height:60px;border-radius:12px;background:var(--bg);display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.bmeta{flex:1;min-width:0}
+.bmeta div:first-child{font-size:17px;font-weight:500}
+.bmeta div+div{font-size:14px;margin-top:2px}
+.bck{width:22px;flex:none}
+.crow{display:flex;gap:14px;padding:14px 20px;cursor:pointer;position:relative;align-items:flex-start}
+.crow:after{content:"";position:absolute;left:66px;right:0;bottom:0;border-bottom:1px solid var(--div)}
+.crow:last-child:after{display:none}
+.crow:active{background:var(--div)}
+.cic{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--text)}
+.ct b{font-size:17px;font-weight:500;display:block}
+.ct span{font-size:14px;color:var(--muted);display:block;margin-top:3px;line-height:1.35}
+.stp{width:56px;height:56px;border-radius:28px;border:1.5px solid var(--hair);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text);font-size:28px;font-weight:400}
+.stp:active{background:var(--div)}
+.tog{width:51px;height:31px;border-radius:16px;background:var(--hair);position:relative;cursor:pointer;flex:none;transition:background .25s}
+.tog:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:14px;background:var(--bg);transition:transform .3s cubic-bezier(.3,1.4,.5,1)}
+.tog.on{background:var(--text)}
+.tog.on:after{transform:translateX(20px)}
+.fld{background:var(--bg);border-radius:12px;padding:12px 14px;font-size:17px;margin-top:6px;border:1px solid var(--cardb);color:var(--text);min-height:46px}
+.flab{font-size:13px;color:var(--muted);margin-top:16px}
+
+/* clean */
+#v-run .cyc{display:flex;gap:12px;justify-content:center;position:absolute;top:188px;left:0;right:0}
+
+/* lock screen & home screen (Live Activity, Dynamic Island) */
+#lock,#home{position:absolute;inset:0;z-index:45;opacity:0;pointer-events:none;transition:opacity .5s}
+#lock.on,#home.on{opacity:1;pointer-events:auto}
+#lock{background:radial-gradient(120% 70% at 50% 10%,#1d1b19 0%,#0b0a09 60%,#000 100%);color:#F2EEE7}
+#home{background:radial-gradient(120% 70% at 50% 20%,#1d1b19 0%,#0b0a09 60%,#000 100%)}
+.la{position:absolute;left:12px;right:12px;bottom:118px;border-radius:24px;background:rgba(20,20,19,.92);border:1px solid #2A2927;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;color:#F2EEE7}
+.apps{position:absolute;top:120px;left:28px;right:28px;display:grid;grid-template-columns:repeat(4,60px);justify-content:space-between;row-gap:30px}
+.apps i{width:60px;height:60px;border-radius:14px;background:#1a1918;border:1px solid #242321;display:block}
+
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes un150{from{stroke-dashoffset:0}to{stroke-dashoffset:150}}
+@keyframes un14{from{stroke-dashoffset:0}to{stroke-dashoffset:14}}
+@keyframes lift{from{transform:none}to{transform:translateY(-51px)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes blink2{0%,100%{opacity:1}50%{opacity:.35}}
+.br{animation:breathe 1.6s ease-in-out infinite}
+</style>
+</head>
+<body>
+<h1>PULL for iPhone</h1>
+<p class="sub">Design mockup of a phone companion in the hub's language. Tap the bean or the target, hold the pill, use the tab bar, or drive the machine from the controls. Cleaning timings run 4× fast here.</p>
+<div class="wrap">
+<div id="holder"><div id="phone">
+
+<div id="app">
+
+<!-- READY -->
+<div class="view on" id="v-now">
+  <div class="nav">
+    <div class="ib" id="b-clean" title="Clean"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 6.5h14M7.5 4h9"/><path d="M8 10v3M12 10v5M16 10v3M10 16v2M14 16v2"/></svg></div>
+    <div class="st" id="rstat"></div>
+    <div class="ib" id="b-info" title="Info"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg></div>
+  </div>
+  <div id="toast"></div>
+  <div id="col">
+    <div id="rcard" style="display:flex;flex-direction:column;align-items:center;transition:opacity .25s,transform .35s cubic-bezier(.2,.8,.2,1)">
+      <div id="rtag" class="cap"></div>
+      <div id="rname"></div>
+      <div id="rorig" class="mu"></div>
+    </div>
+    <div id="slot">
+      <div id="rtg" class="big tn"><span id="rg">36</span><span class="u">g</span></div>
+      <div id="rbag"></div>
+    </div>
+    <div id="rdial" class="mu tn"></div>
+  </div>
+  <div class="bslot" id="rbot">
+    <div class="pill" id="p-start"></div>
+    <div class="hint hide" id="r-hint"></div>
+  </div>
+</div>
+
+<!-- SHOTS -->
+<div class="view" id="v-shots"><div class="scroll" id="shotlist"></div></div>
+
+<!-- DETAIL -->
+<div class="view" id="v-detail">
+  <div class="dnav"><div class="back" id="d-back"><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 L2 10 L10 18"/></svg>Shots</div><div id="d-saved" style="display:flex;align-items:center;gap:6px;color:var(--green);font-size:15px;opacity:0;transition:opacity .4s"></div><div class="back" id="d-edit" style="color:var(--text)">Edit</div></div>
+  <div class="scroll" id="detail" style="top:102px;padding:0 20px 110px"></div>
+</div>
+
+<div id="tabs">
+  <div class="tab on" data-t="now"><svg width="24" height="27" viewBox="0 0 64 72" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z"/></svg>Pull</div>
+  <div class="tab" data-t="shots"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg>Shots</div>
+</div>
+
+<!-- RUNNING SHOT -->
+<div class="view" id="v-shot">
+  <div id="src" class="cap"></div>
+  <div id="clock" class="tn"><span class="big"><span id="sval">0.0</span><span class="u">s</span></span></div>
+  <div id="sbean" class="mu"></div>
+  <div class="bslot">
+    <div class="hint" id="slab"></div>
+    <div class="pill hide" id="p-stop"></div>
+  </div>
+</div>
+
+<!-- FLUSH (paddle, under 8 s) -->
+<div class="view" id="v-flush" style="display:flex;flex-direction:column;align-items:center;justify-content:center">
+  <div class="cap" data-a="rise .4s both" style="font-size:15px">Flush</div>
+  <div class="dim" data-a="rise .4s .1s both" style="margin-top:6px;font-size:14px">Not logged</div>
+</div>
+
+<!-- DONE -->
+<div class="view" id="v-done">
+  <div id="dtime" class="tn"><span class="big" data-a="lift .8s .15s cubic-bezier(.2,.8,.2,1) forwards"><span id="dval">28.6</span><span class="u">s</span></span></div>
+  <div id="dinfo">
+    <div class="mu tn" style="font-size:17px;white-space:nowrap" data-a="rise .6s .5s both"><span id="dy"></span><span id="dname"></span></div>
+    <div id="dsaved" style="margin-top:12px;display:flex;align-items:center;gap:7px;font-size:15px" data-a="rise .6s .75s both"></div>
+    <div id="dsub" class="dim" style="margin-top:4px;font-size:13px" data-a="rise .6s .9s both"></div>
+    <div id="rate" data-a="rise .6s 1.1s both"></div>
+    <div id="dnote" class="mu" style="margin-top:14px;font-size:15px;cursor:pointer" data-a="rise .6s 1.2s both">Grind, dose, note</div>
+  </div>
+  <div id="dcd" data-a="rise .6s 1.1s both"></div>
+</div>
+
+<!-- CLEANING RUN -->
+<div class="view" id="v-run">
+  <div id="rtitle" class="cap" style="position:absolute;top:150px;left:0;right:0;text-align:center"></div>
+  <div class="cyc" id="rcyc"></div>
+  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
+    <div class="big tn"><span id="rsec">10</span><span class="u">s</span></div>
+    <div id="rphase" style="font-size:17px;margin-top:12px;transition:color .3s ease">Water on</div>
+  </div>
+  <div class="bslot">
+    <div class="pill" id="p-cstop"></div>
+    <div class="hint hide" id="r-flushing"></div>
+  </div>
+</div>
+
+<!-- CLEANING DONE -->
+<div class="view" id="v-cdone" style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 44px">
+  <svg width="64" height="64" viewBox="0 0 56 56" fill="none"><path data-a="draw .6s .2s cubic-bezier(.2,.8,.2,1) forwards" d="M14 29l9 9 19-20" stroke="var(--green)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="44" stroke-dashoffset="44"/></svg>
+  <div id="cd-t" data-a="rise .5s .25s both" style="font-size:22px;font-weight:500;margin-top:14px"></div>
+  <div id="cd-s" class="mu" data-a="rise .5s .4s both" style="font-size:16px;margin-top:8px;line-height:1.4"></div>
+  <div class="bslot" style="bottom:150px" data-a="rise .5s .55s both"><div class="pill" id="p-water"></div></div>
+  <div data-a="rise .6s .7s both" id="ccd" style="position:absolute;bottom:40px;left:0;right:0;display:flex;justify-content:center"></div>
+</div>
+
+<!-- LAUNCH: the hub's wake animation -->
+<div class="view" id="v-launch">
+  <svg width="80" height="90" viewBox="0 0 64 72" aria-hidden="true" style="margin-top:-40px"><path data-a="draw 1.4s ease forwards" d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z" fill="none" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="150" stroke-dashoffset="150" stroke-linecap="round"/><path data-a="draw 1s .8s ease forwards" d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="var(--crema)" stroke-width="1.5" stroke-dasharray="14" stroke-dashoffset="14" stroke-linecap="round"/></svg>
+  <div data-a="rise .8s 1s both" style="margin-top:18px;font-size:17px;letter-spacing:.35em;padding-left:.35em">PULL</div>
+</div>
+
+</div><!-- /app -->
+
+<div id="scrim"></div>
+
+<!-- SHEET: beans -->
+<div class="sheet" id="sh-beans" style="height:760px;display:flex;flex-direction:column">
+  <div class="grab"></div>
+  <div class="sh-h"><b>Next bean</b><div class="x" data-close>✕</div></div>
+  <div id="beanoff" class="dim" style="font-size:14px;padding:0 20px;min-height:0"></div>
+  <div class="scroll" style="position:relative;flex:1;padding-bottom:20px" id="beanlist"></div>
+</div>
+
+<!-- SHEET: target -->
+<div class="sheet" id="sh-goal">
+  <div class="grab"></div>
+  <div class="sh-h"><b>Target</b><div class="x" data-close>✕</div></div>
+  <div style="display:flex;align-items:center;justify-content:center;gap:26px;margin:18px 0 6px">
+    <div class="stp" id="g-m">−</div>
+    <div class="big tn" style="font-size:80px;width:150px;text-align:center"><span id="g-v">36</span><span class="u">g</span></div>
+    <div class="stp" id="g-p">+</div>
+  </div>
+  <div class="mu" id="g-for" style="text-align:center;font-size:14px;margin-bottom:18px"></div>
+  <div style="display:flex;align-items:center;gap:16px;padding:16px 20px;border-top:1px solid var(--div);border-bottom:1px solid var(--div)">
+    <div style="flex:1"><div style="font-size:17px">Manual next shot</div><div class="mu" style="font-size:14px;margin-top:3px;line-height:1.35">No stop at the weight: stop with the paddle. One shot only.</div></div>
+    <div class="tog" id="g-man"></div>
+  </div>
+  <div style="height:20px"></div>
+  <div class="main" id="g-done">Done</div>
+</div>
+
+<!-- SHEET: clean -->
+<div class="sheet" id="sh-clean">
+  <div class="grab"></div>
+  <div class="sh-h"><b>Clean</b><div class="x" data-close>✕</div></div>
+  <div id="c-list" style="margin-top:6px"></div>
+  <div id="c-prep" style="display:none;flex-direction:column;align-items:center;padding:10px 32px 0;text-align:center"></div>
+</div>
+
+<!-- SHEET: info -->
+<div class="sheet" id="sh-info">
+  <div class="grab"></div>
+  <div class="sh-h"><b>Info</b><div class="x" data-close>✕</div></div>
+  <div id="irows" class="tn" style="padding:4px 20px 6px"></div>
+  <div class="dim" style="font-size:13px;padding:6px 20px 8px;line-height:1.4">Wi-Fi, server and the ShotStopper's update host are set on the hub's setup page, not here.</div>
+</div>
+
+<!-- SHEET: edit shot -->
+<div class="sheet" id="sh-edit" style="padding:0 0 34px">
+  <div class="grab"></div>
+  <div class="sh-h"><b>Edit shot</b><div class="x" data-close>✕</div></div>
+  <div style="padding:0 20px">
+    <div class="flab">Bean</div><div class="fld" id="e-bean" style="cursor:pointer;display:flex;justify-content:space-between"><span></span><span class="mu">Change</span></div>
+    <div style="display:flex;gap:12px">
+      <div style="flex:1"><div class="flab">Grind</div><div class="fld tn" id="e-grind" contenteditable="true"></div></div>
+      <div style="flex:1"><div class="flab">Dose</div><div class="fld tn" style="display:flex;justify-content:space-between"><span id="e-dose" contenteditable="true" style="outline:none;flex:1"></span><span class="mu">g</span></div></div>
+    </div>
+    <div class="flab">Rating</div><div id="e-rate" style="display:flex;gap:14px;margin-top:10px"></div>
+    <div class="flab">Note</div><div class="fld" id="e-note" contenteditable="true" style="min-height:76px;line-height:1.35"></div>
+  </div>
+  <div style="height:22px"></div>
+  <div class="main" id="e-save">Save</div>
+</div>
+
+<!-- LOCK SCREEN with the Live Activity -->
+<div id="lock">
+  <div style="position:absolute;top:96px;left:0;right:0;text-align:center">
+    <div style="font-size:20px;font-weight:500;opacity:.85">Wednesday 25 November</div>
+    <div class="tn" style="font-size:96px;font-weight:500;line-height:1.05;opacity:.92">7:42</div>
+  </div>
+  <div class="la" id="la"></div>
+  <div style="position:absolute;bottom:44px;left:46px;right:46px;display:flex;justify-content:space-between;opacity:.8">
+    <div style="width:50px;height:50px;border-radius:25px;background:rgba(255,255,255,.1)"></div><div style="width:50px;height:50px;border-radius:25px;background:rgba(255,255,255,.1)"></div>
+  </div>
+</div>
+<!-- HOME SCREEN with the Dynamic Island -->
+<div id="home"><div class="apps"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+
+<div id="sbar"><span class="tn" id="sbt">7:42</span><span style="display:flex;gap:7px;align-items:center"><svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.5a9.5 9.5 0 0 1 13 0M4 7.3a6 6 0 0 1 8 0"/><circle cx="8" cy="10" r="1" fill="currentColor"/></svg><svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="17" height="9" rx="2" fill="currentColor"/><rect x="25" y="4.5" width="1.6" height="4" rx=".8" fill="currentColor" opacity=".4"/></svg></span></div>
+<div id="island"></div>
+<div id="homeind"></div>
+</div></div>
+
+<div class="ctl">
+  <div class="grp"><b>Machine</b><div class="row"><button id="c-paddle">Pull paddle</button><button id="c-hub">Hub starts a shot</button></div></div>
+  <div class="grp"><b>Phone</b><div class="row"><button id="c-lock">Lock phone</button><button id="c-home">Leave the app</button><button id="c-open">Open the app</button><button id="c-launch">Launch the app</button></div></div>
+  <div class="grp"><b>Jump to</b><div class="row">
+    <button data-j="ready">Ready</button><button data-j="shot">Running shot</button><button data-j="done">Done</button><button data-j="beans">Bean picker</button><button data-j="shots">Shots</button><button data-j="detail">Shot detail</button><button data-j="edit">Edit shot</button><button data-j="clean">Clean</button><button data-j="bf">Backflush running</button><button data-j="la">Live Activity</button><button data-j="di">Dynamic Island</button><button data-j="info">Info</button>
+  </div></div>
+  <div class="grp"><b>Conditions</b><div class="row">
+    <button class="c on" data-c="stopper">ShotStopper in reach</button><button class="c on" data-c="bt">Bluetooth on</button><button class="c on" data-c="scale">Scale on</button><button class="c on" data-c="server">Server up</button><button class="c on" data-c="hub">Hub awake</button><button id="c-upd">ShotStopper: build 12</button>
+  </div></div>
+  <div class="grp"><b>Appearance</b><div class="row"><button id="c-dark" class="on">Dark</button><button id="c-light">Light</button></div></div>
+  <div id="note"></div>
+  <div id="hap"></div>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const DP='M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z';
+const DROP=(w=12,cls='br',col='var(--crema)')=>`<svg class="${cls}" width="${w}" height="${Math.round(w*1.2)}" viewBox="0 0 64 72" aria-hidden="true"><path d="${DP}" fill="none" stroke="${col}" stroke-width="6"/></svg>`;
+const CHK=(c,w=16,anim)=>`<svg width="${w}" height="${w}" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ${anim?'stroke-dasharray="18" stroke-dashoffset="18" style="animation:draw .5s '+anim+' ease forwards"':''}/></svg>`;
+const MINI=c=>`<svg width="18" height="18" viewBox="0 0 24 24" style="overflow:visible" aria-hidden="true"><g class="mp" style="transform-origin:12px 5px;transform:rotate(35deg)"><path d="M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z" fill="none" stroke="${c}" stroke-width="1.5" stroke-linejoin="round"/></g><circle cx="12" cy="5" r="1.4" fill="var(--bg)" stroke="${c}" stroke-width="1.2"/></svg>`;
+const BAG=(c,w=92)=>{const h=Math.round(w*1.25);return `<svg width="${w}" height="${h}" viewBox="0 0 64 80" aria-hidden="true"><path d="M9 6 h46 l3 6 v60 a5 5 0 0 1-5 5 H11 a5 5 0 0 1-5-5 V12 Z" fill="${c}"/><path d="M6 12 h52" stroke="rgba(0,0,0,.28)" stroke-width="1"/><path d="M14 6 v-2 h36 v2" fill="none" stroke="${c}" stroke-width="2"/><rect x="15" y="30" width="34" height="26" rx="2.5" fill="#EFE9DE"/><line x1="20" y1="38" x2="44" y2="38" stroke="${c}" stroke-width="2.4"/><line x1="22" y1="45" x2="42" y2="45" stroke="${c}" stroke-width="1.3" opacity=".55"/><line x1="24" y1="50" x2="40" y2="50" stroke="${c}" stroke-width="1.3" opacity=".55"/></svg>`};
+let rid=0;
+function DROPS(v,w=11,gap=3,click){let s='';for(let i=1;i<=5;i++){const id='cl'+(rid++);const full=v>=i,half=!full&&v>=i-.5;
+ s+=`<svg ${click?`class="rd" data-r="${i}"`:''} width="${w}" height="${Math.round(w*1.125)}" viewBox="0 0 64 72" aria-hidden="true"><defs><clipPath id="${id}"><rect x="0" y="0" width="${half?32:64}" height="72"/></clipPath></defs><path d="${DP}" fill="${full||half?'var(--text)':'none'}" clip-path="url(#${id})"/><path d="${DP}" fill="none" stroke="${full||half?'var(--text)':'var(--hair)'}" stroke-width="${w>16?4:6}"/></svg>`}
+ return `<span class="drops" style="gap:${gap}px">${s}</span>`}
+
+/* sample data: made up */
+const B=[
+ {id:'b1',n:'Sela Valley',o:'Ethiopia, natural',r:'Hollow Oak Roasters',g:40,dose:18,grind:'2.25',roast:9,left:12,pulled:null,c:'#6E4A57'},
+ {id:'b2',n:'Mirador Alto',o:'Colombia, washed',r:'Kiln & Crow',g:38,dose:18,grind:'2.5',roast:6,left:14,pulled:null,c:'#47604F'},
+ {id:'b3',n:'Kiamba Ridge',o:'Kenya, washed',r:'Northpoint Coffee',g:36,dose:18,grind:'2.5',roast:17,left:5,pulled:0,c:'#8A5A3B'},
+ {id:'b4',n:'Rusenga Hill',o:'Rwanda, washed',r:'Little Ember',g:38,dose:18,grind:'3',roast:24,left:3,pulled:1,c:'#3F5470'},
+ {id:'b5',n:'Night Shift',o:'Brazil & Peru, blend',r:'Kiln & Crow',g:36,dose:18.5,grind:'3.25',roast:31,left:1,pulled:4,c:'#2F2D2B'}];
+let pick=2,lastPulled=2,phonePicked=false;
+const S=[
+ {id:'s1',day:'TODAY',t:'07:42',d:28.6,y:36.2,tg:36,b:2,by:'ShotStopper',grind:'2.5',dose:18,r:0,note:''},
+ {id:'s2',day:'YESTERDAY',t:'18:05',d:31.2,y:36.4,tg:36,b:2,by:'ShotStopper',grind:'2.5',dose:18,r:4,note:'Sweeter than the morning one.'},
+ {id:'s3',day:'YESTERDAY',t:'07:51',d:24.9,y:36.1,tg:36,b:2,by:'ShotStopper',grind:'2.75',dose:18,r:3,note:'Fast, a bit sour. Finer next.'},
+ {id:'s4',day:'MON 23 NOV',t:'08:10',d:29.4,y:38.3,tg:38,b:3,by:'ShotStopper',grind:'3',dose:18,r:4.5,note:''},
+ {id:'s5',day:'MON 23 NOV',t:'07:33',d:22.0,y:41.8,tg:38,b:3,by:'Paddle',grind:'3',dose:18,r:2.5,note:'Manual, ran long.'},
+ {id:'s6',day:'SAT 21 NOV',t:'10:20',d:30.1,y:36.0,tg:36,b:4,by:'Hold to stop',grind:'3.25',dose:18.5,r:3.5,note:''},
+ {id:'s7',day:'SAT 21 NOV',t:'09:48',d:27.7,y:36.3,tg:36,b:4,by:'ShotStopper',grind:'3.25',dose:18.5,r:4,note:''}];
+
+const cond={stopper:true,bt:true,scale:true,server:true,hub:true};
+const UPD=[['build 12','up to date'],['build 13 at power-on','staged'],['downloading 40%','downloading'],['Wi-Fi failed','failed']];let upd=0;
+let cur='now',tab='now',sheet=null,goal=36,manual=false,T=[],RT=[],run=null,paddle=false,queue=0,detailId='s1',editRate=0,lastShot=null,laMode=null,diOpen=false;
+function later(f,ms,a=T){const h=setTimeout(f,ms);a.push(h);return h}
+function clr(a=T){a.forEach(h=>{clearTimeout(h);clearInterval(h)});a.length=0}
+function note(t){$('note').textContent=t}
+let hapT;function hap(k){if(k.startsWith('none'))return;const h=$('hap');h.textContent='Haptic: '+k;h.classList.add('on');clearTimeout(hapT);hapT=setTimeout(()=>h.classList.remove('on'),1800)}
+const canAuto=()=>cond.stopper&&cond.bt&&cond.scale;
+const reach=()=>cond.stopper&&cond.bt;
+
+/* ---------- views ---------- */
+function replay(el){el.querySelectorAll('[data-a]').forEach(e=>{e.style.animation='none';void e.getBoundingClientRect();e.style.animation=e.dataset.a})}
+function show(id){cur=id;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+id));replay($('v-'+id));
+ $('tabs').classList.toggle('hide',['shot','done','flush','run','cdone','launch'].includes(id));
+ document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.t===(id==='detail'?'shots':id)));}
+function goTab(t){closeSheet(true);tab=t;if(t==='now'){show('now');paintReady(true)}else{renderShots();show('shots')}}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{hap('selection');goTab(t.dataset.t)});
+
+/* ---------- status row: problems only ---------- */
+const AMB='var(--amber)';
+const PICON={
+ stopper:`<svg width="13" height="15" viewBox="0 0 24 28" aria-hidden="true"><path d="M10 3 L14 3 L18.5 22 Q19 25 16 25 L8 25 Q5 25 5.5 22 Z" fill="none" stroke="${AMB}" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
+ scale:`<svg width="18" height="13" viewBox="0 0 32 24" aria-hidden="true"><rect x="2" y="5" width="28" height="15" rx="4.5" fill="none" stroke="${AMB}" stroke-width="2.4"/><line x1="10" y1="12.5" x2="22" y2="12.5" stroke="${AMB}" stroke-width="2.4" stroke-linecap="round"/></svg>`,
+ server:`<svg width="18" height="13" viewBox="0 0 32 24" aria-hidden="true"><path d="M9 20 h15 a6 6 0 0 0 0-12 a8 8 0 0 0-15.3 2.2 A5 5 0 0 0 9 20 Z" fill="none" stroke="${AMB}" stroke-width="2.3" stroke-linejoin="round"/><line x1="6" y1="3" x2="27" y2="22" stroke="${AMB}" stroke-width="2.3" stroke-linecap="round"/></svg>`};
+const PORDER=['stopper','scale','server'];const chips={},chipT={};
+function bad(k){return k==='stopper'?!reach():k==='scale'?(reach()&&!cond.scale):!cond.server}
+function word(k){return k==='stopper'?(cond.bt?'ShotStopper not in reach':'Bluetooth is off'):k==='scale'?'Scale not found':'Server offline'}
+function announce(k){const c=chips[k];if(!c)return;c.querySelector('.w').textContent=word(k);c.classList.remove('lab');void c.offsetWidth;c.classList.add('lab');clearTimeout(chipT[k]);chipT[k]=setTimeout(()=>c.classList.remove('lab'),3000)}
+function paintStatus(){const row=$('rstat');
+ PORDER.forEach(k=>{const b=bad(k);
+  if(b&&!chips[k]){const c=document.createElement('span');c.className='chip';c.style.opacity=0;c.innerHTML='<span class="i">'+PICON[k]+'</span><span class="w"></span>';chips[k]=c;
+   const after=PORDER.slice(PORDER.indexOf(k)+1).map(x=>chips[x]).find(Boolean);row.insertBefore(c,after||null);requestAnimationFrame(()=>c.style.opacity=1);announce(k)}
+  else if(b&&chips[k]&&chips[k].querySelector('.w').textContent!==word(k))announce(k);
+  if(!b&&chips[k]){const c=chips[k];delete chips[k];clearTimeout(chipT[k]);c.style.opacity=0;setTimeout(()=>c.remove(),500)}});
+ $('b-clean').classList.toggle('off',!reach())}
+
+/* ---------- ready ---------- */
+function tagFor(i){const b=B[i];if(i===pick&&phonePicked)return 'Picked on this phone';if(b.pulled===null)return 'New bag';return b.pulled===0?'Pulled today':b.pulled===1?'Pulled yesterday':'Pulled '+b.pulled+' days ago'}
+let refusal=null;
+function paintBottom(){const p=$('p-start'),h=$('r-hint');let txt=null,amber=false;
+ if(refusal){txt=refusal;amber=true}
+ else if(!reach())txt='Out of reach: the hub still times shots';
+ else if(!cond.scale)txt='No scale: start with the paddle';
+ else if(manual)txt='Manual: stop with the paddle';
+ p.classList.toggle('hide',!!txt);h.classList.toggle('hide',!txt);if(txt){if(h.dataset.t!==txt){h.dataset.t=txt;h.innerHTML='<span class="t">'+txt+'</span>'}h.classList.toggle('b26',!amber);h.style.color=amber?'var(--amber)':'var(--muted)'}
+ $('rtg').style.color=(canAuto()&&!manual)?'var(--text)':'var(--muted)'}
+function paintReady(morph){const b=B[pick];$('rtag').textContent=tagFor(pick);$('rname').textContent=b.n;$('rorig').textContent=b.o;$('rg').textContent=goal;
+ $('rdial').textContent=`${b.dose} g in · grind ${b.grind}`;paintBottom();paintStatus();
+ if(morph){const bag=$('rbag'),tg=$('rtg');bag.innerHTML=BAG(b.c,118);bag.style.transition='none';tg.style.transition='none';bag.style.opacity=1;bag.style.transform='translate(-50%,-50%)';tg.style.opacity=0;tg.style.transform='translate(-50%,-50%) scale(.9)';$('rdial').style.opacity=0;
+  void bag.offsetWidth;bag.style.transition=tg.style.transition='';
+  clearTimeout(bagT);bagT=setTimeout(toGrams,800)}}
+let bagT=null;
+function toGrams(){clearTimeout(bagT);bagT=null;const bag=$('rbag'),tg=$('rtg');bag.style.opacity=0;bag.style.transform='translate(-50%,-50%) scale(.86)';tg.style.opacity=1;tg.style.transform='translate(-50%,-50%)';$('rdial').style.opacity=1}
+$('rcard').onclick=()=>openSheet('beans');
+$('rtg').onclick=e=>{e.stopPropagation();if(bagT){toGrams();note('A tap while the bag shows skips to the grams (it does not open the target).');return}openGoal()};
+$('rbag').onclick=e=>e.stopPropagation();
+
+/* hold pill (ui/src/screens/hold.rs): 0.7 s to fill (ease-out), 0.22 s back,
+   crema tint sweeps left to right, the border warms to crema, the drop's outline
+   draws in crema over the first 75 %, then its crema curve. A stop pill fills
+   muted, without the drop, and says what holding does while held. */
+const PDROP=`<svg width="15" height="18" viewBox="0 0 64 72" fill="none" stroke-linecap="round" style="overflow:visible;position:relative;z-index:1"><path d="${DP}" stroke="currentColor" stroke-width="6.4"/><path class="dd" d="${DP}" stroke="var(--crema)" stroke-width="7"/><path class="cd" d="M24 46 a8 8 0 0 0 8 8" stroke="var(--crema)" stroke-width="6.4"/></svg>`;
+function holdable(el,label,o,onFull){o=o||{};el.classList.add('pill');el.classList.toggle('mfill',!!o.stop);
+ el.innerHTML=`<div class="fill"></div>${o.drop?PDROP:''}<span class="lbl">${label}</span>`;
+ const fill=el.querySelector('.fill'),dd=el.querySelector('.dd'),cd=el.querySelector('.cd'),lbl=el.querySelector('.lbl');
+ const dl=dd?(dd.getTotalLength()||150):0,cl=cd?(cd.getTotalLength()||13):0;
+ let p=0,h=false,last=0,raf=0,lock=false,base=label;
+ const eo=t=>1-Math.pow(1-Math.min(Math.max(t,0),1),3);
+ const paint=()=>{const e=eo(p);fill.style.clipPath=`inset(0 ${100-e*100}% 0 0 round 25px)`;
+  el.style.borderColor=p>0?`color-mix(in srgb, ${o.stop?'var(--muted)':'var(--crema)'} ${Math.round(e*100)}%, var(--hair))`:'';
+  if(dd){dd.style.strokeDasharray=dl;dd.style.strokeDashoffset=dl*(1-eo(p/.75));cd.style.strokeDasharray=cl;cd.style.strokeDashoffset=cl*(1-eo((p-.7)/.3))}
+  lbl.textContent=(o.held&&(h||lock))?o.held:base};
+ const tick=t=>{const dt=t-last;last=t;p=h?Math.min(1,p+dt/700):Math.max(0,p-dt/220);paint();
+  if(h&&p>=1){h=false;lock=true;raf=0;el.classList.remove('holding');el.classList.add('done');hap('impact (medium)');onFull();
+   setTimeout(()=>{p=0;lock=false;el.classList.remove('done');paint()},400);return}
+  raf=(h||p>0)?requestAnimationFrame(tick):0};
+ el.addEventListener('pointerdown',e=>{if(lock)return;e.preventDefault();e.stopPropagation();h=true;el.classList.add('holding');paint();hap('light tick');if(!raf){last=performance.now();raf=requestAnimationFrame(tick)}});
+ const up=()=>{if(!h)return;h=false;el.classList.remove('holding');paint()};
+ addEventListener('pointerup',up);el.addEventListener('pointerleave',up);el.addEventListener('pointercancel',up);
+ paint();
+ return {reset(){p=0;h=false;lock=false;el.classList.remove('done','holding');paint()},label(t){base=t;paint()}}}
+
+/* the countdown drop (ui/src/screens/done.rs): the crema curve drains (ease-in,
+   1.2 s from 1.2 s), then the outline unwinds (linear, 4.6 s from 2.4 s); empty
+   at 7.1 s. `mult` stretches it (6x after the detergent backflush), `paused`
+   holds it (while that pill is held). */
+function bez(x1,y1,x2,y2){const B=(a,b,t)=>3*a*t*(1-t)*(1-t)+3*b*t*t*(1-t)+t*t*t;return x=>{if(x<=0)return 0;if(x>=1)return 1;let lo=0,hi=1,t=x;for(let i=0;i<40;i++){const v=B(x1,x2,t);if(Math.abs(v-x)<1e-4)break;if(v<x)lo=t;else hi=t;t=(lo+hi)/2}return B(y1,y2,t)}}
+const EASE_IN=bez(.42,0,1,1);
+function cdDrop(host,mult,onEnd,paused){host.innerHTML=`<svg width="22" height="25" viewBox="0 0 64 72" aria-hidden="true"><path d="${DP}" fill="none" stroke="var(--track)" stroke-width="6"/><path class="o" d="${DP}" fill="none" stroke="var(--muted)" stroke-width="6" stroke-dasharray="150" stroke-linecap="round"/><path class="c" d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="var(--crema)" stroke-width="6" stroke-dasharray="14" stroke-linecap="round"/></svg>`;
+ const o=host.querySelector('.o'),c=host.querySelector('.c'),h={stop:false};let t=0,last=performance.now();
+ const cl=v=>Math.min(Math.max(v,0),1);
+ const f=now=>{if(h.stop)return;const dt=(now-last)/1000;last=now;if(!(paused&&paused()))t+=dt/mult;
+  c.style.strokeDashoffset=14*EASE_IN(cl((t-1.2)/1.2));o.style.strokeDashoffset=150*cl((t-2.4)/4.6);
+  if(t>=7.1){onEnd();return}requestAnimationFrame(f)};
+ requestAnimationFrame(f);return h}
+
+/* ---------- ShotStopper simulation ---------- */
+function refuse(msg){refusal=msg;paintBottom();hap('warning');later(()=>{refusal=null;paintBottom()},4000)}
+function command(op,args){ // FF17; the answer is the next FF18 counter change
+ if(!reach()){refuse('No answer from the ShotStopper');return false}
+ if(run){refuse('The ShotStopper is busy, try again');return false}
+ if(paddle){refuse('Move the paddle back first');return false}
+ if(op===1&&!cond.scale){refuse('No scale: start with the paddle');return false}
+ return true}
+const holdStart=holdable($('p-start'),'Hold to start',{drop:true},()=>{if(command(1)){const t0=performance.now();later(()=>{startShot('phone',t0);note('FF17 op 1 sent; the shot screen appears on FF18\'s answer, about 0.15 s after the fill. The clock counts from the hold.')},150)}});
+
+function startShot(src,t0){closeSheet(true);hideOverlays(src);clr();clr(RT);
+ run={src,t0:t0||performance.now(),latched:src!=='paddle',manual:src==='paddle'&&manual,ended:false};
+ const b=B[pick];show('shot');$('sbean').textContent=b.n;
+ $('src').textContent=src==='paddle'?'':src==='phone'?'From this phone':'From the hub';
+ const l=$('slab'),ps=$('p-stop');
+ if(src==='paddle'){ps.classList.add('hide');l.classList.remove('hide');
+  if(!cond.scale||run.manual){l.innerHTML=DROP()+(run.manual?'Manual: stop with the paddle':'Timing')}
+  else{l.style.color='var(--muted)';l.innerHTML=MINI('var(--text)')+'Keep the paddle left'}}
+ else{l.classList.add('hide');ps.classList.remove('hide');holdStop.reset();holdStop.label('Stopping at '+goal+' g')}
+ ps.style.animation='none';void ps.offsetWidth;ps.style.animation=src==='paddle'?'':'riseC .4s .15s both';
+ hap(src==='phone'?'none (the hold already confirmed)':'none');
+ const tick=()=>{if(!run||run.ended)return;const s=(performance.now()-run.t0)/1000;$('sval').textContent=s.toFixed(1);paintLA();
+  if(run.src==='paddle'&&!run.latched&&!run.manual&&cond.scale&&s>=3){run.latched=true;l.style.color='var(--green)';l.innerHTML=MINI('var(--green)')+'Move the paddle back';requestAnimationFrame(()=>{const g=l.querySelector('.mp');if(g)g.style.transform='rotate(-35deg)'});hap('success');note('FF12 status 2 (latched), FF18 kind 0 → 1. Safe to let go.');
+   later(()=>{l.style.opacity=0;later(()=>{l.style.color='var(--muted)';l.innerHTML=DROP()+'Stopping at '+goal+' g';l.style.opacity=1},300,RT)},1500,RT)}
+  const end=run.src==='paddle'?28.6:27.9;if(run.latched&&s>=end)endShot(run.src==='paddle'?'ShotStopper':'ShotStopper')};
+ tick();RT.push(setInterval(tick,50));
+ note(src==='paddle'?(cond.scale?'FF12 status 1, FF18 source 1 (paddle). The phone clock counts from status 1, not the solenoid, so it can trail the hub by a few tenths.':'Without the scale the ShotStopper does not follow the paddle: the phone would see nothing. Shown here only for the Timing label.'):src==='hub'?'FF18 source 2 without a command from this phone: the hub started it. Both remote runs look the same in FF18.':'Remote shot: latched from the start, status 1, 3, 4.')}
+const holdStop=holdable($('p-stop'),'Stopping at 36 g',{stop:true,held:'Hold to stop'},()=>{note('FF17 op 2 (stop). Logged with stopped_by "hub" today; the phone needs its own value (open question).');endShot('Hold to stop')});
+
+function endShot(by){if(!run||run.ended)return;const s=(performance.now()-run.t0)/1000;run.ended=true;clr(RT);
+ if(run.src==='paddle'&&!run.latched&&!run.manual&&s<8){run=null;show('flush');hap('none');note('Paddle run under 8 s that never latched (FF18 kind stayed 0): a flush, not logged.');paintLA();later(()=>{goTab(tab)},1600);return}
+ const r=run;run=null;manual=r.manual?false:manual;
+ const fin=by==='Hold to stop'||by==='Paddle'?s:(r.src==='paddle'?28.6:27.9);
+ lastShot={id:'new',day:'TODAY',t:'07:44',d:+fin.toFixed(1),y:null,tg:goal,b:pick,by,grind:B[pick].grind,dose:B[pick].dose,r:0,note:'',src:r.src};
+ B[pick].pulled=0;lastPulled=pick;
+ showDone();hap('success (done)');
+ note('FF12 status 3: FF13 has the exact time, which replaces the live clock. FF14 (yield) follows 3 s later.')}
+
+function showDone(){const s=lastShot,b=B[s.b];show('done');$('dval').textContent=s.d.toFixed(1);$('dy').textContent='';$('dname').textContent=b.n;
+ paintRate();
+ saved('pending');later(()=>{s.y=+(s.tg+0.2).toFixed(1);$('dy').textContent=s.y.toFixed(1)+' g, ';paintLA();note('FF12 status 4: FF14 yield arrived.')},1500);
+ later(()=>saved('final'),2300);countdown();paintLA()}
+function bindRate(el,getV,cb){el.querySelectorAll('.rd').forEach(d=>d.onclick=()=>{const i=+d.dataset.r,v=getV();cb(v===i?i-.5:v===i-.5?0:i)})}
+function paintRate(){$('rate').innerHTML=DROPS(lastShot.r,30,14,true);bindRate($('rate'),()=>lastShot.r,v=>{lastShot.r=v;paintRate();hap('selection');saveEdit('Rating saved');countdown()})}
+function saved(stage){const el=$('dsaved'),sub=$('dsub');
+ if(stage==='pending'){el.style.color='var(--muted)';el.innerHTML=CHK('var(--muted)',16,'.95s')+'<span>'+(cond.hub?'The hub saves it':'Saving')+'</span>';sub.textContent='';return}
+ const pth=el.querySelector('path');pth.style.transition='stroke .4s ease';el.style.transition='color .4s ease';
+ if(cond.server){el.style.color='var(--green)';pth.setAttribute('stroke','var(--green)');el.querySelector('span').textContent='Saved';sub.textContent=cond.hub?'':'From this phone: the hub was asleep';note(cond.hub?'The hub uploaded it; the phone saw it arrive on the server (matched by start time) and did not upload.':'No hub upload within the wait, so the phone uploaded it itself.')}
+ else{queue+=cond.hub?0:1;el.querySelector('span').textContent=cond.hub?'Saved on the hub':'Saved on this phone';sub.textContent='Syncs when the server is back';note('Server offline: muted check, not green. Rating and note queue too.')}}
+let cdH=null,ccH=null;
+function countdown(){if(cdH)cdH.stop=true;cdH=cdDrop($('dcd'),1,()=>{if(cur==='done'){goTab('now');note('Countdown empty: back to ready with the next bean.')}})}
+const DT=[];
+$('dnote').onclick=()=>{if(cdH)cdH.stop=true;openEdit(lastShot)};
+
+/* ---------- cleaning ---------- */
+const CL=[
+ {k:'flush',op:3,t:'Flush',d:'2 s, nothing in the group, into the drip tray.',on:2,off:0,n:1},
+ {k:'bf',op:5,t:'Backflush',d:'Water only, blind basket. 5 × 10 s.',on:10,off:10,n:5,due:'Due · last one 9 days ago'},
+ {k:'bfd',op:4,t:'Backflush with detergent',d:'Weekly. Blind basket, a quarter teaspoon of detergent. 8 × 10 s.',on:10,off:10,n:8}];
+const CIC={flush:`<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 6.5h14M7.5 4h9"/><path d="M8 10v3M12 10v5M16 10v3M10 16v2M14 16v2"/></svg>`,
+ bf:`<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5.5" stroke="var(--hair)"/></svg>`,
+ bfd:`<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5.5" stroke="var(--hair)"/><g fill="var(--crema)" stroke="none"><circle cx="11" cy="11.5" r=".9"/><circle cx="13.3" cy="10.6" r=".7"/><circle cx="12.6" cy="13.4" r=".9"/></g></svg>`};
+function paintClean(){$('c-prep').style.display='none';const l=$('c-list');l.style.display='block';
+ l.innerHTML=CL.map((c,i)=>`<div class="crow" data-i="${i}"><div class="cic">${CIC[c.k]}</div><div class="ct"><b>${c.t}</b>${c.due?`<span style="color:var(--crema)"><span class="sd" style="background:var(--crema)"></span>${c.due}</span>`:`<span>${c.d}</span>`}</div></div>`).join('');
+ l.querySelectorAll('.crow').forEach(r=>r.onclick=()=>{hap('selection');prep(CL[+r.dataset.i])})}
+let holdClean;
+function prep(c){$('c-list').style.display='none';const p=$('c-prep');p.style.display='flex';
+ const basket=c.k==='flush'?'':`<svg width="112" height="112" viewBox="0 0 104 104" fill="none"><circle cx="52" cy="52" r="44" stroke="var(--text)" stroke-width="1.5"/><circle cx="52" cy="52" r="34" stroke="var(--hair)" stroke-width="1.5"/>${c.k==='bfd'?'<g fill="var(--crema)"><circle cx="47" cy="50" r="2"/><circle cx="54" cy="47" r="1.6"/><circle cx="56" cy="55" r="2.2"/><circle cx="49" cy="57" r="1.4"/><circle cx="60" cy="51" r="1.2"/></g>':''}</svg>`;
+ const line=c.k==='flush'?'Take the portafilter out. Water runs 2 s into the drip tray.':c.k==='bfd'?'Lock in the blind basket with a quarter teaspoon of detergent.':'Lock in the blind basket.';
+ const dur=c.k==='flush'?'2 s':`${c.n} × ${c.on} s on, ${c.off} s off · about ${Math.round((c.n*c.on+(c.n-1)*c.off)/60*10)/10} min`;
+ p.innerHTML=`${basket}<div style="font-size:17px;margin-top:${basket?18:24}px;line-height:1.4">${line}</div><div class="dim tn" style="font-size:14px;margin-top:6px">${dur}</div>
+ <div style="display:flex;gap:12px;align-items:center;margin:28px 0 8px"><span class="lnk" id="c-back">Back</span><div id="p-clean" style="position:relative"></div></div><div id="c-ref" style="font-size:14px;color:var(--amber);min-height:20px"></div>`;
+ $('c-back').onclick=()=>paintClean();
+ holdable($('p-clean'),'Hold to start',{drop:true},()=>{if(!reach()){$('c-ref').textContent='No answer from the ShotStopper';hap('warning');return}if(run){$('c-ref').textContent='The ShotStopper is busy, try again';hap('warning');return}if(paddle){$('c-ref').textContent='Move the paddle back first';hap('warning');return}
+  note(`FF17 op ${c.op}, a ${c.on}, b ${c.off}, c ${c.n}. Works without the scale: the cleaning runs are timed.`);later(()=>startClean(c),150)});
+ note(c.k==='flush'?'Flush: no prep drawing, one sentence and the hold pill.':'Prep: the blind basket from above, one sentence, the duration (dim), Back + hold.')}
+function startClean(c){closeSheet(true);clr();clr(RT);run={src:'phone',clean:c,t0:performance.now(),cycle:1,phase:1,ended:false};show('run');
+ $('rtitle').textContent=c.k==='flush'?'Flush':c.t;const fl=c.k==='flush';$('p-cstop').classList.toggle('hide',fl);$('r-flushing').classList.toggle('hide',!fl);$('r-flushing').innerHTML=DROP()+'Flushing';cstop.reset();
+ $('rcyc').innerHTML=fl?'':Array.from({length:c.n},(_,i)=>`<span data-c="${i+1}">${DROP(15,'','var(--dot)')}</span>`).join('');
+ const SP=fl?1:4;let left=c.on,ph=1,cy=1,lt=performance.now();
+ const paint=()=>{$('rsec').textContent=fl?Math.max(0,left).toFixed(1):Math.ceil(left);$('rphase').style.visibility=fl?'hidden':'';$('rphase').textContent=ph===1?'Water on':'Pause';$('rphase').style.color=ph===1?'var(--text)':'var(--muted)';
+  $('rcyc').querySelectorAll('span').forEach(s=>{const j=+s.dataset.c,st=(j<cy||(j===cy&&ph===2))?2:j===cy?1:0;const p=s.querySelector('path'),sv=s.querySelector('svg');p.setAttribute('stroke',st===2?'var(--crema)':st===1?'var(--text)':'var(--dot)');p.setAttribute('fill',st===2?'var(--crema)':'none');sv.classList.toggle('br',st===1)});run.cycle=cy;run.phase=ph;run.left=left;paintLA()};
+ paint();RT.push(setInterval(()=>{const now=performance.now();left-=(now-lt)/1000*SP;lt=now;
+  if(left<=0){if(ph===1&&cy>=c.n){endClean(false);return}if(ph===1){ph=2;left=c.off}else{ph=1;cy++;left=c.on}hap('none')}paint()},100))}
+const cstop=holdable($('p-cstop'),'Hold to stop',{stop:true},()=>{note('FF17 op 2: stopped early.');endClean(true)});
+function endClean(early){const c=run.clean;run=null;clr(RT);paintLA();
+ if(c.k==='flush'){goTab('now');openSheet('clean');note('A 2 s flush has no done screen: back to the Clean sheet.');return}
+ show('cdone');$('cd-t').textContent=early?(c.k==='bfd'?'Detergent backflush stopped':'Backflush stopped'):(c.k==='bfd'?'Detergent backflush done':'Backflush done');
+ $('cd-s').textContent=early?'Stopped before the last cycle.':c.k==='bfd'?'Rinse the blind basket, then backflush with water to wash the detergent out.':'Swap back to your basket.';
+ hwater.reset();hap('success');
+ const long=c.k==='bfd'&&!early;$('p-water').parentElement.style.display=long?'block':'none';
+ if(ccH)ccH.stop=true;ccH=cdDrop($('ccd'),long?6:1,()=>{if(cur==='cdone')goTab('now')},()=>$('p-water').classList.contains('holding'))}
+const hwater=holdable($('p-water'),'Hold to backflush with water',{drop:true},()=>{if(ccH)ccH.stop=true;later(()=>startClean(CL[1]),150)});
+
+/* ---------- sheets ---------- */
+function openSheet(id){if(sheet===id)return;closeSheet(true);sheet=id;$('app').classList.add('back');$('scrim').style.display='block';$('sh-'+id).classList.add('on');
+ if(id==='beans')renderBeans();if(id==='clean')paintClean();if(id==='info')renderInfo();hap(id==='beans'?'none':'none')}
+function closeSheet(quiet){if(!sheet)return;$('sh-'+sheet).classList.remove('on');sheet=null;$('app').classList.remove('back');$('scrim').style.display='none'}
+$('scrim').onclick=()=>closeSheet();
+document.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>closeSheet());
+$('b-clean').onclick=()=>openSheet('clean');$('b-info').onclick=()=>openSheet('info');
+
+function renderBeans(){const nu=B.map((b,i)=>[b,i]).filter(([b])=>b.pulled===null),pu=B.map((b,i)=>[b,i]).filter(([b])=>b.pulled!==null).sort((a,b)=>a[0].pulled-b[0].pulled);
+ const row=([b,i])=>`<div class="brow" data-i="${i}"><div class="thumb">${BAG(b.c,40)}</div><div class="bmeta"><div>${b.n}</div><div class="mu">${b.r}</div><div class="dim tn" style="font-size:13px;margin-top:2px">${b.roast} days off roast · ${b.left} shot${b.left===1?'':'s'} left</div></div><div class="tn" style="font-size:17px;flex:none">${b.g}<span class="u" style="font-size:14px">g</span></div><div class="bck" id="ck${i}">${i===pick?CHK(phonePicked&&cond.server?'var(--green)':'var(--muted)',20):''}</div></div>`;
+ $('beanlist').innerHTML=(nu.length?'<div class="sec cap">New bags</div>'+nu.map(row).join(''):'')+'<div class="sec cap">Pulled</div>'+pu.map(row).join('');
+ $('beanoff').textContent=cond.server?'':'Server offline: the list is from 07:41. Picking waits for the server.';$('beanoff').style.padding=cond.server?'0 20px':'0 20px 8px';
+ $('beanlist').querySelectorAll('.brow').forEach(r=>r.onclick=()=>choose(+r.dataset.i))}
+function choose(i){hap('selection');document.querySelectorAll('.bck').forEach(c=>c.innerHTML='');
+ if(!cond.server){$('ck'+i).innerHTML=CHK('var(--muted)',20);note('Server offline: the pick cannot reach the hub. It stays muted and is sent when the server is back (or refused: open question).');return}
+ $('ck'+i).innerHTML=CHK('var(--muted)',20);
+ later(()=>{$('ck'+i).innerHTML=CHK('var(--green)',20,'0s');hap('success');note('The server stored the pick: the check turns green. The hub gets it over /hub/events within a second.')},450);
+ later(()=>{pick=i;phonePicked=true;goal=B[i].g;closeSheet();if(cur==='now')later(()=>paintReady(true),250)},1050)}
+
+function openGoal(){if(!reach()){note('ShotStopper out of reach: the target can still be changed for the bean, on the server (open question).')}
+ $('g-v').textContent=goal;$('g-for').textContent='For '+B[pick].n+' from now on';$('g-man').classList.toggle('on',manual);
+ $('g-man').parentElement.style.opacity=canAuto()?1:.4;openSheet('goal');hap('none')}
+$('g-m').onclick=()=>{goal=Math.max(10,goal-1);$('g-v').textContent=goal;hap('selection')};
+$('g-p').onclick=()=>{goal=Math.min(80,goal+1);$('g-v').textContent=goal;hap('selection')};
+$('g-man').onclick=()=>{if(!canAuto())return;manual=!manual;$('g-man').classList.toggle('on',manual);hap(manual?'impact (light)':'impact (light)');note(manual?'FF16 = 1 written now. The hub sees it too (FF16 notifies) and dims its target.':'FF16 = 0.')};
+$('g-done').onclick=()=>{B[pick].g=goal;closeSheet();paintReady(false);note('Target '+goal+' g: saved to the bean on the server, so the hub writes FF11 itself. The phone does not write FF11 (see the open questions).')};
+
+/* ---------- shots ---------- */
+function renderShots(){const all=(lastShot&&!S.includes(lastShot))?[lastShot,...S]:S;let h='<div class="lt">Shots</div>',day='';
+ if(!cond.server)h+='<div class="dim" style="font-size:14px;padding:0 20px">Server offline: last synced 07:41</div>';
+ all.forEach(s=>{if(s.day!==day){day=s.day;h+=`<div class="sec cap">${day==='TODAY'?'Today':day==='YESTERDAY'?'Yesterday':day}</div>`}
+  const b=B[s.b];h+=`<div class="srow" data-id="${s.id}"><div class="stime tn">${s.d.toFixed(1)}<span class="u">s</span></div><div class="sb"><div>${b.n}</div><div class="mu tn">${s.y?s.y.toFixed(1)+' g · ':''}${s.t}${s.grind?' · grind '+s.grind:''}</div></div>${s.r?DROPS(s.r,11,3):''}</div>`});
+ $('shotlist').innerHTML=h;$('shotlist').querySelectorAll('.srow').forEach(r=>r.onclick=()=>{hap('none');openDetail(r.dataset.id)})}
+const findShot=id=>id==='new'?lastShot:S.find(s=>s.id===id);
+function openDetail(id){detailId=id;const s=findShot(id),b=B[s.b];show('detail');$('d-saved').style.opacity=0;
+ const ratio=s.y?'1:'+(s.y/s.dose).toFixed(1):'';
+ $('detail').innerHTML=`<div class="cap" style="margin-top:14px">${s.day==='TODAY'?'Today':s.day==='YESTERDAY'?'Yesterday':s.day}, ${s.t}</div>
+ <div class="big tn" style="font-size:80px;margin-top:6px">${s.d.toFixed(1)}<span class="u">s</span></div>
+ <div class="mu tn" style="font-size:17px;margin-top:6px">${s.y?s.y.toFixed(1)+' g out of '+s.tg+' g':'target '+s.tg+' g'}</div>
+ <div class="card" style="display:flex;align-items:center;gap:14px;padding:12px;margin-top:22px"><div class="thumb">${BAG(b.c,40)}</div><div class="bmeta"><div>${b.n}</div><div class="mu">${b.r} · ${b.o}</div></div></div>
+ <div style="margin-top:12px" class="tn">
+  <div class="irow"><span>Dose</span><span>${s.dose} g</span></div>
+  <div class="irow"><span>Grind</span><span>${s.grind||'<span class="dim">not set</span>'}</span></div>
+  <div class="irow"><span>Ratio</span><span>${ratio}</span></div>
+  <div class="irow"><span>Stopped by</span><span>${s.by}</span></div>
+  <div class="irow"><span>Rating</span><span>${s.r?DROPS(s.r,16,5):'<span class="dim">not rated</span>'}</span></div>
+ </div>
+ <div class="flab">Note</div><div style="font-size:16px;margin-top:6px;line-height:1.4">${s.note||'<span class="dim">No note</span>'}</div>`}
+$('d-back').onclick=()=>{hap('none');goTab('shots')};
+$('d-edit').onclick=()=>openEdit(findShot(detailId));
+
+function openEdit(s){detailId=s.id;editRate=s.r;$('e-bean').firstElementChild.textContent=B[s.b].n;$('e-grind').textContent=s.grind;$('e-dose').textContent=s.dose;$('e-note').textContent=s.note;
+ const pr=()=>{$('e-rate').innerHTML=DROPS(editRate,30,14,true);bindRate($('e-rate'),()=>editRate,v=>{editRate=v;hap('selection');pr()})};pr();openSheet('edit')}
+$('e-bean').onclick=()=>{note('Changing the bean opens the bean list as a correction (PATCH bean_id); the server refills dose and grind for it.')};
+$('e-save').onclick=()=>{const s=findShot(detailId);s.r=editRate;s.grind=$('e-grind').textContent.trim();s.dose=parseFloat($('e-dose').textContent)||s.dose;s.note=$('e-note').textContent.trim();closeSheet();
+ if(cur==='detail'){openDetail(s.id);saveEdit()}else if(cur==='done'){paintRate();saveEdit();countdown()}};
+function saveEdit(msg){hap(cond.server?'success':'none');const d=$('d-saved');
+ if(cond.server){d.innerHTML=CHK('var(--green)',16,'0s')+'Saved';d.style.color='var(--green)'}else{d.innerHTML=CHK('var(--muted)',16)+'Saved on this phone';d.style.color='var(--muted)'}
+ d.style.opacity=1;setTimeout(()=>d.style.opacity=0,2200);note((msg||'Edit saved')+(cond.server?': grind, dose, rating, note go to the shot on the server.':': queued on the phone until the server is back.'))}
+
+/* ---------- info ---------- */
+function renderInfo(){const dot=ok=>`<span class="sd" style="background:${ok?'var(--green)':'var(--amber)'}"></span>`;const u=UPD[upd];
+ const rows=[['Server',dot(cond.server)+(cond.server?'pull.local':'offline since 07:41')],
+  ['ShotStopper',reach()?dot(u[1]!=='failed')+u[0]:dot(false)+(cond.bt?'not in reach':'Bluetooth off')],
+  ['Scale',reach()?(cond.scale?dot(true)+'connected':dot(false)+'not found'):'<span class="dim">unknown</span>'],
+  ['Hub',cond.hub?'seen just now · 0.3.2':'seen 2 h ago · 0.3.2'],
+  ['Queued on this phone',String(queue)],['Appearance','follows the iPhone']];
+ $('irows').innerHTML=rows.map(r=>`<div class="irow"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}
+
+/* ---------- Live Activity & Dynamic Island ---------- */
+function laState(){if(run&&run.clean){const c=run.clean;return {k:'clean',l1:c.k==='flush'?'Flush':c.t,l2:c.k==='flush'?'Flushing':`${run.cycle} of ${c.n} · ${run.phase===1?'water on':'pause'}`,big:Math.ceil(run.left||0)+'',u:'s'}}
+ if(run){const s=((performance.now()-run.t0)/1000).toFixed(1);const latch=run.src==='paddle'&&run.latched&&(performance.now()-run.t0)<4500;return {k:'shot',l1:B[pick].n,l2:latch?'Move the paddle back':(run.manual?'Manual':'Stopping at '+goal+' g'),green:latch,big:s,u:'s'}}
+ if(lastShot&&cur==='done')return {k:'done',l1:(lastShot.y?lastShot.y.toFixed(1)+' g · ':'')+B[lastShot.b].n,l2:cond.server?'Saved':'Saved on '+(cond.hub?'the hub':'this phone'),big:lastShot.d.toFixed(1),u:'s',saved:cond.server};
+ return null}
+function paintLA(){const st=laState(),la=$('la'),is=$('island');
+ if(!st){la.style.display='none';is.innerHTML='';is.style.width='124px';is.style.height='36px';return}
+ la.style.display='flex';
+ const icon=st.k==='done'?CHK(st.saved?'#A9C9A4':'#8C877F',20):`<svg class="br" width="16" height="19" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="#C9A97A" stroke-width="6"/></svg>`;
+ la.innerHTML=`<div style="display:flex;gap:12px;align-items:center;min-width:0"><div style="width:22px;display:flex;justify-content:center">${icon}</div><div style="min-width:0"><div style="font-size:16px;font-weight:500;white-space:nowrap">${st.l1}</div><div style="font-size:14px;margin-top:2px;color:${st.green?'#A9C9A4':st.k==='done'&&st.saved?'#A9C9A4':'#8C877F'}">${st.l2}</div></div></div><div class="tn" style="font-size:44px;line-height:1;white-space:nowrap">${st.big}<span style="font-size:18px;color:#8C877F;margin-left:3px">${st.u}</span></div>`;
+ if(!$('home').classList.contains('on')){is.innerHTML='';is.style.width='124px';is.style.height='36px';return}
+ if(diOpen){is.style.width='371px';is.style.height='150px';is.style.borderRadius='42px';
+  is.innerHTML=`<div style="padding:22px 26px;display:flex;justify-content:space-between;align-items:center;height:100%"><div><div style="display:flex;gap:9px;align-items:center">${icon}<span style="font-size:16px;font-weight:500">${st.l1}</span></div><div style="font-size:14px;margin-top:6px;color:${st.green||(st.k==='done'&&st.saved)?'#A9C9A4':'#8C877F'}">${st.l2}</div></div><div class="tn" style="font-size:48px">${st.big}<span style="font-size:18px;color:#8C877F;margin-left:3px">${st.u}</span></div></div>`}
+ else{is.style.width='230px';is.style.height='36px';is.style.borderRadius='20px';
+  is.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;height:100%;padding:0 16px 0 14px">${st.k==='done'?CHK(st.saved?'#A9C9A4':'#8C877F',16):`<svg class="br" width="12" height="14" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="#C9A97A" stroke-width="7"/></svg>`}<span class="tn" style="font-size:15px;font-weight:500">${st.big}<span style="color:#8C877F;font-weight:400"> ${st.u}</span></span></div>`}}
+$('island').onclick=()=>{if(!$('home').classList.contains('on')||!laState())return;diOpen=!diOpen;hap('none');paintLA()};
+function hideOverlays(){}
+function setOverlay(which){$('lock').classList.toggle('on',which==='lock');$('home').classList.toggle('on',which==='home');diOpen=false;
+ $('sbar').style.color=which?'#F2EEE7':'';$('homeind').style.background=which?'#F2EEE7':'';paintLA()}
+$('c-lock').onclick=()=>{setOverlay('lock');note(laState()?'Lock screen: the Live Activity started when the run began while the app was open. The seconds count on their own (a timer text), so the app only pushes the changes: latch, stop, yield, saved.':'Nothing running, so no Live Activity. Start a shot first, then lock.')};
+$('c-home').onclick=()=>{setOverlay('home');note(laState()?'Dynamic Island, compact: breathing crema drop and the seconds. Tap it to expand.':'Nothing running: the island stays empty.')};
+$('c-open').onclick=()=>{setOverlay(null);note('Back in the app.')};
+$('lock').onclick=()=>{setOverlay(null)};
+
+/* ---------- controls ---------- */
+$('c-paddle').onclick=()=>{paddle=!paddle;$('c-paddle').textContent=paddle?'Paddle back':'Pull paddle';
+ if(paddle){if(run){note('The ShotStopper owns this run: the paddle input is ignored.');return}
+  if(!reach()){note('ShotStopper out of reach: the phone sees nothing. The hub times it from the reed switch.');return}
+  if(!cond.scale){note('No scale: the ShotStopper does not follow the paddle (no FF12 status), so the phone cannot see or time this shot. The hub can.');return}
+  setOverlay(null);startShot('paddle')}
+ else{if(!run||run.src!=='paddle')return;if(run.latched&&!run.manual){note('After the latch the paddle does nothing: the ShotStopper holds the shot until the weight.');return}endShot('Paddle')}};
+$('c-hub').onclick=()=>{if(!reach()){note('Out of reach: the phone would not see it.');return}if(run){note('Busy: the hub would get a refusal.');return}setOverlay(null);startShot('hub')};
+function syncBtns(){document.querySelectorAll('button.c').forEach(b=>{const k=b.dataset.c,v=cond[k];b.classList.toggle('on',v);
+ b.textContent={stopper:v?'ShotStopper in reach':'ShotStopper out of reach',bt:v?'Bluetooth on':'Bluetooth off',scale:v?'Scale on':'Scale off',server:v?'Server up':'Server down',hub:v?'Hub awake':'Hub asleep'}[k]})}
+document.querySelectorAll('button.c').forEach(b=>b.onclick=()=>{const k=b.dataset.c;cond[k]=!cond[k];syncBtns();paintStatus();paintBottom();if(sheet==='info')renderInfo();if(sheet==='beans')renderBeans();if(cur==='shots')renderShots();
+ if(k==='server'&&cond.server&&queue>0){const n=queue;queue=0;if(cur==='now'){const ts=$('toast'),st=$('rstat');ts.textContent=n+(n===1?' shot synced':' shots synced');st.style.opacity=0;ts.style.opacity=1;ts.style.transform='translate(-50%,0)';setTimeout(()=>{ts.style.opacity=0;ts.style.transform='translate(-50%,-6px)';st.style.opacity=1},2600)}note(n+' queued from this phone, synced.');return}
+ note({stopper:cond.stopper?'ShotStopper back: the amber mark fades out.':'ShotStopper not in reach: amber mark with its word, folds after 3 s. No hold pill; beans and history still work.',
+  bt:cond.bt?'Bluetooth on.':'Bluetooth off: the same Stopper mark, with the word "Bluetooth is off".',
+  scale:cond.scale?'Scale back.':'No scale: target dims, no hold-to-start (the ShotStopper would refuse). Clean still works: it is timed.',
+  server:cond.server?'Server back.':'Server offline: beans and shots from the cache; picks and edits wait.',
+  hub:cond.hub?'Hub awake: it uploads shots, the phone does not.':'Hub asleep (seen 2 h ago on the server): the phone uploads the shots it sees.'}[k])});
+$('c-upd').onclick=()=>{upd=(upd+1)%UPD.length;$('c-upd').textContent='ShotStopper: '+UPD[upd][0];if(sheet!=='info')openSheet('info');else renderInfo();note('FF19: shown in Info only, like on the hub. A failed check is an amber dot there, never in the status row.')};
+$('c-dark').onclick=()=>{$('phone').classList.remove('light');$('c-dark').classList.add('on');$('c-light').classList.remove('on')};
+$('c-light').onclick=()=>{$('phone').classList.add('light');$('c-light').classList.add('on');$('c-dark').classList.remove('on')};
+
+/* cold launch: the hub's wake animation, then ready (the bag morph plays, problems announce again) */
+function launch(){closeSheet(true);setOverlay(null);clr(DT);if(cdH)cdH.stop=true;if(ccH)ccH.stop=true;
+ if(run&&!run.clean&&!run.ended){show('shot');note('Launched during a shot: straight to the clock, no animation (like waking on the reed switch).');return}
+ clr();show('launch');note('Cold launch: the iOS launch screen is plain background, so the outline draws in from nothing. BLE and the server connect meanwhile. Tap to skip.');
+ later(()=>{if(cur!=='launch')return;tab='now';show('now');paintReady(true);PORDER.forEach(announce);note(Object.keys(chips).length?'Ready: existing problems announce once more, as on every hub wake.':'Ready. The status row is empty: everything is fine.')},2800)}
+$('v-launch').onclick=()=>{if(cur!=='launch')return;clr();tab='now';show('now');paintReady(true);PORDER.forEach(announce);note('Skipped: straight to ready.')};
+$('c-launch').onclick=()=>launch();
+function stopAll(){clr();clr(RT);clr(DT);if(cdH)cdH.stop=true;if(ccH)ccH.stop=true;run=null;paddle=false;$('c-paddle').textContent='Pull paddle';setOverlay(null)}
+document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{const j=b.dataset.j;
+ if(j==='la'||j==='di'){if(!run){stopAll();startShot('paddle');paddle=true;$('c-paddle').textContent='Paddle back'}j==='la'?$('c-lock').click():$('c-home').click();return}
+ stopAll();
+ ({ready(){goTab('now');paintReady(true);note('Ready: the bean for the next shot and its target. Tap the bean to pick another, the target to change it.')},
+  shot(){paddle=true;$('c-paddle').textContent='Paddle back';startShot('paddle')},
+  done(){lastShot={id:'new',day:'TODAY',t:'07:44',d:28.6,y:null,tg:goal,b:pick,by:'ShotStopper',grind:B[pick].grind,dose:B[pick].dose,r:0,note:''};showDone();note('Done: rate right here with the drops; the countdown restarts on every touch.')},
+  beans(){goTab('now');openSheet('beans');note('Bean picker: new bags first, then pulled, most recent first.')},
+  shots(){goTab('shots');note('Shot history, from the server.')},
+  detail(){goTab('shots');openDetail('s3');note('One shot: what the hub measured, plus what only you know.')},
+  edit(){goTab('shots');openDetail('s1');openEdit(findShot('s1'))},
+  clean(){goTab('now');openSheet('clean');note('Clean: flush, backflush, backflush with detergent. A crema dot marks what is due.')},
+  bf(){goTab('now');startClean(CL[1])},
+  info(){goTab('now');openSheet('info')}})[j]()});
+
+/* fit the phone to the window */
+function fit(){const s=Math.min(1,(innerHeight-60)/872,(innerWidth-24)/413);const p=$('phone');p.style.transform=`scale(${s})`;$('holder').style.width=413*s+'px';$('holder').style.height=872*s+'px'}
+addEventListener('resize',fit);fit();
+syncBtns();launch();
+</script>
+</body>
+</html>
