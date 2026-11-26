@@ -124,8 +124,17 @@ screen changes without a haptic reason, and no sound.
   and a start time within a few seconds, and holds the rating until then.
   Edits later from the Shots list work on any shot.
 - **The record keeps `source` (paddle, hub, phone: who started it, which is
-  also who saved it) and `ended` (target or manual; FF12 status 4 vs 3),
-  not who pressed stop.** `stopped_by` goes.
+  also who saved it) and `ended` (`auto` or `manual`), not who pressed
+  stop.** `stopped_by` goes. `ended` comes from the hub's existing logic
+  (`core/src/hub.rs`, the `stopped_by` match): every shot ends with status 3
+  then 4, and the ShotStopper doesn't say why a run ended (weight, lost
+  scale and 50 s look the same), so `auto` means "the ShotStopper ended
+  it", not "reached the target". The yield shows whether it got there.
+- **The bean pick syncs** (decided 26 Nov): one pick per hub, last change
+  wins. A pick on the phone goes to the hub as today; a swipe on the hub is
+  posted back (new hub API, firmware change with the `source`/`ended`
+  release). Separate picks would break the target weight: only the hub
+  writes FF11.
 - Left open: a paddle shot while the hub is unplugged is lost (see
   question 10). Fixing that needs the ShotStopper to report how many BLE
   clients are connected.
@@ -155,13 +164,13 @@ screen changes without a haptic reason, and no sound.
 
 ## Open questions
 
-1. **Who owns the goal weight (FF11)?** The hub writes FF11 from the bean on
-   its screen, only when its cached value differs, and FF11 doesn't notify. A
-   phone write would be invisible to the hub and overwritten by the next bean
-   change. The mockup saves the target to the bean on the server and lets the
-   hub write FF11. Alternatives: a one-shot target from the phone (needs FF11
-   to notify, or a new field), or the phone writes FF11 only when the hub is
-   asleep.
+1. ~~Who owns the goal weight (FF11)?~~ The hub, from the shared pick's
+   bean; the target is saved to the bean. Still open: right after a pick
+   changes on the phone, the hub needs a moment (server event, state fetch,
+   FF11 write) before a phone "Hold to start" uses the new target. How the
+   phone knows the hub has applied it is in pull-web's docs. Fallback if
+   that gets messy: the target in FF17 op 1's spare bytes (ShotStopper
+   change, not planned).
 2. **Phone vs. hub commands in FF18.** Settled enough by "Saving" above:
    each side knows its own command by the counter change. Two starts in the
    same moment could still be misread; a client byte in FF18 (fork change)
@@ -175,9 +184,8 @@ screen changes without a haptic reason, and no sound.
    needs beans with full images, shots with edits, and writing the pick.
    PocketBase's own records API with a user account, or a `/phone/*` contract
    that can survive the move to Topcoat?
-6. **Where does the pick go when the hub picks?** The pick is per hub and only
-   flows phone → hub. If you swipe on the hub, the phone's ready screen shows
-   a stale bean until the next shot. Should the hub post its swipe back?
+6. ~~Where does the pick go when the hub picks?~~ It syncs: the hub posts
+   its swipe back (see "Saving").
 7. **Live Activity reliability.** Starting one needs the app in the
    foreground; updating it from background BLE works only while iOS keeps the
    connection (bluetooth-central background mode). Is "starts when the app is
