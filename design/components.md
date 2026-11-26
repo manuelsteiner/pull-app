@@ -189,24 +189,38 @@ made on the hub doesn't reach the phone yet).
 Full screen, tab bar hidden. Small caps source tag at 150 pt from the top,
 only when the paddle didn't start it ("From this phone", "From the hub").
 The clock (96 pt, tenths) centred. The bean (16 `Muted`) 62 pt below centre.
-Bottom slot:
 
-| Shot | Bottom slot |
-|---|---|
-| Paddle, before the latch | Mini paddle (`Text`, 35°) + "Keep the paddle left" |
-| Paddle, latched | Mini paddle swings to −35°, `Green` + "Move the paddle back" (`Green`) |
-| Paddle, 1.5 s later | Running drop + "Stopping at 36 g" |
-| Remote (phone or hub) | Stop pill "Stopping at 36 g" / "Hold to stop" |
-| No scale, or manual | Running drop + "Timing" or "Manual: stop with the paddle" |
+A paddle shot takes the hub's warm path when the app was open at its
+start, and the cold path when the app was opened (or reopened) during it.
+Timings in [motion.md](motion.md#running-shot).
+
+| Shot | Picture | Bottom slot |
+|---|---|---|
+| Warm, before the latch | Big paddle above centre, lever 35°; clock at 0.45, 108 pt down; bean 92 pt down | "Keep the paddle left" (no icon) |
+| Warm, latched | Lever swings to −35° | "Move the paddle back" (`Green`) |
+| Warm, 1.6 s later | Paddle fades and lifts away; clock and bean back to full size and place | Running drop + "Stopping at 36 g" |
+| Cold, before the latch | Full clock | Mini paddle (`Text`, 35°) + "Keep the paddle left" |
+| Cold, latched | Full clock | Mini paddle swings to −35°, `Green` + "Move the paddle back" (`Green`) |
+| Cold, 1.5 s later | Full clock | Running drop + "Stopping at 36 g" |
+| Remote (phone or hub) | Full clock | Stop pill "Stopping at 36 g" / "Hold to stop" |
+| No scale, or manual | Full clock | Running drop + "Timing" or "Manual: stop with the paddle" |
+
+**Big paddle.** The hub's top-down Linea Micra paddle (spec, "Paddle
+drawing"), 180 × 160 pt (the 90 × 80 box at 2×), its centre 190 pt above the
+screen centre. Ribbed cap, four ribs and the dotted travel arc (dash 2 4) in
+`Hairline`; the lever wedge filled `Background` with a `Text` outline and the
+`Chamfer` line; pivot screw (r 2.2) `Background` with a `Muted` outline;
+1.5 strokes in box units. The lever rotates about the pivot (45, 16). Paths
+in `pull-hub/ui/src/theme.rs` (`paths::PADDLE_*`).
 
 **Mini paddle.** 18 × 18 in a 24 box. Wedge
 `M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z`,
 1.5 stroke, rotated about the pivot (12, 5); pivot circle radius 1.4, filled
 `Background`, 1.2 stroke. Colour `Text`, `Green` from the latch.
 
-No live weight: the ShotStopper doesn't send weight samples. Who may stop a
-run the hub started is open question 3; the mockup offers "Hold to stop" on
-both.
+No live weight: the ShotStopper doesn't send weight samples. Either side
+may stop any remote run, so "Hold to stop" shows on shots started from the
+phone and from the hub (notes, question 3).
 
 ## Done screen
 
@@ -217,18 +231,32 @@ the dim sub line (13 `Dim`, 4 above), the rating drops (34 above), "Grind,
 dose, note" (15 `Muted`, 14 above, opens Edit shot). Countdown drop 40 pt
 above the bottom.
 
-Saved row states:
+Saved row states. Whoever started the shot saves it (notes, "Saving"): the
+phone saves the shots it started, the hub saves hub and paddle shots, and the
+other device only shows the run.
 
-| State | Check and text | Sub line |
-|---|---|---|
-| Hub awake, not on the server yet | `Muted` check, "The hub saves it" (phone only) | |
-| On the server | `Green` check, "Saved" | |
-| Hub asleep, the phone uploaded it | `Green` check, "Saved" | "From this phone: the hub was asleep" (phone only) |
-| Server offline, hub awake | `Muted` check, "Saved on hub" (hub wording; the mockup says "Saved on the hub") | "Syncs when the server is back" |
-| Server offline, hub asleep | `Muted` check, "Saved on this phone" (phone only) | "Syncs when the server is back" |
+| Started from | State | Check and text | Sub line |
+|---|---|---|---|
+| This phone | Uploading | `Muted` check, "Saving" | |
+| This phone | On the server | `Green` check, "Saved" | |
+| This phone | Server offline | `Muted` check, "Saved on this phone" (phone only) | "Syncs when the server is back" |
+| Hub or paddle | Until the hub's record is on the server | `Muted` check, "The hub saves it" (phone only) | |
+| Hub or paddle | The phone found the hub's record on the server | `Green` check, "Saved" | |
+| Hub or paddle | The hub hasn't uploaded, server up | `Muted` check, "Saved on hub" | "Syncs when the hub is back online" (phone only) |
+| Hub or paddle | Server offline | `Muted` check, "Saved on hub" | "Syncs when the server is back" |
 
-These states depend on open question 4 (how the phone finds the hub's
-upload, and when the phone uploads itself).
+"Saved on hub" is the firmware's wording (`done.rs:118`); the mockup writes
+"Saved on the hub". The check draws in muted either way and turns green in
+place when the server confirms (400 ms, CSS ease).
+
+**A rating on a hub-saved shot.** The phone finds the hub's record by the
+same FF13 time and a start within a few seconds, and holds the rating until
+then. While it waits, the nav-bar confirmation that usually reads green
+"Saved" (see Shot detail) reads `Muted` "Waits for the hub" (phone only),
+with no haptic. The mockup shows that confirmation only in shot detail; a
+rating on the done screen itself gets no line of its own, the saved row
+already says "The hub saves it". When the
+record arrives, the held rating goes up without another message.
 
 ## Rating drops
 
@@ -338,15 +366,20 @@ column. Separator inset 94. Picking: `Muted` check at once, `Green` when
 the server stored it, then the sheet closes. Offline: "Server offline: the
 list is from 07:41. Picking waits for the server." in `Dim`.
 
-**Shot detail.** Nav row: "‹ Shots" (`Muted`) left, the transient green
-"Saved" in the middle, "Edit" (`Text`) right. Small caps date ("Yesterday,
+**Shot detail.** Nav row: "‹ Shots" (`Muted`) left, a transient
+confirmation in the middle after an edit or rating (green check + "Saved";
+`Muted` "Saved on this phone" when the server is offline; `Muted` "Waits for
+the hub" while a hub-saved shot isn't on the server yet; fades in 400 ms,
+out after 2.2 s), "Edit" (`Text`) right. Small caps date ("Yesterday,
 07:51"), the time at 80 pt, "36.1 g out of 36 g" (17 `Muted`), the bean card
 (`Card`, `CardBorder`, radius 18, 12 padding, thumbnail + name + "roaster ·
 origin"), then label/value rows (16 pt, `Muted` label left, value right,
 `Divider` under each): Dose, Grind ("not set" in `Dim`), Ratio ("1:2.0"),
-Stopped by, Rating (16 pt drops or "not rated" in `Dim`). Then "Note" (13
-`Muted`) and the note (16, or "No note" in `Dim`). What "Stopped by" says
-for a phone stop is open question 3.
+Started from ("Paddle", "The hub", "This phone"), Ended ("At 36 g" when it
+stopped at the target, "By hand" otherwise), Rating (16 pt drops or "not
+rated" in `Dim`). Then "Note" (13 `Muted`) and the note (16, or "No note" in
+`Dim`). The record keeps who started a shot (who also saved it) and how it
+ended, not who pressed stop; there is no "Stopped by" row.
 
 **Info.** Label/value rows as in shot detail: Server, ShotStopper (FF19:
 "build 12", "build 13 at power-on", "downloading 40%", "Wi-Fi failed"),
@@ -390,7 +423,8 @@ and line 2 (14, `Muted` or `Green`). Right: the number, 44 pt tabular, unit
 | Latched (1.5 s) | drop | "Kiamba Ridge" | "Move the paddle back" (`Green`) | seconds |
 | Manual | drop | "Kiamba Ridge" | "Manual" | seconds |
 | Done, saved | check 20 `Green` | "36.2 g · Kiamba Ridge" | "Saved" (`Green`) | "28.6 s" |
-| Done, not on the server | check `Muted` | same | "Saved on hub" / "Saved on this phone" | "28.6 s" |
+| Done, not on the server yet | check `Muted` | same | "Saving" / "The hub saves it" | "28.6 s" |
+| Done, server or hub offline | check `Muted` | same | "Saved on hub" / "Saved on this phone" | "28.6 s" |
 | Backflush | drop | "Backflush" | "2 of 5 · water on" / "2 of 5 · pause" | seconds left |
 | Flush | drop | "Flush" | "Flushing" | seconds left |
 

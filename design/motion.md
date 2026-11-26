@@ -212,27 +212,62 @@ draws in from nothing with no flash of anything else.
 
 ### Running shot
 
-The phone never sees the paddle itself, only the ShotStopper's status, so it
-always uses the hub's cold-shot label path (`shot.rs:306-327`), never the warm
-big paddle drawing.
+The phone uses the hub's two paddle paths, chosen the way the hub chooses
+them:
+
+- **Warm** (`shot.rs:329-365`): the app was open in the foreground when the
+  paddle shot started. The big paddle drawing over a small clock, as on a
+  hub that was awake.
+- **Cold** (`shot.rs:306-327`): the app was opened, or came back from the
+  lock screen or another app, while a paddle shot was already running. Full
+  clock, mini paddle in the label, as on a hub woken by the reed switch. A
+  warm shot also switches to the cold label at once if the app is left and
+  reopened mid-shot.
+
+Without the scale, with manual armed, and for remote shots there is no latch
+and no paddle at all.
 
 | Motion | Duration | Delay | Easing | Means | Firmware |
 |---|---|---|---|---|---|
 | Screen cross-fades in from wherever the user was | 500 | | CSS ease | "A shot is running" | `lib.rs:55` |
-| Clock counts in tenths, full size | ticks | | | | `shot.rs:188-190` |
-| Paddle shot: mini paddle at 35° + "Keep the paddle left" | | | | | `shot.rs:226, 324` |
+| Clock counts in tenths | ticks | | | | `shot.rs:188-190` |
+
+Warm paddle shot:
+
+| Motion | Duration | Delay | Easing | Means | Firmware |
+|---|---|---|---|---|---|
+| Before the latch: big paddle (180 × 160 pt) above centre, lever at 35°; clock at scale 0.45, moved down 108 pt; the bean line moved down 92 pt with it; label "Keep the paddle left" | | | | "Hold the paddle there" | `shot.rs:333-338` |
+| Latch: lever swings 35° → −35° | 700 | | Overshoot | the paddle's own movement: "let go now" | `shot.rs:114, 341-342` |
+| Latch: label changes in place to "Move the paddle back", colour `Muted` → `Green` | 400 | | CSS ease | "Safe to let go" | `shot.rs:354-358` |
+| 1600 after the latch: paddle fades out | 600 | 1600 | CSS ease | "The ShotStopper has it" | `shot.rs:115, 344` |
+| …and lifts 20 pt while shrinking to 0.85 | 800 | 1600 | Standard | | `shot.rs:345-346` |
+| …while the clock grows to full size and moves to the centre, the bean line back with it | 900 | 1600 | Standard | "Now it's about the time" | `shot.rs:352-353` |
+| …and the label changes in place to the drop + "Stopping at 36 g", colour `Green` → `Muted` | 400 | 1600 | CSS ease | | `shot.rs:359-362` |
+
+Cold paddle shot:
+
+| Motion | Duration | Delay | Easing | Means | Firmware |
+|---|---|---|---|---|---|
+| Clock full size; mini paddle at 35° + "Keep the paddle left" | | | | | `shot.rs:226, 324` |
 | Latch: label changes in place (no fade) to "Move the paddle back" | instant | | | "Safe to let go" | `shot.rs:311-318` |
 | Latch: label colour `Muted` → `Green` | 400 | | CSS ease | | `shot.rs:200-205, 317` |
 | Latch: mini paddle swings 35° → −35° and turns `Green` | 700 | | Overshoot | the paddle's own movement | `shot.rs:114, 295-301` |
 | 1500 after the latch: label fades out, changes, fades in; colour back to `Muted` | 300 + 300 | 1500 | CSS ease | | `shot.rs:116-119, 241-257, 321` |
-| "Stopping at 36 g" with the breathing drop | 1600 period | | Ease-in-out | "Running, and it will stop at 36 g" | `shot.rs:224, 290-293` |
-| Remote shot (from this phone or the hub): "Stopping at 36 g" is a stop pill, it rises | 400 | 150 | CSS ease | | `shot.rs:263-271` |
-| Without the scale or with manual armed: drop + "Timing" / "Manual: stop with the paddle", no latch | | | | | `shot.rs:225, 281` |
+| A cold shot opened more than about 3 s after the latch: straight to "Stopping at 36 g" | 300 + 300 | | CSS ease | | `shot.rs:319-322` |
 
-For reference only (not on the phone): the hub's warm path swings the big
-paddle (700, overshoot), and 1600 after the latch fades it (600, ease),
-lifts it 10 px and shrinks it to 0.85 (800, standard) while the clock grows
-from 0.45 to full size (900, standard) (`shot.rs:329-365`).
+Both paths and the rest:
+
+| Motion | Duration | Delay | Easing | Means | Firmware |
+|---|---|---|---|---|---|
+| "Stopping at 36 g" with the breathing drop | 1600 period | | Ease-in-out | "Running, and it will stop at 36 g" | `shot.rs:224, 290-293` |
+| Remote shot (from this phone or the hub): full clock, no paddle; "Stopping at 36 g" is a stop pill, it rises | 400 | 150 | CSS ease | | `shot.rs:263-271` |
+| Without the scale or with manual armed: full clock, drop + "Timing" / "Manual: stop with the paddle", no latch | | | | | `shot.rs:225, 281` |
+
+The warm pose's distances come from the mockup (`warmPose()`), which draws
+the paddle at twice its hub prototype size and doubles the hub's offsets
+with it (54 → 108, 10 → 20), instead of the 1.7 used for text elsewhere.
+Keep them as drawn: they belong to the paddle drawing, not to the type
+scale.
 
 ### Flush
 

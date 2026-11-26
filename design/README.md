@@ -35,38 +35,42 @@ in this repo `pull-app-prototype.html` (the clickable phone mockup) and
 
 On purpose, each for a reason:
 
-1. **Cold-shot label, not the big paddle.** The hub's warm shot shows the big
-   paddle drawing swinging and the clock growing. The phone only learns
-   about the paddle through the ShotStopper, so it always uses the hub's
-   cold-shot label: mini paddle + "Keep the paddle left", swinging green to
-   "Move the paddle back" at the latch, then the drop + "Stopping at 36 g".
-   The clock is full size from the start.
-2. **Rating restarts the countdown.** On the hub a bean swipe on the done
+1. **Rating restarts the countdown.** On the hub a bean swipe on the done
    screen restarts the countdown drop. The phone has no bean swipe there;
    it has the rating, so each rating tap restarts it. Opening "Grind, dose,
    note" stops it; saving restarts it.
-3. **The done check turns green when the server confirms.** The hub knows at
+2. **The done check turns green when the server confirms.** The hub knows at
    once whether it saved to the server and draws the check green or muted.
-   The phone learns it later, so the check draws muted with "The hub saves
-   it", and turns green with "Saved" when the shot is on the server.
-4. **A bean picker sheet instead of the carousel.** A list with photos is
+   The phone often learns it later, so the check draws muted ("Saving" for
+   a shot this phone started and saves, "The hub saves it" for a hub or
+   paddle shot) and turns green with "Saved" when the shot is on the server.
+   A rating on a hub-saved shot is held on the phone ("Waits for the hub")
+   until the hub's record is there.
+3. **A bean picker sheet instead of the carousel.** A list with photos is
    quicker on a phone than paging. The bag morph still plays whenever Pull
    appears or the bean changes.
-5. **The screen behind a sheet scales to 0.94.** The hub prototype did this;
+4. **The screen behind a sheet scales to 0.94.** The hub prototype did this;
    the hub firmware dropped it for speed (`BEHIND_SHRINK = 0`) and only dims.
    iOS sheets do it natively, so the phone keeps it.
-6. **"Hold to start" instead of "Move paddle or hold to start".** The phone
+5. **"Hold to start" instead of "Move paddle or hold to start".** The phone
    isn't next to the paddle, and the shorter label fits the pill.
-7. **Phone-only states and strings.** "Bluetooth is off", "Out of reach: the
-   hub still times shots", "The hub saves it", "Saved on this phone", "From
-   this phone: the hub was asleep", "Picked on this phone", "From this phone"
-   / "From the hub" on the shot screen, the bean under the clock, the rating,
-   the Shots tab and the Live Activity.
-8. **Launch, not wake and sleep.** A cold launch plays the hub's wake
+6. **Phone-only states and strings.** "Bluetooth is off", "Out of reach: the
+   hub still times shots", "Saving", "The hub saves it", "Saved on this
+   phone", "Syncs when the hub is back online", "Waits for the hub", "Picked
+   on this phone", "From this phone" / "From the hub" on the shot screen, the
+   bean under the clock, the rating, the Shots tab with "Started from" and
+   "Ended" in shot detail, and the Live Activity.
+7. **Launch, not wake and sleep.** A cold launch plays the hub's wake
    animation, without a bottom line. There is no sleep animation: iOS
    suspends the app.
-9. **A remote shot's clock counts from the hold**, as on the hub; a paddle
+8. **A remote shot's clock counts from the hold**, as on the hub; a paddle
    shot's counts from FF12 status 1, so it can trail the hub by a few tenths.
+
+Not a difference: the running paddle shot. With the app open at the start
+the phone shows the hub's warm shot (big paddle over a small clock, the lever
+swing at the latch, the paddle lifting away 1.6 s later); opened during a
+paddle shot it shows the hub's cold shot (full clock, mini paddle in the
+line), just as the hub does when awake or woken by the reed switch.
 
 Everything else follows the hub. Where the hub has a string, the phone uses
 it.
@@ -77,16 +81,20 @@ The guide doesn't decide these (see `pull-app-notes.md`, "Open questions"):
 
 - Q1, who owns the goal weight: the Target sheet's "Done" and the line "For
   Kiamba Ridge from now on".
-- Q2 and Q3, phone vs. hub commands and who may stop what: "Hold to stop" on
-  a run the hub started, and what "Stopped by" says in shot detail.
-- Q4, upload without double storing: the saved row's states on the done
-  screen and in the Live Activity.
 - Q6, picks made on the hub: whether the Pull tag "Picked on this phone" can
   go stale.
 - Q7, Live Activity reliability: when the card exists at all.
 - Q9, half drops: the rating component.
 - Q10, whether the phone is ever the only screen: how much weight the
-  running-shot screen deserves next to Shots.
+  running-shot screen deserves next to Shots. A paddle shot while the hub is
+  unplugged is lost (notes, "Saving"); what the done screen's saved row says
+  then is not designed yet (the mockup shows "Saved on the hub").
+
+Settled since the first version of this guide, by the notes' "Saving"
+section (26 Nov 2026): Q2 (each side knows its own command by the FF18
+counter), Q3 (either side may stop any remote run; nobody records who) and
+Q4 (one writer per shot: whoever started it). The saved row, "Hold to stop"
+and shot detail's "Started from" and "Ended" follow from that.
 
 ## Inconsistencies
 
@@ -145,7 +153,9 @@ mockup. Where it matters, the guide follows the firmware.
   the hub, 1.6 in the phone mockup.
 - Rise distance: the mockup scales the done lift to the phone (30 → 51) but
   keeps rises at 6 px. The guide scales both (rises become 10 pt).
-- The status row and toast sit at different heights in the phone mockup
+- The warm shot's paddle group uses 2× the hub prototype (paddle 180 × 160,
+  clock offset 108, lift 20), not the 1.7 of the text scale. The guide keeps
+  the mockup's values.- The status row and toast sit at different heights in the phone mockup
   (row under the nav buttons, toast between them); on the hub the toast
   takes the row's place. The guide follows the hub.
 - Sheets: the notes say the screen behind scales "like the hub's system

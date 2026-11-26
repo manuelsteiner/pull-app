@@ -20,7 +20,7 @@ down.
 | A shot ends (done screen appears) | Success | `.success` | `.success` | The shot stopped at the weight |
 | A cleaning program ends | Success | `.success` | `.success` | |
 | The server stored a bean pick (check turns green) | Success | `.success` | `.success` | Confirmed by the other side |
-| An edit is saved on the server ("Saved" in the nav bar) | Success | `.success` | `.success` | Same. Saved only on this phone: none |
+| An edit is saved on the server ("Saved" in the nav bar) | Success | `.success` | `.success` | Same. "Saved on this phone" or "Waits for the hub": none |
 | A refusal shows in amber ("Move the paddle back first", …) | Warning | `.warning` | `.warning` | The command did not run |
 | A refusal on the Clean prep screen | Warning | `.warning` | `.warning` | |
 | Picking a row in the bean list, a Clean row | Selection | `.selection` | `UISelectionFeedbackGenerator` | |
