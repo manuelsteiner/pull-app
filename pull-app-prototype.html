@@ -105,6 +105,7 @@ h1{font-size:16px;font-weight:500;margin:0 0 4px}
 #v-shot,#v-done,#v-flush,#v-run,#v-cdone{z-index:5;background:var(--bg)}
 #v-launch{z-index:6;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center}
 #src{position:absolute;top:150px;left:0;right:0;text-align:center}
+#pwrap{position:absolute;left:50%;top:calc(50% - 190px);width:180px;height:160px;margin-left:-90px;opacity:0;pointer-events:none}
 #clock{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center}
 #sbean{position:absolute;left:0;right:0;top:calc(50% + 62px);text-align:center;font-size:16px}
 #slab{transition:opacity .3s,color .4s}
@@ -247,6 +248,7 @@ h1{font-size:16px;font-weight:500;margin:0 0 4px}
 <!-- RUNNING SHOT -->
 <div class="view" id="v-shot">
   <div id="src" class="cap"></div>
+  <div id="pwrap" aria-hidden="true"><svg width="180" height="160" viewBox="0 0 90 80"><path d="M23.2 49.1 A38 38 0 0 0 66.8 49.1" fill="none" stroke="var(--hair)" stroke-width="1.5" stroke-dasharray="2 4" stroke-linecap="round"/><rect x="33" y="5" width="24" height="15" rx="3" fill="none" stroke="var(--hair)" stroke-width="1.5"/><path d="M38.5 8V17M42.5 8V17M47.5 8V17M51.5 8V17" stroke="var(--hair)" stroke-width="1.5"/><g id="lever" style="transform-origin:45px 16px;transform:rotate(35deg)"><path d="M41 11 L49 11 L54.4 43.6 Q55 47 52 47 L38 47 Q35 47 35.6 43.6 Z" fill="var(--bg)" stroke="var(--text)" stroke-width="1.5" stroke-linejoin="round"/><line x1="37" y1="40" x2="53" y2="40" stroke="var(--chamfer)" stroke-width="1.5" stroke-linecap="round"/></g><circle cx="45" cy="16" r="2.2" fill="var(--bg)" stroke="var(--muted)" stroke-width="1.5"/></svg></div>
   <div id="clock" class="tn"><span class="big"><span id="sval">0.0</span><span class="u">s</span></span></div>
   <div id="sbean" class="mu"></div>
   <div class="bslot">
@@ -421,13 +423,13 @@ const B=[
  {id:'b5',n:'Night Shift',o:'Brazil & Peru, blend',r:'Kiln & Crow',g:36,dose:18.5,grind:'3.25',roast:31,left:1,pulled:4,c:'#2F2D2B'}];
 let pick=2,lastPulled=2,phonePicked=false;
 const S=[
- {id:'s1',day:'TODAY',t:'07:42',d:28.6,y:36.2,tg:36,b:2,by:'ShotStopper',grind:'2.5',dose:18,r:0,note:''},
- {id:'s2',day:'YESTERDAY',t:'18:05',d:31.2,y:36.4,tg:36,b:2,by:'ShotStopper',grind:'2.5',dose:18,r:4,note:'Sweeter than the morning one.'},
- {id:'s3',day:'YESTERDAY',t:'07:51',d:24.9,y:36.1,tg:36,b:2,by:'ShotStopper',grind:'2.75',dose:18,r:3,note:'Fast, a bit sour. Finer next.'},
- {id:'s4',day:'MON 23 NOV',t:'08:10',d:29.4,y:38.3,tg:38,b:3,by:'ShotStopper',grind:'3',dose:18,r:4.5,note:''},
- {id:'s5',day:'MON 23 NOV',t:'07:33',d:22.0,y:41.8,tg:38,b:3,by:'Paddle',grind:'3',dose:18,r:2.5,note:'Manual, ran long.'},
- {id:'s6',day:'SAT 21 NOV',t:'10:20',d:30.1,y:36.0,tg:36,b:4,by:'Hold to stop',grind:'3.25',dose:18.5,r:3.5,note:''},
- {id:'s7',day:'SAT 21 NOV',t:'09:48',d:27.7,y:36.3,tg:36,b:4,by:'ShotStopper',grind:'3.25',dose:18.5,r:4,note:''}];
+ {id:'s1',day:'TODAY',t:'07:42',d:28.6,y:36.2,tg:36,b:2,src:'paddle',end:'target',grind:'2.5',dose:18,r:0,note:''},
+ {id:'s2',day:'YESTERDAY',t:'18:05',d:31.2,y:36.4,tg:36,b:2,src:'paddle',end:'target',grind:'2.5',dose:18,r:4,note:'Sweeter than the morning one.'},
+ {id:'s3',day:'YESTERDAY',t:'07:51',d:24.9,y:36.1,tg:36,b:2,src:'paddle',end:'target',grind:'2.75',dose:18,r:3,note:'Fast, a bit sour. Finer next.'},
+ {id:'s4',day:'MON 23 NOV',t:'08:10',d:29.4,y:38.3,tg:38,b:3,src:'paddle',end:'target',grind:'3',dose:18,r:4.5,note:''},
+ {id:'s5',day:'MON 23 NOV',t:'07:33',d:22.0,y:41.8,tg:38,b:3,src:'paddle',end:'manual',grind:'3',dose:18,r:2.5,note:'Manual, ran long.'},
+ {id:'s6',day:'SAT 21 NOV',t:'10:20',d:30.1,y:36.0,tg:36,b:4,src:'hub',end:'manual',grind:'3.25',dose:18.5,r:3.5,note:''},
+ {id:'s7',day:'SAT 21 NOV',t:'09:48',d:27.7,y:36.3,tg:36,b:4,src:'paddle',end:'target',grind:'3.25',dose:18.5,r:4,note:''}];
 
 const cond={stopper:true,bt:true,scale:true,server:true,hub:true};
 const UPD=[['build 12','up to date'],['build 13 at power-on','staged'],['downloading 40%','downloading'],['Wi-Fi failed','failed']];let upd=0;
@@ -535,30 +537,38 @@ function command(op,args){ // FF17; the answer is the next FF18 counter change
  return true}
 const holdStart=holdable($('p-start'),'Hold to start',{drop:true},()=>{if(command(1)){const t0=performance.now();later(()=>{startShot('phone',t0);note('FF17 op 1 sent; the shot screen appears on FF18\'s answer, about 0.15 s after the fill. The clock counts from the hold.')},150)}});
 
+/* Warm paddle shot (hub ShotMode::Warm): the app was open at the start, so the big paddle shows over a small clock until 1.6 s after the latch. */
+function warmPose(on){const pw=$('pwrap'),ck=$('clock'),lv=$('lever'),bn=$('sbean');[pw,ck,lv,bn].forEach(e=>e.style.transition='none');bn.style.transform=on?'translateY(92px)':'none';
+ pw.style.opacity=on?1:0;pw.style.transform='none';lv.style.transform='rotate(35deg)';ck.style.transform=on?'translateY(108px) scale(.45)':'none';void pw.offsetWidth}
 function startShot(src,t0){closeSheet(true);hideOverlays(src);clr();clr(RT);
  run={src,t0:t0||performance.now(),latched:src!=='paddle',manual:src==='paddle'&&manual,ended:false};
+ const away=$('lock').classList.contains('on')||$('home').classList.contains('on');
+ run.warm=src==='paddle'&&cond.scale&&!run.manual&&!away;warmPose(run.warm);
  const b=B[pick];show('shot');$('sbean').textContent=b.n;
  $('src').textContent=src==='paddle'?'':src==='phone'?'From this phone':'From the hub';
  const l=$('slab'),ps=$('p-stop');
  if(src==='paddle'){ps.classList.add('hide');l.classList.remove('hide');
   if(!cond.scale||run.manual){l.innerHTML=DROP()+(run.manual?'Manual: stop with the paddle':'Timing')}
+  else if(run.warm){l.style.color='var(--muted)';l.textContent='Keep the paddle left'}
   else{l.style.color='var(--muted)';l.innerHTML=MINI('var(--text)')+'Keep the paddle left'}}
  else{l.classList.add('hide');ps.classList.remove('hide');holdStop.reset();holdStop.label('Stopping at '+goal+' g')}
  ps.style.animation='none';void ps.offsetWidth;ps.style.animation=src==='paddle'?'':'riseC .4s .15s both';
  hap(src==='phone'?'none (the hold already confirmed)':'none');
  const tick=()=>{if(!run||run.ended)return;const s=(performance.now()-run.t0)/1000;$('sval').textContent=s.toFixed(1);paintLA();
-  if(run.src==='paddle'&&!run.latched&&!run.manual&&cond.scale&&s>=3){run.latched=true;l.style.color='var(--green)';l.innerHTML=MINI('var(--green)')+'Move the paddle back';requestAnimationFrame(()=>{const g=l.querySelector('.mp');if(g)g.style.transform='rotate(-35deg)'});hap('success');note('FF12 status 2 (latched), FF18 kind 0 → 1. Safe to let go.');
+  if(run.warm&&!run.latched&&s>=3){run.latched=true;$('lever').style.transition='transform .7s cubic-bezier(.3,1.4,.5,1)';$('lever').style.transform='rotate(-35deg)';l.style.transition='opacity .3s,color .4s';l.style.color='var(--green)';l.textContent='Move the paddle back';hap('success');note('FF12 status 2 (latched): the big paddle swings back, as on the hub when it was awake at the start. Safe to let go.');
+   later(()=>{if(!run||!run.warm)return;const pw=$('pwrap'),ck=$('clock');pw.style.transition='opacity .6s ease, transform .8s cubic-bezier(.2,.8,.2,1)';pw.style.opacity=0;pw.style.transform='translateY(-20px) scale(.85)';ck.style.transition='transform .9s cubic-bezier(.2,.8,.2,1)';ck.style.transform='none';$('sbean').style.transition='transform .9s cubic-bezier(.2,.8,.2,1)';$('sbean').style.transform='none';l.style.color='var(--muted)';l.innerHTML=DROP()+'Stopping at '+goal+' g'},1600,RT)}
+  if(run.src==='paddle'&&!run.warm&&!run.latched&&!run.manual&&cond.scale&&s>=3){run.latched=true;l.style.color='var(--green)';l.innerHTML=MINI('var(--green)')+'Move the paddle back';requestAnimationFrame(()=>{const g=l.querySelector('.mp');if(g)g.style.transform='rotate(-35deg)'});hap('success');note('FF12 status 2 (latched), FF18 kind 0 → 1. Safe to let go.');
    later(()=>{l.style.opacity=0;later(()=>{l.style.color='var(--muted)';l.innerHTML=DROP()+'Stopping at '+goal+' g';l.style.opacity=1},300,RT)},1500,RT)}
   const end=run.src==='paddle'?28.6:27.9;if(run.latched&&s>=end)endShot(run.src==='paddle'?'ShotStopper':'ShotStopper')};
  tick();RT.push(setInterval(tick,50));
  note(src==='paddle'?(cond.scale?'FF12 status 1, FF18 source 1 (paddle). The phone clock counts from status 1, not the solenoid, so it can trail the hub by a few tenths.':'Without the scale the ShotStopper does not follow the paddle: the phone would see nothing. Shown here only for the Timing label.'):src==='hub'?'FF18 source 2 without a command from this phone: the hub started it. Both remote runs look the same in FF18.':'Remote shot: latched from the start, status 1, 3, 4.')}
-const holdStop=holdable($('p-stop'),'Stopping at 36 g',{stop:true,held:'Hold to stop'},()=>{note('FF17 op 2 (stop). Logged with stopped_by "hub" today; the phone needs its own value (open question).');endShot('Hold to stop')});
+const holdStop=holdable($('p-stop'),'Stopping at 36 g',{stop:true,held:'Hold to stop'},()=>{note('FF17 op 2 (stop). Stored as ended: manual. Who pressed stop is not stored.');endShot('Hold to stop')});
 
 function endShot(by){if(!run||run.ended)return;const s=(performance.now()-run.t0)/1000;run.ended=true;clr(RT);
  if(run.src==='paddle'&&!run.latched&&!run.manual&&s<8){run=null;show('flush');hap('none');note('Paddle run under 8 s that never latched (FF18 kind stayed 0): a flush, not logged.');paintLA();later(()=>{goTab(tab)},1600);return}
  const r=run;run=null;manual=r.manual?false:manual;
  const fin=by==='Hold to stop'||by==='Paddle'?s:(r.src==='paddle'?28.6:27.9);
- lastShot={id:'new',day:'TODAY',t:'07:44',d:+fin.toFixed(1),y:null,tg:goal,b:pick,by,grind:B[pick].grind,dose:B[pick].dose,r:0,note:'',src:r.src};
+ lastShot={id:'new',day:'TODAY',t:'07:44',d:+fin.toFixed(1),y:null,tg:goal,b:pick,end:by==='ShotStopper'?'target':'manual',grind:B[pick].grind,dose:B[pick].dose,r:0,note:'',src:r.src};
  B[pick].pulled=0;lastPulled=pick;
  showDone();hap('success (done)');
  note('FF12 status 3: FF13 has the exact time, which replaces the live clock. FF14 (yield) follows 3 s later.')}
@@ -568,12 +578,15 @@ function showDone(){const s=lastShot,b=B[s.b];show('done');$('dval').textContent
  saved('pending');later(()=>{s.y=+(s.tg+0.2).toFixed(1);$('dy').textContent=s.y.toFixed(1)+' g, ';paintLA();note('FF12 status 4: FF14 yield arrived.')},1500);
  later(()=>saved('final'),2300);countdown();paintLA()}
 function bindRate(el,getV,cb){el.querySelectorAll('.rd').forEach(d=>d.onclick=()=>{const i=+d.dataset.r,v=getV();cb(v===i?i-.5:v===i-.5?0:i)})}
-function paintRate(){$('rate').innerHTML=DROPS(lastShot.r,30,14,true);bindRate($('rate'),()=>lastShot.r,v=>{lastShot.r=v;paintRate();hap('selection');saveEdit('Rating saved');countdown()})}
-function saved(stage){const el=$('dsaved'),sub=$('dsub');
- if(stage==='pending'){el.style.color='var(--muted)';el.innerHTML=CHK('var(--muted)',16,'.95s')+'<span>'+(cond.hub?'The hub saves it':'Saving')+'</span>';sub.textContent='';return}
+function paintRate(){$('rate').innerHTML=DROPS(lastShot.r,30,14,true);bindRate($('rate'),()=>lastShot.r,v=>{lastShot.r=v;paintRate();hap('selection');saveEdit('Rating saved',lastShot);countdown()})}
+function saved(stage){const el=$('dsaved'),sub=$('dsub'),s=lastShot,mine=s.src==='phone';
+ if(stage==='pending'){s.up=false;el.style.color='var(--muted)';el.innerHTML=CHK('var(--muted)',16,'.95s')+'<span>'+(mine?'Saving':'The hub saves it')+'</span>';sub.textContent='';return}
  const pth=el.querySelector('path');pth.style.transition='stroke .4s ease';el.style.transition='color .4s ease';
- if(cond.server){el.style.color='var(--green)';pth.setAttribute('stroke','var(--green)');el.querySelector('span').textContent='Saved';sub.textContent=cond.hub?'':'From this phone: the hub was asleep';note(cond.hub?'The hub uploaded it; the phone saw it arrive on the server (matched by start time) and did not upload.':'No hub upload within the wait, so the phone uploaded it itself.')}
- else{queue+=cond.hub?0:1;el.querySelector('span').textContent=cond.hub?'Saved on the hub':'Saved on this phone';sub.textContent='Syncs when the server is back';note('Server offline: muted check, not green. Rating and note queue too.')}}
+ s.up=mine?cond.server:cond.server&&cond.hub;
+ if(s.up){el.style.color='var(--green)';pth.setAttribute('stroke','var(--green)');el.querySelector('span').textContent='Saved';sub.textContent='';
+  note(mine?'Started on this phone, so this phone saves it. The hub only showed it.':'Started on the hub or with the paddle, so the hub saves it. The phone found it on the server (same FF13 time, start within a few seconds) and attaches its rating there.'+(s.r?' The rating it held went up now.':''))}
+ else{if(mine)queue++;el.querySelector('span').textContent=mine?'Saved on this phone':'Saved on the hub';sub.textContent=cond.server?'Syncs when the hub is back online':'Syncs when the server is back';
+  note(mine?'Server offline: queued on this phone.':'The hub keeps it until it can upload. A rating made here waits on the phone until the hub’s shot is on the server.')}}
 let cdH=null,ccH=null;
 function countdown(){if(cdH)cdH.stop=true;cdH=cdDrop($('dcd'),1,()=>{if(cur==='done'){goTab('now');note('Countdown empty: back to ready with the next bean.')}})}
 const DT=[];
@@ -663,7 +676,8 @@ function openDetail(id){detailId=id;const s=findShot(id),b=B[s.b];show('detail')
   <div class="irow"><span>Dose</span><span>${s.dose} g</span></div>
   <div class="irow"><span>Grind</span><span>${s.grind||'<span class="dim">not set</span>'}</span></div>
   <div class="irow"><span>Ratio</span><span>${ratio}</span></div>
-  <div class="irow"><span>Stopped by</span><span>${s.by}</span></div>
+  <div class="irow"><span>Started from</span><span>${s.src==='phone'?'This phone':s.src==='hub'?'The hub':'Paddle'}</span></div>
+  <div class="irow"><span>Ended</span><span>${s.end==='target'?'At '+s.tg+' g':'By hand'}</span></div>
   <div class="irow"><span>Rating</span><span>${s.r?DROPS(s.r,16,5):'<span class="dim">not rated</span>'}</span></div>
  </div>
  <div class="flab">Note</div><div style="font-size:16px;margin-top:6px;line-height:1.4">${s.note||'<span class="dim">No note</span>'}</div>`}
@@ -675,9 +689,9 @@ function openEdit(s){detailId=s.id;editRate=s.r;$('e-bean').firstElementChild.te
 $('e-bean').onclick=()=>{note('Changing the bean opens the bean list as a correction (PATCH bean_id); the server refills dose and grind for it.')};
 $('e-save').onclick=()=>{const s=findShot(detailId);s.r=editRate;s.grind=$('e-grind').textContent.trim();s.dose=parseFloat($('e-dose').textContent)||s.dose;s.note=$('e-note').textContent.trim();closeSheet();
  if(cur==='detail'){openDetail(s.id);saveEdit()}else if(cur==='done'){paintRate();saveEdit();countdown()}};
-function saveEdit(msg){hap(cond.server?'success':'none');const d=$('d-saved');
- if(cond.server){d.innerHTML=CHK('var(--green)',16,'0s')+'Saved';d.style.color='var(--green)'}else{d.innerHTML=CHK('var(--muted)',16)+'Saved on this phone';d.style.color='var(--muted)'}
- d.style.opacity=1;setTimeout(()=>d.style.opacity=0,2200);note((msg||'Edit saved')+(cond.server?': grind, dose, rating, note go to the shot on the server.':': queued on the phone until the server is back.'))}
+function saveEdit(msg,sh0){const sh=sh0||findShot(detailId)||lastShot,ok=cond.server&&(sh.id!=='new'||sh.up);hap(ok?'success':'none');const d=$('d-saved');
+ if(ok){d.innerHTML=CHK('var(--green)',16,'0s')+'Saved';d.style.color='var(--green)'}else{d.innerHTML=CHK('var(--muted)',16)+(cond.server?'Waits for the hub':'Saved on this phone');d.style.color='var(--muted)'}
+ d.style.opacity=1;setTimeout(()=>d.style.opacity=0,2200);note((msg||'Edit saved')+(ok?': goes to the shot on the server.':cond.server?': held on the phone until the hub’s shot is on the server.':': queued on the phone until the server is back.'))}
 
 /* ---------- info ---------- */
 function renderInfo(){const dot=ok=>`<span class="sd" style="background:${ok?'var(--green)':'var(--amber)'}"></span>`;const u=UPD[upd];
@@ -735,7 +749,7 @@ $('c-light').onclick=()=>{$('phone').classList.add('light');$('c-light').classLi
 
 /* cold launch: the hub's wake animation, then ready (the bag morph plays, problems announce again) */
 function launch(){closeSheet(true);setOverlay(null);clr(DT);if(cdH)cdH.stop=true;if(ccH)ccH.stop=true;
- if(run&&!run.clean&&!run.ended){show('shot');note('Launched during a shot: straight to the clock, no animation (like waking on the reed switch).');return}
+ if(run&&!run.clean&&!run.ended){show('shot');if(run.warm){run.warm=false;warmPose(false);const l=$('slab');if(!run.latched){l.style.color='var(--muted)';l.innerHTML=MINI('var(--text)')+'Keep the paddle left'}else{l.style.color='var(--muted)';l.innerHTML=DROP()+'Stopping at '+goal+' g'}}note('Launched during a shot: straight to the clock, no animation (like waking on the reed switch).');return}
  clr();show('launch');note('Cold launch: the iOS launch screen is plain background, so the outline draws in from nothing. BLE and the server connect meanwhile. Tap to skip.');
  later(()=>{if(cur!=='launch')return;tab='now';show('now');paintReady(true);PORDER.forEach(announce);note(Object.keys(chips).length?'Ready: existing problems announce once more, as on every hub wake.':'Ready. The status row is empty: everything is fine.')},2800)}
 $('v-launch').onclick=()=>{if(cur!=='launch')return;clr();tab='now';show('now');paintReady(true);PORDER.forEach(announce);note('Skipped: straight to ready.')};
@@ -746,7 +760,7 @@ document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{const j=b.datase
  stopAll();
  ({ready(){goTab('now');paintReady(true);note('Ready: the bean for the next shot and its target. Tap the bean to pick another, the target to change it.')},
   shot(){paddle=true;$('c-paddle').textContent='Paddle back';startShot('paddle')},
-  done(){lastShot={id:'new',day:'TODAY',t:'07:44',d:28.6,y:null,tg:goal,b:pick,by:'ShotStopper',grind:B[pick].grind,dose:B[pick].dose,r:0,note:''};showDone();note('Done: rate right here with the drops; the countdown restarts on every touch.')},
+  done(){lastShot={id:'new',day:'TODAY',t:'07:44',d:28.6,y:null,tg:goal,b:pick,src:'paddle',end:'target',grind:B[pick].grind,dose:B[pick].dose,r:0,note:''};showDone();note('Done: rate right here with the drops; the countdown restarts on every touch.')},
   beans(){goTab('now');openSheet('beans');note('Bean picker: new bags first, then pulled, most recent first.')},
   shots(){goTab('shots');note('Shot history, from the server.')},
   detail(){goTab('shots');openDetail('s3');note('One shot: what the hub measured, plus what only you know.')},

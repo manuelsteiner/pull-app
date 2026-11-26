@@ -49,23 +49,31 @@ center (which is also what iOS sheets do).
 4. **Running shot.** Takes over from any tab or sheet (like the reed switch on
    the hub). Small caps source on top only when it was not the paddle ("From
    this phone", "From the hub"). Clock counting from FF12 status 1, bean under
-   it. Paddle shot: mini paddle + "Keep the paddle left", on status 2 it swings
-   green "Move the paddle back" (haptic: success), then drop + "Stopping at
-   36 g". Remote shot: the "Stopping at 36 g" hold pill that turns into "Hold
-   to stop". No live weight: the ShotStopper never sends weight samples.
+   it. Paddle shot with the app open at the start: the hub's warm shot, the
+   big paddle over a small clock, "Keep the paddle left"; on status 2 the
+   lever swings back and the line turns green "Move the paddle back" (haptic:
+   success); 1.6 s later the paddle lifts away, the clock grows to full size
+   and the line becomes drop + "Stopping at 36 g". App opened during a paddle
+   shot: the hub's cold shot instead (full clock, mini paddle in the line).
+   Remote shot: the "Stopping at 36 g" hold pill that turns into "Hold to
+   stop". No live weight: the ShotStopper never sends weight samples.
 5. **Done.** Time from FF13 (replaces the live clock), lifts; "36.2 g ·
-   bean" (yield arrives with status 4); saved line ("The hub saves it" muted,
-   then green "Saved" once it is on the server; "Saved on the hub" / "Saved on
-   this phone" + "Syncs when the server is back"). Then the one thing only the
+   bean" (yield arrives with status 4); saved line. Whoever started the shot
+   saves it (see "Saving" below): a phone start shows muted "Saving", then
+   green "Saved"; a hub or paddle start shows muted "The hub saves it", then
+   green "Saved" once the hub's record is on the server; offline: "Saved on
+   this phone" / "Saved on the hub" + "Syncs when …". Then the one thing only the
    phone does well right after a shot: rate it with five drops (tap twice for
    a half). "Grind, dose, note" opens the edit sheet. The countdown drop returns
-   to ready; any rating restarts it.
+   to ready; any rating restarts it. A rating on a shot the hub saves waits
+   on the phone ("Waits for the hub") until the hub's record arrives.
 6. **Flush.** A paddle run under 8 s that never latched: "FLUSH, Not logged",
    1.6 s.
 7. **Shots** (tab). Large title, grouped by day; row: time, bean, "36.2 g ·
    07:42 · grind 2.5", rating drops if rated (nothing if not).
 8. **Shot detail.** Date, time as the big number, "36.1 g out of 36 g", bean
-   card, Dose, Grind, Ratio, Stopped by, Rating, Note. "Edit" opens:
+   card, Dose, Grind, Ratio, Started from (Paddle, The hub, This phone),
+   Ended (At 36 g, By hand), Rating, Note. "Edit" opens:
 9. **Edit shot** sheet: bean (correction, PATCH), grind, dose, rating drops,
    note, filled "Save" pill (the one main action, as on the setup page). A
    green check + "Saved" appears in the nav bar.
@@ -101,6 +109,28 @@ medium impact when it fills, success at the latch and at done, warning on a
 refusal, selection on the bean list, the rating and the stepper. Nothing on
 screen changes without a haptic reason, and no sound.
 
+## Saving (decided 26 Nov 2026)
+
+- **Whoever started the shot saves it.** A start from the phone: the phone
+  uploads it. A start from the hub or with the paddle: the hub uploads it (it
+  wakes on the reed switch, so it always sees paddle shots, and nobody has to
+  keep the phone awake). The other device only shows the run. Exactly one
+  writer per shot, so no shared shot id, no run counter in the ShotStopper
+  and no duplicate handling on the server.
+- Each device tells its own runs by its own FF17 write and the FF18 counter
+  change that answers it; a run it didn't command is someone else's.
+- **Ratings from the phone on a hub-saved shot:** the phone finds the hub's
+  record on the server by the same FF13 duration (both get identical tenths)
+  and a start time within a few seconds, and holds the rating until then.
+  Edits later from the Shots list work on any shot.
+- **The record keeps `source` (paddle, hub, phone: who started it, which is
+  also who saved it) and `ended` (target or manual; FF12 status 4 vs 3),
+  not who pressed stop.** `stopped_by` goes.
+- Left open: a paddle shot while the hub is unplugged is lost (see
+  question 10). Fixing that needs the ShotStopper to report how many BLE
+  clients are connected.
+- Most shots will start from the hub or the phone rather than the paddle.
+
 ## Left out on purpose
 
 - **Timing without the ShotStopper and scale.** The phone has no reed switch;
@@ -132,21 +162,15 @@ screen changes without a haptic reason, and no sound.
    hub write FF11. Alternatives: a one-shot target from the phone (needs FF11
    to notify, or a new field), or the phone writes FF11 only when the hub is
    asleep.
-2. **Phone vs. hub commands in FF18.** Source 2 means "a BLE client", so the
-   phone can't tell its own run from the hub's except by its own write, and
-   both clients take "the next counter change" as the answer to their
-   command. Two commands close together could mix up. Add a client byte to
-   FF18 (fork change), or accept the race (two clients, one person)?
-3. **May the phone stop a run the hub started** (op 2 stops any remote run),
-   and vice versa? The mockup offers "Hold to stop" on both. And what does
-   `stopped_by` say for a phone stop: `hub`, or a new `phone`?
-4. **Upload without double storing.** If the hub uploads, the phone must find
-   that shot on the server to attach a rating (match by start time and
-   duration?). If the hub is asleep, the phone uploads after a wait, but a
-   waking hub could upload the same shot later. A shared shot id derived from
-   the ShotStopper's run would settle both; the ShotStopper has no clock, so
-   it would need a run counter in FF18/FF13. Also, `shots.hub` is required:
-   the phone needs its own "hub" record or the field becomes optional.
+2. **Phone vs. hub commands in FF18.** Settled enough by "Saving" above:
+   each side knows its own command by the counter change. Two starts in the
+   same moment could still be misread; a client byte in FF18 (fork change)
+   would remove that if it ever happens.
+3. ~~May the phone stop a run the hub started?~~ Yes, either side may stop
+   any remote run, and nobody records who did (see "Saving").
+4. ~~Upload without double storing.~~ Settled by "Saving": one writer per
+   shot. Still open: `shots.hub` is required; the phone needs its own device
+   record, or the field becomes the generic `source` device.
 5. **Phone auth and API.** The hub has `/hub/*` with a hub token. The phone
    needs beans with full images, shots with edits, and writing the pick.
    PocketBase's own records API with a user account, or a `/phone/*` contract
