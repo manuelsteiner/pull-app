@@ -1,0 +1,163 @@
+# PULL for iPhone: design guide
+
+How to build the phone companion in SwiftUI so it looks, moves and feels like
+the hub. It covers the iOS app and the Live Activity / Dynamic Island widget
+extension, with notes for a later iPad and watchOS version. It is design
+only: no Xcode project, and Swift appears only in short snippets.
+
+| File | What it settles |
+|---|---|
+| [tokens.md](tokens.md) | Every colour, dark and light, with asset names and what each one may mean |
+| [type.md](type.md) | SF Pro in two weights, the phone's type scale, tabular numbers, units on the baseline, small caps tags |
+| [motion.md](motion.md) | Every animation with duration, delay, curve, meaning and firmware source |
+| [components.md](components.md) | The drop, hold pill, bottom slot, status row, rating and cycle drops, sheets, lists, Live Activity and island |
+| [haptics.md](haptics.md) | Which haptic for which event, and the no-sound rule |
+
+Sources, read only: `pull-hub/design/pull-design-spec.md` (the design
+language), `pull-hub/ui/src/screens/*.rs` (the firmware, source of truth for
+motion), `pull-hub/design/pull-hub-prototype.html` and `design/mockups/`, and
+in this repo `pull-app-prototype.html` (the clickable phone mockup) and
+`pull-app-notes.md` (screens, what is left out, open questions).
+
+## The short version
+
+- Pure black, warm text, and three accents that each mean one thing: crema
+  is a run in progress, green is confirmed by the other side, amber is a
+  problem. No colour without its meaning.
+- One family, two weights, one big tabular number per screen with a muted
+  unit on its baseline.
+- Every animation means something. When everything is fine, the status row
+  is empty and nothing moves except the breathing hint.
+- Hold to start, never tap. The drop draws itself while you hold.
+- Haptics for events you'd want to feel with your eyes on the cup; no sound.
+
+## Where the phone differs from the hub
+
+On purpose, each for a reason:
+
+1. **Cold-shot label, not the big paddle.** The hub's warm shot shows the big
+   paddle drawing swinging and the clock growing. The phone only learns
+   about the paddle through the ShotStopper, so it always uses the hub's
+   cold-shot label: mini paddle + "Keep the paddle left", swinging green to
+   "Move the paddle back" at the latch, then the drop + "Stopping at 36 g".
+   The clock is full size from the start.
+2. **Rating restarts the countdown.** On the hub a bean swipe on the done
+   screen restarts the countdown drop. The phone has no bean swipe there;
+   it has the rating, so each rating tap restarts it. Opening "Grind, dose,
+   note" stops it; saving restarts it.
+3. **The done check turns green when the server confirms.** The hub knows at
+   once whether it saved to the server and draws the check green or muted.
+   The phone learns it later, so the check draws muted with "The hub saves
+   it", and turns green with "Saved" when the shot is on the server.
+4. **A bean picker sheet instead of the carousel.** A list with photos is
+   quicker on a phone than paging. The bag morph still plays whenever Pull
+   appears or the bean changes.
+5. **The screen behind a sheet scales to 0.94.** The hub prototype did this;
+   the hub firmware dropped it for speed (`BEHIND_SHRINK = 0`) and only dims.
+   iOS sheets do it natively, so the phone keeps it.
+6. **"Hold to start" instead of "Move paddle or hold to start".** The phone
+   isn't next to the paddle, and the shorter label fits the pill.
+7. **Phone-only states and strings.** "Bluetooth is off", "Out of reach: the
+   hub still times shots", "The hub saves it", "Saved on this phone", "From
+   this phone: the hub was asleep", "Picked on this phone", "From this phone"
+   / "From the hub" on the shot screen, the bean under the clock, the rating,
+   the Shots tab and the Live Activity.
+8. **Launch, not wake and sleep.** A cold launch plays the hub's wake
+   animation, without a bottom line. There is no sleep animation: iOS
+   suspends the app.
+9. **A remote shot's clock counts from the hold**, as on the hub; a paddle
+   shot's counts from FF12 status 1, so it can trail the hub by a few tenths.
+
+Everything else follows the hub. Where the hub has a string, the phone uses
+it.
+
+## Depends on open questions
+
+The guide doesn't decide these (see `pull-app-notes.md`, "Open questions"):
+
+- Q1, who owns the goal weight: the Target sheet's "Done" and the line "For
+  Kiamba Ridge from now on".
+- Q2 and Q3, phone vs. hub commands and who may stop what: "Hold to stop" on
+  a run the hub started, and what "Stopped by" says in shot detail.
+- Q4, upload without double storing: the saved row's states on the done
+  screen and in the Live Activity.
+- Q6, picks made on the hub: whether the Pull tag "Picked on this phone" can
+  go stale.
+- Q7, Live Activity reliability: when the card exists at all.
+- Q9, half drops: the rating component.
+- Q10, whether the phone is ever the only screen: how much weight the
+  running-shot screen deserves next to Shots.
+
+## Inconsistencies
+
+Found between the spec, the hub prototype, the firmware and the phone
+mockup. Where it matters, the guide follows the firmware.
+
+**Strings**
+
+- The ShotStopper's status word: the spec and firmware say "Stopper not
+  found" (`status.rs:169`); the phone notes and mockup say "ShotStopper not
+  in reach". The guide uses the hub's.
+- Refusals: the firmware says "The Stopper is busy, try again" and "No
+  answer from the Stopper" (`ready.rs:42-47`); the mockup says "ShotStopper"
+  in both. The firmware also has three the mockup lacks: "Manual is on:
+  start with the paddle", "The Stopper refused to start", "No water: is the
+  machine on?". The guide uses all seven in the hub's wording.
+- The saved line offline: firmware "Saved on hub" (`done.rs:118`), notes and
+  mockup "Saved on the hub". The guide uses the hub's.
+- The done details: hub "36.2 g, Gatomboya" with a comma (and the mockup's
+  done screen too); the notes write "36.2 g · bean". The guide keeps the
+  comma on the done screen and uses " · " only in the Live Activity and
+  lists, as the mockup does.
+
+**Timings**
+
+- Bag morph: the notes say the bag shows for 0.9 s; firmware and spec say
+  0.8 s, then a 0.4 s morph (`ready.rs:21-22`).
+- Hold pill curve: the spec only says "ease-out", which elsewhere means
+  `cubic-bezier(.2, .8, .2, 1)`. The firmware and both mockups use cubic out,
+  `1 − (1 − t)³` (`hold.rs:27-29`). The hold pill's label changes colour
+  instantly in the firmware, over 200 ms in the phone mockup.
+- Rises: the spec gives no curve; the firmware uses CSS `ease`
+  (`common.rs:25-31`), not the standard ease-out. Durations vary (400 to
+  800 ms), not only the spec's 600.
+- Toast: the spec says about 2.5 s; the firmware holds it 2.6 s, then 0.5 s
+  out (`status.rs:153, 251-263`).
+- Cold shot clock: the spec says it appears after about 0.4 s; the firmware
+  fades it in over 300 ms after 380 ms (`shot.rs:276`).
+- The done countdown in the hub prototype still fades the screen to black
+  and sleeps (`pull-hub-prototype.html:253-256`); the spec and firmware go
+  back to ready instead (`done.rs:66-67`).
+- The ready hint's breathing: the spec gives 2.6 s; the firmware shifts it
+  half a period so it starts at full opacity after the slot morph
+  (`ready.rs:309-311`); the phone mockup starts it after 0.42 s.
+- The target's colour change (auto-stop on or off) is instant in the
+  firmware and a 300 ms transition in the phone mockup.
+
+**Drawing and sizes**
+
+- Empty cycle drops use the inactive page-dot colour `#3A3936` in the
+  firmware (`clean.rs:81`); the spec lists no colour for them.
+- The cleaning done check: the firmware draws its dash from 40
+  (`clean.rs:288-289`, the path is about 40 long) with the standard curve;
+  the mockup uses 44, which adds a short pause before it starts. The shot
+  done check uses CSS `ease` instead (`done.rs:240`). Check stroke 1.5 on
+  the hub, 1.6 in the phone mockup.
+- Rise distance: the mockup scales the done lift to the phone (30 → 51) but
+  keeps rises at 6 px. The guide scales both (rises become 10 pt).
+- The status row and toast sit at different heights in the phone mockup
+  (row under the nav buttons, toast between them); on the hub the toast
+  takes the row's place. The guide follows the hub.
+- Sheets: the notes say the screen behind scales "like the hub's system
+  center"; the hub firmware doesn't scale it (`BEHIND_SHRINK = 0`,
+  `ui/src/lib.rs:609`) and dims it by 80 % (`lib.rs:461`), where the mockup
+  dims to 42 % opacity.
+
+**Can't be built as drawn**
+
+- The Live Activity and Dynamic Island show a breathing drop and tenths of a
+  second in the mockup. WidgetKit doesn't run repeating animations, and the
+  system timer text may not show tenths. The guide draws the drop static and
+  leaves the tenths to a device test.
+- Native sheets scale the screen behind only at the large detent. The guide
+  accepts dimming alone for the short sheets (Target, Clean, Info).
