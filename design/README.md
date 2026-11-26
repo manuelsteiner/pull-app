@@ -81,10 +81,7 @@ The guide doesn't decide these (see `pull-app-notes.md`, "Open questions"):
 
 - Q1, who owns the goal weight: the Target sheet's "Done" and the line "For
   Kiamba Ridge from now on".
-- Q6, picks made on the hub: whether the Pull tag "Picked on this phone" can
-  go stale.
 - Q7, Live Activity reliability: when the card exists at all.
-- Q9, half drops: the rating component.
 - Q10, whether the phone is ever the only screen: how much weight the
   running-shot screen deserves next to Shots. A paddle shot while the hub is
   unplugged is lost (notes, "Saving"); what the done screen's saved row says

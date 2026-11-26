@@ -63,8 +63,8 @@ center (which is also what iOS sheets do).
    green "Saved"; a hub or paddle start shows muted "The hub saves it", then
    green "Saved" once the hub's record is on the server; offline: "Saved on
    this phone" / "Saved on the hub" + "Syncs when …". Then the one thing only the
-   phone does well right after a shot: rate it with five drops (tap twice for
-   a half). "Grind, dose, note" opens the edit sheet. The countdown drop returns
+   phone does well right after a shot: rate it with five whole drops (tapping
+   the current value clears it). "Grind, dose, note" opens the edit sheet. The countdown drop returns
    to ready; any rating restarts it. A rating on a shot the hub saves waits
    on the phone ("Waits for the hub") until the hub's record arrives.
 6. **Flush.** A paddle run under 8 s that never latched: "FLUSH, Not logged",
@@ -194,8 +194,8 @@ screen changes without a haptic reason, and no sound.
 8. **Access to remote starts.** The spec's open point gets sharper with a
    phone: any BLE app in range can start the pump. Bonding or a shared secret,
    before the app is built?
-9. **Ratings: drops, half steps.** The backend allows 0.5–5. Is a five-drop
-   scale with half drops what you want, or a plain 1–5?
+9. ~~Ratings: drops, half steps?~~ Whole drops only, 1–5; not rated is no
+   value, not 0 (settled 26 Nov, same in pull-web).
 10. **Is the phone ever the only screen?** If the hub is always next to the
     machine, the running-shot screen matters less than history and editing,
     and the app could be a history + bean app with a small live card. The

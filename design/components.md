@@ -266,14 +266,15 @@ apart in shot detail (16), 3 apart in the Shots list (11).
 | Drop state | Fill | Outline |
 |---|---|---|
 | Empty | none | `Hairline` |
-| Half | left half `Text` (clip at x = 32) | `Text` |
 | Full | `Text` | `Text` |
 
-A tap on drop *n* sets *n*; a second tap on the same drop sets *n* − 0.5; a
-third clears it. Each tap: selection haptic, saved to the shot, and on the
-done screen the countdown restarts. The list shows drops only when a shot is
-rated (nothing, not five empty drops, when it isn't). Whether half drops
-stay is open question 9 (the backend allows 0.5 to 5).
+Whole drops only, 1 to 5 (open question 9, settled 26 Nov); not rated is
+no value, never 0. A tap on drop *n* sets *n*; tapping the drop of the
+current value clears it (same rule as the web). Each tap: selection haptic,
+saved to the shot, and on the done screen the countdown restarts. VoiceOver:
+one adjustable element ("Rating, 3 of 5"), swipe up and down in steps of 1,
+down from 1 clears it. The list shows drops only when a shot is rated
+(nothing, not five empty drops, when it isn't).
 
 The rating drops are `Text`, not crema: a rating is not a run in progress.
 

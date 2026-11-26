@@ -410,8 +410,8 @@ const CHK=(c,w=16,anim)=>`<svg width="${w}" height="${w}" viewBox="0 0 16 16" ar
 const MINI=c=>`<svg width="18" height="18" viewBox="0 0 24 24" style="overflow:visible" aria-hidden="true"><g class="mp" style="transform-origin:12px 5px;transform:rotate(35deg)"><path d="M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z" fill="none" stroke="${c}" stroke-width="1.5" stroke-linejoin="round"/></g><circle cx="12" cy="5" r="1.4" fill="var(--bg)" stroke="${c}" stroke-width="1.2"/></svg>`;
 const BAG=(c,w=92)=>{const h=Math.round(w*1.25);return `<svg width="${w}" height="${h}" viewBox="0 0 64 80" aria-hidden="true"><path d="M9 6 h46 l3 6 v60 a5 5 0 0 1-5 5 H11 a5 5 0 0 1-5-5 V12 Z" fill="${c}"/><path d="M6 12 h52" stroke="rgba(0,0,0,.28)" stroke-width="1"/><path d="M14 6 v-2 h36 v2" fill="none" stroke="${c}" stroke-width="2"/><rect x="15" y="30" width="34" height="26" rx="2.5" fill="#EFE9DE"/><line x1="20" y1="38" x2="44" y2="38" stroke="${c}" stroke-width="2.4"/><line x1="22" y1="45" x2="42" y2="45" stroke="${c}" stroke-width="1.3" opacity=".55"/><line x1="24" y1="50" x2="40" y2="50" stroke="${c}" stroke-width="1.3" opacity=".55"/></svg>`};
 let rid=0;
-function DROPS(v,w=11,gap=3,click){let s='';for(let i=1;i<=5;i++){const id='cl'+(rid++);const full=v>=i,half=!full&&v>=i-.5;
- s+=`<svg ${click?`class="rd" data-r="${i}"`:''} width="${w}" height="${Math.round(w*1.125)}" viewBox="0 0 64 72" aria-hidden="true"><defs><clipPath id="${id}"><rect x="0" y="0" width="${half?32:64}" height="72"/></clipPath></defs><path d="${DP}" fill="${full||half?'var(--text)':'none'}" clip-path="url(#${id})"/><path d="${DP}" fill="none" stroke="${full||half?'var(--text)':'var(--hair)'}" stroke-width="${w>16?4:6}"/></svg>`}
+function DROPS(v,w=11,gap=3,click){let s='';for(let i=1;i<=5;i++){const id='cl'+(rid++);const full=v>=i;
+ s+=`<svg ${click?`class="rd" data-r="${i}"`:''} width="${w}" height="${Math.round(w*1.125)}" viewBox="0 0 64 72" aria-hidden="true"><path d="${DP}" fill="${full?'var(--text)':'none'}"/><path d="${DP}" fill="none" stroke="${full?'var(--text)':'var(--hair)'}" stroke-width="${w>16?4:6}"/></svg>`}
  return `<span class="drops" style="gap:${gap}px">${s}</span>`}
 
 /* sample data: made up */
@@ -426,9 +426,9 @@ const S=[
  {id:'s1',day:'TODAY',t:'07:42',d:28.6,y:36.2,tg:36,b:2,src:'paddle',end:'target',grind:'2.5',dose:18,r:0,note:''},
  {id:'s2',day:'YESTERDAY',t:'18:05',d:31.2,y:36.4,tg:36,b:2,src:'paddle',end:'target',grind:'2.5',dose:18,r:4,note:'Sweeter than the morning one.'},
  {id:'s3',day:'YESTERDAY',t:'07:51',d:24.9,y:36.1,tg:36,b:2,src:'paddle',end:'target',grind:'2.75',dose:18,r:3,note:'Fast, a bit sour. Finer next.'},
- {id:'s4',day:'MON 23 NOV',t:'08:10',d:29.4,y:38.3,tg:38,b:3,src:'paddle',end:'target',grind:'3',dose:18,r:4.5,note:''},
- {id:'s5',day:'MON 23 NOV',t:'07:33',d:22.0,y:41.8,tg:38,b:3,src:'paddle',end:'manual',grind:'3',dose:18,r:2.5,note:'Manual, ran long.'},
- {id:'s6',day:'SAT 21 NOV',t:'10:20',d:30.1,y:36.0,tg:36,b:4,src:'hub',end:'manual',grind:'3.25',dose:18.5,r:3.5,note:''},
+ {id:'s4',day:'MON 23 NOV',t:'08:10',d:29.4,y:38.3,tg:38,b:3,src:'paddle',end:'target',grind:'3',dose:18,r:4,note:''},
+ {id:'s5',day:'MON 23 NOV',t:'07:33',d:22.0,y:41.8,tg:38,b:3,src:'paddle',end:'manual',grind:'3',dose:18,r:2,note:'Manual, ran long.'},
+ {id:'s6',day:'SAT 21 NOV',t:'10:20',d:30.1,y:36.0,tg:36,b:4,src:'hub',end:'manual',grind:'3.25',dose:18.5,r:3,note:''},
  {id:'s7',day:'SAT 21 NOV',t:'09:48',d:27.7,y:36.3,tg:36,b:4,src:'paddle',end:'target',grind:'3.25',dose:18.5,r:4,note:''}];
 
 const cond={stopper:true,bt:true,scale:true,server:true,hub:true};
@@ -577,7 +577,7 @@ function showDone(){const s=lastShot,b=B[s.b];show('done');$('dval').textContent
  paintRate();
  saved('pending');later(()=>{s.y=+(s.tg+0.2).toFixed(1);$('dy').textContent=s.y.toFixed(1)+' g, ';paintLA();note('FF12 status 4: FF14 yield arrived.')},1500);
  later(()=>saved('final'),2300);countdown();paintLA()}
-function bindRate(el,getV,cb){el.querySelectorAll('.rd').forEach(d=>d.onclick=()=>{const i=+d.dataset.r,v=getV();cb(v===i?i-.5:v===i-.5?0:i)})}
+function bindRate(el,getV,cb){el.querySelectorAll('.rd').forEach(d=>d.onclick=()=>{const i=+d.dataset.r,v=getV();cb(v===i?0:i)})}
 function paintRate(){$('rate').innerHTML=DROPS(lastShot.r,30,14,true);bindRate($('rate'),()=>lastShot.r,v=>{lastShot.r=v;paintRate();hap('selection');saveEdit('Rating saved',lastShot);countdown()})}
 function saved(stage){const el=$('dsaved'),sub=$('dsub'),s=lastShot,mine=s.src==='phone';
  if(stage==='pending'){s.up=false;el.style.color='var(--muted)';el.innerHTML=CHK('var(--muted)',16,'.95s')+'<span>'+(mine?'Saving':'The hub saves it')+'</span>';sub.textContent='';return}
