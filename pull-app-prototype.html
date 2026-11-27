@@ -581,9 +581,9 @@ function startShot(src,t0){closeSheet(true);hideOverlays(src);clr();clr(RT);
 const holdStop=holdable($('p-stop'),'Stopping at 36 g',{stop:true,held:'Hold to stop'},()=>{note('FF17 op 2 (stop). Stored as ended: manual. Who pressed stop is not stored.');endShot('Hold to stop')});
 
 /* live curve (FF1A, later): weight only, crema, growing; no grams number. The x axis holds
-   0–32 s and only stretches for a longer shot; y runs to just over the target, which is a hairline. */
+   0–35 s and only stretches for a longer shot; y runs to just over the target, which is a hairline. */
 let liveN=0;
-function paintLive(s){const cv=run&&run.cv;if(!cv)return;const W=313,H=104,xmax=Math.max(32,s*1.06),ymax=goal*1.12;
+function paintLive(s){const cv=run&&run.cv;if(!cv)return;const W=313,H=104,xmax=Math.max(35,s*1.06),ymax=goal*1.12;
  const X=t=>t/10/xmax*W,Y=w=>H-Math.max(0,w/10)/ymax*(H-4);const pts=cv.samples.filter(p=>p[0]<=s*10);if(!pts.length)return;
  const hd=pts[pts.length-1],gy=Y(goal*10).toFixed(1);
  $('live').innerHTML=svgEl(W,H,`<line x1="0" y1="${H}" x2="${W}" y2="${H}" stroke="var(--hair)" stroke-width="1"/><line x1="0" y1="${gy}" x2="${W}" y2="${gy}" stroke="var(--hair)" stroke-width="1" stroke-dasharray="2 4" stroke-linecap="round"/><path d="${pathOf(pts,X,Y)}" fill="none" stroke="var(--crema)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(hd[0]).toFixed(1)}" cy="${Y(hd[1]).toFixed(1)}" r="3.5" fill="var(--crema)"/>`)}
