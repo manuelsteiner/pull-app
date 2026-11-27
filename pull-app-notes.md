@@ -153,6 +153,13 @@ tap away in Shots. Live weight is under "Later".
   weight first sits near 0 (tare). On the running screen: a growing crema
   line under the clock (crema = a running shot), no live grams number
   competing with the clock. Not in the Live Activity.
+  Mocked up (27 Nov 2026): weight only, crema 2 px with a dot at the
+  head, in a 104 px band between the bean name and the stop pill. The
+  x axis is fixed at 0–32 s and only stretches for a longer shot, so the
+  line grows instead of the axis rescaling. Thin hairlines mark zero and
+  the target; no numbers, labels or flow line. Hidden during the warm
+  paddle's first seconds (it fades in when the clock returns) and when
+  there is no scale.
 
 ## Saving (decided 26 Nov 2026)
 
