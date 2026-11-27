@@ -218,7 +218,8 @@ in `pull-hub/ui/src/theme.rs` (`paths::PADDLE_*`).
 1.5 stroke, rotated about the pivot (12, 5); pivot circle radius 1.4, filled
 `Background`, 1.2 stroke. Colour `Text`, `Green` from the latch.
 
-No live weight: the ShotStopper doesn't send weight samples. Either side
+No live weight yet (a crema line from FF1A is planned for later, notes
+"Later"). Either side
 may stop any remote run, so "Hold to stop" shows on shots started from the
 phone and from the hub (notes, question 3).
 
@@ -257,6 +258,44 @@ with no haptic. The mockup shows that confirmation only in shot detail; a
 rating on the done screen itself gets no line of its own, the saved row
 already says "The hub saves it". When the
 record arrives, the held rating goes up without another message.
+
+## Weight curve
+
+In shot detail between the yield line and the bean card. A segmented
+control ("This shot" / "Same bean": `Divider` track, the selected segment
+`Card` with a `CardBorder` ring, 13 pt), a legend line (12 pt), the chart
+(full width, 210 pt), a line of derived values (13 `Muted`).
+
+- **Lines:** weight `Text` 2 pt; flow `Muted` 1.5 pt on a right-hand g/s
+  scale; the drip tail after the stop `Dim`. Grid lines `Divider`, axis
+  labels 11 pt `Dim` (flow labels `Muted`), the last x label carries the
+  unit ("30 s"). Round joins. Swift Charts: `LineMark` with
+  `.interpolationMethod(.catmullRom)` for weight, `.linear` would show the
+  quantisation steps.
+- **Markers:** dashed `Hairline` rules (2/3) with an 11 pt `Dim` label at
+  the top: "Latch", "Stop" or "Paddle".
+- **Flow:** least-squares slope over ±1 s of raw samples, clamped at 0.
+- **Samples:** "277/280 samples" in 12 `Dim` at the right of the derived
+  line. Lost samples are not drawn as gaps.
+- **Scrub:** long press and drag; a `Muted` rule and two dots (weight
+  `Text`, flow `Muted`); the legend becomes "13.5 s · 10.9 g · 2.0 g/s";
+  selection haptic on touch-down; letting go restores the legend.
+- **Same bean:** this shot `Text` 2 pt over up to four earlier shots `Dim`
+  1.5 pt, weight only; below, one row per shot (when; time · grind), this
+  shot in `Text`, the rest `Dim`.
+
+## Bean trends
+
+A sheet (760 pt, scrolls) from the bean card in shot detail: bean name,
+"roaster · 17 days off roast · 18 shots", then three charts (112 pt):
+Shot time (s), Ratio (1 : x), Mean flow (g/s), x = days off roast with the
+unit on the last label. Points 3 pt `Muted` joined by a 1 pt `Hairline`
+line; the shot you came from 5 pt `Text` with a `Card` ring; hand-stopped
+shots are 3 pt rings in `Dim`, left out of the line. Grind changes: dashed
+`Hairline` rule, "grind 2.5" in 11 `Dim` (the older label is dropped when
+two are closer than about 70 pt). The y range never shrinks below a sane
+span (8 s, 0.3, 0.8 g/s), so noise doesn't look like a trend. A footnote:
+"Dashed: grind change · Ring: stopped by hand".
 
 ## Rating drops
 
@@ -376,8 +415,9 @@ out after 2.2 s), "Edit" (`Text`) right. Small caps date ("Yesterday,
 (`Card`, `CardBorder`, radius 18, 12 padding, thumbnail + name + "roaster ·
 origin"), then label/value rows (16 pt, `Muted` label left, value right,
 `Divider` under each): Dose, Grind ("not set" in `Dim`), Ratio ("1:2.0"),
-Started from ("Paddle", "The hub", "This phone"), Ended ("At 36 g" when it
-stopped at the target, "By hand" otherwise), Rating (16 pt drops or "not
+Started from ("Paddle", "The hub", "This phone"), Ended ("ShotStopper"
+when it ended the shot, "By hand" otherwise; it doesn't know whether the
+weight, the 50 s limit or a lost scale did it), Rating (16 pt drops or "not
 rated" in `Dim`). Then "Note" (13 `Muted`) and the note (16, or "No note" in
 `Dim`). The record keeps who started a shot (who also saved it) and how it
 ended, not who pressed stop; there is no "Stopped by" row.

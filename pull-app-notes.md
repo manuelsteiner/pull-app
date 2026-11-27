@@ -56,7 +56,7 @@ center (which is also what iOS sheets do).
    and the line becomes drop + "Stopping at 36 g". App opened during a paddle
    shot: the hub's cold shot instead (full clock, mini paddle in the line).
    Remote shot: the "Stopping at 36 g" hold pill that turns into "Hold to
-   stop". No live weight: the ShotStopper never sends weight samples.
+   stop". No live weight yet (see "Later": FF1A).
 5. **Done.** Time from FF13 (replaces the live clock), lifts; "36.2 g ·
    bean" (yield arrives with status 4); saved line. Whoever started the shot
    saves it (see "Saving" below): a phone start shows muted "Saving", then
@@ -71,9 +71,10 @@ center (which is also what iOS sheets do).
    1.6 s.
 7. **Shots** (tab). Large title, grouped by day; row: time, bean, "36.2 g ·
    07:42 · grind 2.5", rating drops if rated (nothing if not).
-8. **Shot detail.** Date, time as the big number, "36.1 g out of 36 g", bean
-   card, Dose, Grind, Ratio, Started from (Paddle, The hub, This phone),
-   Ended (At 36 g, By hand), Rating, Note. "Edit" opens:
+8. **Shot detail.** Date, time as the big number, "36.1 g out of 36 g", then
+   the weight curve (below), bean card (opens the bean's trends), Dose,
+   Grind, Ratio, Started from (Paddle, The hub, This phone), Ended
+   (ShotStopper, By hand), Rating, Note. "Edit" opens:
 9. **Edit shot** sheet: bean (correction, PATCH), grind, dose, rating drops,
    note, filled "Save" pill (the one main action, as on the setup page). A
    green check + "Saved" appears in the nav bar.
@@ -108,6 +109,50 @@ Haptics (shown under the controls in the mockup): a tick when a hold starts,
 medium impact when it fills, success at the latch and at done, warning on a
 refusal, selection on the bean list, the rating and the stepper. Nothing on
 screen changes without a haptic reason, and no sound.
+
+## Weight curves (decided 27 Nov 2026)
+
+Every shot has a curve, manual ones too: `GET /api/v1/shots/{id}/curve`
+gives `samples [[t_ds, w_dg], …]` (every scale reading, about 10 Hz),
+`samples_total` and derived values. The hub records it from the ShotStopper
+(FF1A) and uploads it with the shot. Trends matter more than absolute
+values, so the views are, in build order:
+
+1. **Shot detail, "This shot".** Weight (`Text`, 2) over time, flow in g/s
+   (`Muted`, 1.5) on its own scale on the right. Flow is a least-squares
+   slope over ±1 s of the raw samples, computed on the phone for display
+   only (raw stays stored). Dashed `Hairline` markers: "Latch" (paddle
+   shots that latched; remote shots are latched from 0) and "Stop" (or
+   "Paddle" when stopped by hand). After the stop the weight line turns
+   `Dim`: the drip until the final yield (FF14, +3 s). Under it: "First
+   drops 6.7 s · flow 2.0 g/s" and, discreet in `Dim`, "277/280 samples" as
+   the transmission check (gaps are only counted, not drawn). Dragging
+   across the chart (long press on iOS) shows a line and "13.5 s · 10.9 g ·
+   2.0 g/s" in place of the legend, with a selection haptic on touch-down.
+2. **Shot detail, "Same bean".** A segmented control switches to this shot
+   (`Text`) over up to four earlier shots of the same bean (`Dim`), weight
+   only (overlaid flow lines are noise). Under it, one row per shot: when,
+   time, grind, since grind is what changes between them.
+3. **Bean trends** (sheet from the bean card). Shot time, ratio and mean
+   flow against days off roast, one point per shot; dashed lines with
+   "grind 2.5" where the grind changed; hand-stopped shots are rings and
+   stay out of the line (their time says nothing about the coffee); the
+   shot you came from is the large dot. No crema anywhere: nothing here is
+   running.
+
+No curve on the done screen: it stays the calm summary, the curve is one
+tap away in Shots. Live weight is under "Later".
+
+## Later
+
+- **Live curve while a shot runs** (lower priority). The phone subscribes
+  to the ShotStopper's FF1A directly (the user uses the hub or the phone,
+  rarely both). Notify, 6 bytes LE per sample: `seq` u16 (sample index;
+  gaps are lost samples), `t` u16 (0.1 s), `w` i16 (0.1 g, signed), from
+  the shot start until the final yield (+3 s). Drop the samples before the
+  weight first sits near 0 (tare). On the running screen: a growing crema
+  line under the clock (crema = a running shot), no live grams number
+  competing with the clock. Not in the Live Activity.
 
 ## Saving (decided 26 Nov 2026)
 
@@ -145,7 +190,6 @@ screen changes without a haptic reason, and no sound.
 - **Timing without the ShotStopper and scale.** The phone has no reed switch;
   without a scale the ShotStopper doesn't follow the paddle. The phone says so
   ("the hub still times shots") instead of guessing.
-- **Live weight or a flow graph.** FF12–FF14 notify on state only.
 - **Bean management** (add bags, photos, roasters, archive). PocketBase admin
   for now; it is the biggest candidate for a later version.
 - **Settings for the hub or the ShotStopper** (Wi-Fi, server, update host,
