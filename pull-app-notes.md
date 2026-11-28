@@ -160,6 +160,11 @@ tap away in Shots. Live weight is under "Later".
   the target; no numbers, labels or flow line. Hidden during the warm
   paddle's first seconds (it fades in when the clock returns) and when
   there is no scale.
+- **Micra pre-brewing / pre-infusion** (from the hub thread, 28 Nov
+  2026). Mode Disabled | PreBrewing | PreInfusion plus on/off seconds.
+  pull-web holds the La Marzocco login and talks to the LM cloud; the app
+  reads and changes the setting through pull-web's API, the same way it
+  gets the BLE token, and never has its own LM login. Not designed yet.
 
 ## Saving (decided 26 Nov 2026)
 
