@@ -160,6 +160,22 @@ tap away in Shots. Live weight is under "Later".
   the target; no numbers, labels or flow line. Hidden during the warm
   paddle's first seconds (it fades in when the clock returns) and when
   there is no scale.
+- **Pre-brew on shots** (decided with the user via the hub thread,
+  28 Nov 2026). A shot can carry the Micra's pre-brewing setting,
+  `pre_brew: {"in": 1.5, "out": 3.0}` (seconds: pump on, then a pause;
+  absent when off). The shot time still runs from the paddle.
+  - Charts (shot detail and the live curve): shade the phases behind the
+    curve, a faint band 0..in ("water on") and a slightly different faint
+    band in..in+out ("pause"); the curve itself is unchanged. The live
+    strip uses the setting the hub had when the shot started, so the flat
+    start doesn't read as a choking puck.
+  - First drops are counted after the pause (pull-web works it out); add
+    a small "x g during pre-brew" note when 1 g or more came through
+    before it.
+  - Show the setting on the shot ("Pre-brew 1.5 + 3 s"). Compare first
+    drops only between shots with the same setting (same-bean overlay,
+    trends).
+  - Exact field names come from the pull-web thread once its API is built.
 - **Machine settings via pull-web** (from the hub thread, 28 Nov 2026).
   pull-web owns the La Marzocco cloud connection (the LM Home login is
   stored there, write-only); the app never signs in to La Marzocco. The
