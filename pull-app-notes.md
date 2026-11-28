@@ -160,11 +160,29 @@ tap away in Shots. Live weight is under "Later".
   the target; no numbers, labels or flow line. Hidden during the warm
   paddle's first seconds (it fades in when the clock returns) and when
   there is no scale.
-- **Micra pre-brewing / pre-infusion** (from the hub thread, 28 Nov
-  2026). Mode Disabled | PreBrewing | PreInfusion plus on/off seconds.
-  pull-web holds the La Marzocco login and talks to the LM cloud; the app
-  reads and changes the setting through pull-web's API, the same way it
-  gets the BLE token, and never has its own LM login. Not designed yet.
+- **Machine settings via pull-web** (from the hub thread, 28 Nov 2026).
+  pull-web owns the La Marzocco cloud connection (the LM Home login is
+  stored there, write-only); the app never signs in to La Marzocco. The
+  phone API mirrors pull-web's machine page under `/api/v1/machines/{id}/…`:
+  power, coffee temperature, steam on/level, pre-brewing / pre-infusion
+  (mode Disabled | PreBrewing | PreInfusion; pre-brewing water-on and
+  pause 1–9 s, pre-infusion one time 1–25 s, step 0.1 s), smart standby,
+  the auto on/off schedule, flush options, backflush start (with a
+  confirm), and read-only status and counters (boiler temperatures, no
+  water, firmware, coffees/flushes). Each read carries an `at` age and an
+  error reason (signin | policy | unreachable | offline …).
+  - Already there: `PUT /api/v1/machines/{id}/pre-extraction` (same body
+    as the hub's `PUT /hub/machine/pre-extraction`). The BLE token comes
+    from `GET /machines/{id}/ble-token`.
+  - The machine is the source of truth (the hub also changes power,
+    temperature, steam and standby over Bluetooth): show what was read,
+    with its age, and write only on a deliberate change.
+  - Hub reference: the Machine page is a scrolling list of tiles (Power
+    and Steam side by side, coffee −/+, steam level 1|2|3, pre-infusion
+    Off | Pre-brew | Pre-infuse with time steppers, standby −/+,
+    Cleaning), Back as a floating pill that hides while scrolling down.
+  - Not designed yet. Ask the pull-web thread for the exact API once it
+    is built.
 
 ## Saving (decided 26 Nov 2026)
 
