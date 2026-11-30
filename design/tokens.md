@@ -124,3 +124,9 @@ hub: the sheet's dimmed background, cross-fades between screens.
 
 Images keep their colours in both themes: the bag cutouts are the same image
 in light and dark (spec, "The bag while choosing").
+
+## Watch and iPad
+
+The iPad uses these tokens unchanged, in both appearances. The watch is
+dark only and uses the dark values, with its own Always-On rules; see
+[watchos.md](watchos.md#tokens).

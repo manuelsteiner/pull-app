@@ -65,12 +65,42 @@ no Core Haptics patterns with audio events. The hub decides about sound (see
 be one too many. `UIFeedbackGenerator` and `.sensoryFeedback` make no sound
 and respect the system's haptics setting, so nothing else is needed.
 
-## Later: watchOS and iPad
+## watchOS
 
-On the watch, map the same events to `WKInterfaceDevice.current().play(_:)`:
-`.click` for the hold start and selection, `.start` for the fill, `.success`
-for latch and done, `.failure` for a refusal. The watch makes sound for some
-of these unless the watch is silenced, so check each one on the device
-against the no-sound rule. iPads have no Taptic Engine for these
-generators; the calls do nothing there, and the screen alone has to carry
-the meaning, which it already does.
+The watch is where haptics matter most: the wrist feels them while the eyes
+are on the cup, and the watch can tell you the shot latched or finished
+without you looking at all. Use `WKInterfaceDevice.current().play(_:)`, or
+`.sensoryFeedback` (which maps to the same Taptic patterns on the watch).
+
+| Event | `WKHapticType` | `.sensoryFeedback` | Why |
+|---|---|---|---|
+| The hold fill appears (150 ms after touch down, not at touch down) | `.click` | `.impact(weight: .light)` | "The screen has you; keep holding". At touch down a tap would click too |
+| The fill covers the screen (start or stop sent) | `.start` (start), `.stop` (stop) | `.start` / `.stop` | "Sent", and which way |
+| Latch: "Move the paddle back" turns green | `.success` | `.success` | Safe to let go, felt with the hand on the paddle |
+| A shot ends (done screen) | `.success` | `.success` | The shot stopped |
+| A cleaning program ends | `.success` | `.success` | |
+| The pick or a machine change is confirmed | none | | the screen shows it; the Crown already clicked |
+| A refusal in amber | `.failure` | `.error` | The command did not run |
+| Crown detents (beans, target, rating, coffee temperature) | the system's own | | `isHapticFeedbackEnabled: true`; the app adds nothing |
+| Taps on rows and toggles | `.click` | `.selection` | |
+| "Asking your iPhone…" resolves | none | | |
+| Problems appearing, cleaning phase changes, the countdown ending | none | | as on the phone |
+
+**Wrist down.** The latch and done haptics matter most when the screen is
+off. They play only if the app still runs when the event arrives (notes,
+watchOS section). If the watch follows the shot through a notification or
+the Smart Stack instead, the haptic is the system's notification haptic,
+not these.
+
+**Sound.** The watch's Taptic patterns can come with a short system sound
+when the watch isn't in Silent Mode, and the app can't play the haptic
+without it. So on the watch the no-sound rule becomes: the app plays no
+sound of its own, and its haptics follow the watch's Silent Mode like every
+other app's. That is the one place PULL can make a sound, and the user
+controls it from the watch.
+
+## iPad
+
+iPads have no Taptic Engine for these generators; the calls do nothing,
+and the screen alone carries the meaning, which it already does. A
+trackpad's click is the system's.

@@ -1,9 +1,9 @@
-# PULL for iPhone: design guide
+# PULL for iPhone, iPad and Apple Watch: design guide
 
-How to build the phone companion in SwiftUI so it looks, moves and feels like
-the hub. It covers the iOS app and the Live Activity / Dynamic Island widget
-extension, with notes for a later iPad and watchOS version. It is design
-only: no Xcode project, and Swift appears only in short snippets.
+How to build the companion apps in SwiftUI so they look, move and feel like
+the hub: the iOS app with its Live Activity and Dynamic Island, the iPad
+layout, and the watchOS app with its complications. It is design only: no
+Xcode project, and Swift appears only in short snippets.
 
 | File | What it settles |
 |---|---|
@@ -11,13 +11,19 @@ only: no Xcode project, and Swift appears only in short snippets.
 | [type.md](type.md) | SF Pro in two weights, the phone's type scale, tabular numbers, units on the baseline, small caps tags |
 | [motion.md](motion.md) | Every animation with duration, delay, curve, meaning and firmware source |
 | [components.md](components.md) | The drop, hold pill, bottom slot, status row, rating and cycle drops, sheets, lists, Live Activity and island |
-| [haptics.md](haptics.md) | Which haptic for which event, and the no-sound rule |
+| [haptics.md](haptics.md) | Which haptic for which event on the iPhone and the watch, and the no-sound rule |
+| [watchos.md](watchos.md) | The watch: sizes, Always-On, SF Compact, every screen, the Digital Crown, the hold fill, machine controls, complications and the Smart Stack |
+| [ipados.md](ipados.md) | The iPad: size classes and columns, popovers, shot detail with room, pointer and keyboard |
 
+The iPhone is the base. The watch and iPad files only say what changes.
+They were agreed with the mockup thread that draws
+`pull-watch-prototype.html` and `pull-ipad-prototype.html` (30 Nov 2026).
 Sources, read only: `pull-hub/design/pull-design-spec.md` (the design
 language), `pull-hub/ui/src/screens/*.rs` (the firmware, source of truth for
 motion), `pull-hub/design/pull-hub-prototype.html` and `design/mockups/`, and
-in this repo `pull-app-prototype.html` (the clickable phone mockup) and
-`pull-app-notes.md` (screens, what is left out, open questions).
+in this repo `pull-app-prototype.html` (the clickable phone mockup), the watch
+and iPad mockups, and `pull-app-notes.md` (screens, Bluetooth limits, what
+is left out, open questions).
 
 ## The short version
 
@@ -28,7 +34,8 @@ in this repo `pull-app-prototype.html` (the clickable phone mockup) and
   unit on its baseline.
 - Every animation means something. When everything is fine, the status row
   is empty and nothing moves except the breathing hint.
-- Hold to start, never tap. The drop draws itself while you hold.
+- Hold to start, never tap: the pill on the iPhone and iPad (the drop draws
+  itself while you hold), the hub's hold-anywhere fill on the watch.
 - Haptics for events you'd want to feel with your eyes on the cup; no sound.
 
 ## Where the phone differs from the hub
@@ -60,10 +67,17 @@ On purpose, each for a reason:
    on this phone", "From this phone" / "From the hub" on the shot screen, the
    bean under the clock, the rating, the Shots tab with "Started from" and
    "Ended" in shot detail, and the Live Activity.
-7. **Launch, not wake and sleep.** A cold launch plays the hub's wake
+7. **The hold pill, where the hub now fills the screen.** The hub replaced
+   its pill with a hold-anywhere fill (`fill.rs`, 2026-11). The iPhone
+   keeps the pill for now (agreed with the mockup thread); the watch uses
+   the fill. Whether the iPhone follows later is open.
+8. **The pull curve has its own setting on the phone.** The hub's is under
+   Settings; the phone has no settings screen, so "Pull curve" is a row in
+   Info, not synced with the hub's.
+9. **Launch, not wake and sleep.** A cold launch plays the hub's wake
    animation, without a bottom line. There is no sleep animation: iOS
    suspends the app.
-8. **A remote shot's clock counts from the hold**, as on the hub; a paddle
+10. **A remote shot's clock counts from the hold**, as on the hub; a paddle
    shot's counts from FF12 status 1, so it can trail the hub by a few tenths.
 
 Not a difference: the running paddle shot. With the app open at the start
@@ -75,23 +89,32 @@ line), just as the hub does when awake or woken by the reed switch.
 Everything else follows the hub. Where the hub has a string, the phone uses
 it.
 
+The watch and the iPad differ from the iPhone in their own files; the
+biggest ones: the watch has no history, no Info and no launch animation,
+always uses the cold-shot label, rates with the Crown and has machine
+controls; the iPad shows Pull and Shots side by side and uses popovers.
+
 ## Depends on open questions
 
 The guide doesn't decide these (see `pull-app-notes.md`, "Open questions"):
 
-- Q1, who owns the goal weight: the Target sheet's "Done" and the line "For
-  Kiamba Ridge from now on".
-- Q7, Live Activity reliability: when the card exists at all.
+- Q1's rest: right after a pick changes, how the phone (or the watch) knows
+  the hub has written the new target before a "Hold to start" uses it.
+- Q7, Live Activity reliability: when the card, and with it the watch's
+  Smart Stack entry, exists at all.
 - Q10, whether the phone is ever the only screen: how much weight the
   running-shot screen deserves next to Shots. A paddle shot while the hub is
   unplugged is lost (notes, "Saving"); what the done screen's saved row says
   then is not designed yet (the mockup shows "Saved on the hub").
+- The watch's Bluetooth: whether it keeps its ShotStopper connection with
+  the wrist down, and the handover with the iPhone ("Asking your
+  iPhone…"). The notes' watchOS section; the guide only draws the states.
+- Pre-infusion under the Bluetooth-only machine rule (see below).
 
-Settled since the first version of this guide, by the notes' "Saving"
-section (26 Nov 2026): Q2 (each side knows its own command by the FF18
-counter), Q3 (either side may stop any remote run; nobody records who) and
-Q4 (one writer per shot: whoever started it). The saved row, "Hold to stop"
-and shot detail's "Started from" and "Ended" follow from that.
+Settled since the first version of this guide: Q1 (the hub owns the target,
+from the shared pick), Q2 to Q4 (notes, "Saving": one writer per shot,
+either side may stop, nobody records who), Q6 (the pick syncs both ways)
+and Q9 (whole drops, 1 to 5).
 
 ## Inconsistencies
 
@@ -108,7 +131,7 @@ mockup. Where it matters, the guide follows the firmware.
   in both. The firmware also has three the mockup lacks: "Manual is on:
   start with the paddle", "The Stopper refused to start", "No water: is the
   machine on?". The guide uses all seven in the hub's wording.
-- The saved line offline: firmware "Saved on hub" (`done.rs:118`), notes and
+- The saved line offline: firmware "Saved on hub" (`done.rs:280`), notes and
   mockup "Saved on the hub". The guide uses the hub's.
 - The done details: hub "36.2 g, Gatomboya" with a comma (and the mockup's
   done screen too); the notes write "36.2 g · bean". The guide keeps the
@@ -132,7 +155,7 @@ mockup. Where it matters, the guide follows the firmware.
   fades it in over 300 ms after 380 ms (`shot.rs:276`).
 - The done countdown in the hub prototype still fades the screen to black
   and sleeps (`pull-hub-prototype.html:253-256`); the spec and firmware go
-  back to ready instead (`done.rs:66-67`).
+  back to ready instead (`done.rs:218-219`).
 - The ready hint's breathing: the spec gives 2.6 s; the firmware shifts it
   half a period so it starts at full opacity after the slot morph
   (`ready.rs:309-311`); the phone mockup starts it after 0.42 s.
@@ -146,19 +169,51 @@ mockup. Where it matters, the guide follows the firmware.
 - The cleaning done check: the firmware draws its dash from 40
   (`clean.rs:288-289`, the path is about 40 long) with the standard curve;
   the mockup uses 44, which adds a short pause before it starts. The shot
-  done check uses CSS `ease` instead (`done.rs:240`). Check stroke 1.5 on
+  done check uses CSS `ease` instead (`done.rs:450`). Check stroke 1.5 on
   the hub, 1.6 in the phone mockup.
 - Rise distance: the mockup scales the done lift to the phone (30 → 51) but
   keeps rises at 6 px. The guide scales both (rises become 10 pt).
 - The warm shot's paddle group uses 2× the hub prototype (paddle 180 × 160,
   clock offset 108, lift 20), not the 1.7 of the text scale. The guide keeps
-  the mockup's values.- The status row and toast sit at different heights in the phone mockup
+  the mockup's values.
+- The status row and toast sit at different heights in the phone mockup
   (row under the nav buttons, toast between them); on the hub the toast
   takes the row's place. The guide follows the hub.
 - Sheets: the notes say the screen behind scales "like the hub's system
   center"; the hub firmware doesn't scale it (`BEHIND_SHRINK = 0`,
   `ui/src/lib.rs:609`) and dims it by 80 % (`lib.rs:461`), where the mockup
   dims to 42 % opacity.
+
+**New with the pull curve, the hold fill, the watch and the iPad (30 Nov)**
+
+- The hold fill: the spec's text says the disc's colour is 42 % into the
+  background with two soft rings ahead of its edge; the firmware uses 30 %
+  and no rings (`fill.rs:29-33`, the rings dropped for speed). The guide
+  follows the firmware.
+- The hub's remote-shot line is now "36 g or hold to stop" (spec); the
+  iPhone still says "Stopping at 36 g" and "Hold to stop" on its pill. The
+  watch uses the hub's.
+- The pull curve on the iPhone done screen: the notes said "No curve on the
+  done screen" until 30 Nov; the user wants it on iOS too, and the mockup
+  thread is changing the notes to point here.
+- The phone's done curve uses the shot detail's strokes (weight 2, flow
+  1.5) rather than the hub's 1.5 / 1 scaled; the shot detail draws weight in
+  `Text`, the done strip in `Crema` (the run replaying, as on the hub).
+- Machine controls on the watch and iPad are Bluetooth only (the user, 30
+  Nov), but the hub changes pre-infusion through the server, not over
+  Bluetooth (`machine.rs:7-8`), because the Micra's Bluetooth commands don't
+  cover it. Either pre-infusion is read-only on the watch and iPad, or it
+  is the one setting that goes through pull-web. Not decided.
+- iPad run and done: the two threads' messages crossed on whether they take
+  the Pull column or the whole window. The last word was the Pull column
+  (ipados.md); check `pull-ipad-prototype.html` against it.
+- The mockup thread first proposed a 46 mm watch base with a 58 pt clock, a
+  pill on the watch with a "1.0 s" hold, and an iPad layout with the run
+  taking the whole window; both threads settled on the values in
+  watchos.md and ipados.md.
+- `done.rs` has moved since the first guide; its references are updated to
+  pull-hub `74ef7e5`. The other firmware references are at `a3bf247` and
+  some have shifted (motion.md says which).
 
 **Can't be built as drawn**
 

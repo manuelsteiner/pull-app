@@ -105,6 +105,10 @@ SwiftUI transitions with the curves above.
 
 Times in milliseconds. "Delay" counts from the moment the screen or state
 starts. Firmware references are `pull-hub/ui/src/screens/<file>:<line>`.
+Line numbers for `done.rs` and `fill.rs` are at pull-hub `74ef7e5`
+(2026-11-30); all others are at `a3bf247` (2026-11-26), when this guide was
+first written. `ready.rs`, `shot.rs`, `clean.rs`, `status.rs` and `wake.rs`
+have changed since, so search for the named constant if a line has moved.
 
 ### Hold pill
 
@@ -127,26 +131,70 @@ animation: holding adds time, letting go takes it away.
 The mockup animates the label colour over 200 ms; the firmware switches it
 instantly. Follow the firmware.
 
+### Hold fill (the hub now, and the watch)
+
+The hub replaced its hold pill with a hold-anywhere fill
+(`pull-hub/ui/src/screens/fill.rs`, used by `ready.rs`, `shot.rs` and
+`clean.rs`). The watch uses it as is ([watchos.md](watchos.md#hold-to-start-and-stop)).
+The iPhone and the iPad keep the pill for now; see the README.
+
+Like the pill, it is driven by a progress value `p` (0 to 1), not a timed
+animation.
+
+| Motion | Duration | Delay | Easing | Means | Firmware |
+|---|---|---|---|---|---|
+| Nothing shows (a tap or the start of a swipe) | | 150 from touch down | | | `fill.rs:10-11, 106` |
+| A disc grows from the finger until it covers the screen: radius from 22 px (finger size) to the farthest corner | 750 | 150 | CSS ease on the radius | "Keep holding: this will start it" | `fill.rs:12-13, 108, 136-137` |
+| Its colour fades in over the first tenth of `p`, then deepens from 35 % to full as it spreads | with `p` | | CSS ease | | `fill.rs:20-21, 139` |
+| Colour: start = `Crema` mixed 30 % into `Background` ("moka"); stop = `#D9574A` at 30 % | | | | start vs. stop | `fill.rs:29-33` |
+| Let go or move away early: shrinks back | `p × 250` | | linear in time | "Nothing was sent" | `fill.rs:14-15, 111` |
+| A release under `p = 0.2` still counts as a tap (on the target, a bean) | | | | | `fill.rs:26-27, 75-76` |
+| Full: brightens 8 % further toward the accent and settles, then fires | 90 up, 360 back | | linear up, CSS ease | "Sent" | `fill.rs:22-25, 140-150` |
+| Full and nothing came of it (no shot screen, no refusal): drains | 250 | 3000 | | | `fill.rs:16-17, 118-124` |
+| A refusal drains it at once and shows the amber line | 250 | | | | `fill.rs:89-94` |
+
+The disc lies under all content; text stays readable on it because the mix
+stops at 30 % (38 % at the flash). The spec's text still says 42 % and two
+soft rings ahead of the edge; the firmware dropped both (README,
+inconsistencies).
+
 ### Done screen
 
 | Motion | Duration | Delay | Easing | Means | Firmware |
 |---|---|---|---|---|---|
-| Final time replaces the live clock in place, then lifts 51 pt | 800 | 150 | Standard | "This is the result" | `done.rs:208` |
-| Details rise ("36.2 g, Kiamba Ridge") | 600 | 500 | CSS ease | | `done.rs:210` |
-| Saved row rises | 600 | 750 | CSS ease | | `done.rs:238` |
-| Dim sub line rises ("Syncs when the server is back") | 600 | 900 | CSS ease | | `done.rs:239` |
-| Check draws in (dash 18 → 0) | 500 | 950 | CSS ease | "Saved" | `done.rs:240` |
+| Final time replaces the live clock in place, then lifts 51 pt (95 pt with the pull curve) | 800 | 150 | Standard | "This is the result" | `done.rs:409-411` |
+| Details rise ("36.2 g, Kiamba Ridge"), 44 pt higher with the curve | 600 | 500 | CSS ease | | `done.rs:375-382, 420` |
+| Saved row rises | 600 | 750 | CSS ease | | `done.rs:448` |
+| Dim sub line rises ("Syncs when the server is back") | 600 | 900 | CSS ease | | `done.rs:449` |
+| Check draws in (dash 18 → 0) | 500 | 950 | CSS ease | "Saved" | `done.rs:450` |
+| Pull curve draws in: a clip widens from the left, linear, so the curve plays at the shot's own pace | 4400 | 700 | Linear | "This is how it pulled" | `done.rs:73-76, 412-413` |
+| Pull curve head: crema dot at the weight line's end while it draws; gone at full width | with the reveal | 700 | | | `done.rs:141-150` |
 | Phone: check and "Saved" turn `Muted` → `Green` when the server confirms | 400 | when it happens | CSS ease | "The server has it" | mockup `saved()` |
 | Phone: rating drops rise | 600 | 1100 | CSS ease | | mockup |
 | Phone: "Grind, dose, note" rises | 600 | 1200 | CSS ease | | mockup |
-| Countdown drop rises | 600 | 1100 | CSS ease | | `done.rs:245` |
-| Countdown, crema curve drains (dash offset 0 → 14) | 1200 | 1200 | Ease-in | "This closes by itself" | `done.rs:62-63, 242` |
-| Countdown, outline unwinds (dash offset 0 → 150) | 4600 | 2400 | Linear | | `done.rs:64-65, 243` |
-| Empty at 7100: cross-fade to Pull (ready), which plays its bag morph | 500 | 7100 | CSS ease | | `done.rs:67, 247`; `lib.rs:55` |
-| Countdown restarts (only the countdown; the rest stays) | | | | "You're still here, take your time" | `done.rs:154` |
+| Countdown drop rises | 600 | 1100 | CSS ease | | `done.rs:455` |
+| Countdown, crema curve drains (dash offset 0 → 14) | 1200 | 1200 | Ease-in | "This closes by itself" | `done.rs:214-215, 452` |
+| Countdown, outline unwinds (dash offset 0 → 150) | 4600 | 2400 | Linear | | `done.rs:216-217, 453` |
+| Empty at 7100: cross-fade to Pull (ready), which plays its bag morph | 500 | 7100 | CSS ease | | `done.rs:219, 457`; `lib.rs:55` |
+| Countdown restarts (only the countdown; the rest stays) | | | | "You're still here, take your time" | `done.rs:346` |
+
+The pull curve is a reveal, not a stroke animation: draw both lines whole
+once, then widen a mask over them (a `Rectangle` of width `p × stripWidth`
+as `.mask`), which is also how the hub does it for speed. Don't use `.trim`:
+trim follows path length, and a steep rise would draw faster than a flat
+pre-infusion, which is exactly what the curve must not distort. The reveal
+ends at 5.1 s, before the countdown's outline is half gone, and the curve
+then stays whole until the screen leaves. It is not restarted with the
+countdown. With Reduce Motion it appears whole with the details (600 ms
+fade at 500 ms), with no head dot.
+
+The hub also turns the time into the difference to the bag's previous shot
+4.7 s into the countdown (Settings → Compare pull times; `done.rs:205-211`).
+The phone and the watch don't do this yet; the difference is in shot detail
+("Same bean").
 
 The yield arrives with FF12 status 4, about 3 s after the end
-(`done.rs:139-144`): "36.2 g, " is inserted in front of the bean without an
+(`done.rs:331-336`): "36.2 g, " is inserted in front of the bean without an
 animation; the line re-centres.
 
 On the hub a bean swipe restarts the countdown. On the phone, any rating tap

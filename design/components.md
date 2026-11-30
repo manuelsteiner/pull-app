@@ -246,7 +246,11 @@ other device only shows the run.
 | Hub or paddle | The hub hasn't uploaded, server up | `Muted` check, "Saved on hub" | "Syncs when the hub is back online" (phone only) |
 | Hub or paddle | Server offline | `Muted` check, "Saved on hub" | "Syncs when the server is back" |
 
-"Saved on hub" is the firmware's wording (`done.rs:118`); the mockup writes
+With the pull curve (next section) the time lifts 95 pt instead of 51, the
+details, saved row and sub line sit 44 pt higher, the strip goes 14 pt under
+the last of them, and the rating drops sit 20 pt under the strip.
+
+"Saved on hub" is the firmware's wording (`done.rs:280`); the mockup writes
 "Saved on the hub". The check draws in muted either way and turns green in
 place when the server confirms (400 ms, CSS ease).
 
@@ -258,6 +262,61 @@ with no haptic. The mockup shows that confirmation only in shot detail; a
 rating on the done screen itself gets no line of its own, the saved row
 already says "The hub saves it". When the
 record arrives, the held rating goes up without another message.
+
+## Pull curve (done screen)
+
+The hub's trendline on the done screen (spec "Done", 2026-11-29;
+`pull-hub/ui/src/screens/done.rs:42-169`, `core/src/curve.rs`). It shows how
+the shot pulled, in the moment, without asking for a tap. The full chart
+with axes stays in shot detail ([Weight curve](#weight-curve)).
+
+**Anatomy.** A strip with no axes, labels, grid or background, centred
+under the saved row. Two lines, each scaled to its own maximum (they share
+no scale, so their heights don't compare):
+
+- Weight: `Crema`, round caps and joins, drawn on top.
+- Flow: `Muted`, thinner, the weight's change over ±1 s (a 2 s window,
+  `curve.rs:33-34`), clamped at 0.
+- While it draws: a round `Crema` dot at the weight line's head.
+
+80 points across the strip (`curve.rs:24`), from 0 to the shot's end, so a
+long pre-infusion shows as a flat start. Crema here is the shot replaying as
+it draws in; once whole it stays as the record of that run until the
+countdown ends, as on the hub.
+
+| | Hub (proto px) | iPhone (pt) | iPad (Pull pane) | Watch 45 mm (pt) |
+|---|---|---|---|---|
+| Strip | 160 × 42 | 272 × 70 | 272 × 70 | 166 × 36 |
+| Weight stroke | 1.5 | 2 | 2 | 1.5 |
+| Flow stroke | 1 | 1.5 | 1.5 | 1 |
+| Head dot (diameter) | 4 | 6 | 6 | 4 |
+| Texts moved up | 26 | 44 | 44 | 22 |
+| Time lift, without / with the strip | 30 / 56 | 51 / 95 | 51 / 95 | 25 / 47 |
+
+The phone uses the same 2 / 1.5 strokes as the shot detail chart, so the
+two read as the same drawing at two sizes.
+
+**When it shows.** Only when the samples are whole enough to tell the truth
+(`curve.rs:25-32`): no more than a fifth of the ShotStopper's samples lost,
+no gap over 1 s between two samples, and samples within 2 s of both the
+start and the end. Otherwise the screen is laid out exactly as without it,
+with no placeholder and no "no curve" note. The decision is made once, when
+the done screen appears. A curve that arrives later (for example with the
+hub's upload) is never slid in under the texts; it is in Shots.
+
+Where the samples come from depends on who records them: the hub records
+FF1A for every shot it sees and uploads them with its record; the phone and
+the watch need their own FF1A subscription (notes, "Later": live curve, and
+the watchOS section on the ShotStopper handover). Without samples at the
+moment the done screen appears, there is no strip.
+
+**Setting.** "Pull curve", on by default. The hub has it under Settings →
+Shots ("Weight and flow" / "Off"). The phone has no settings screen, so it is
+a row in the Info sheet: "Pull curve" with a value "Weight and flow" or
+"Off" (tap toggles, selection haptic). It is the phone's own setting, not
+synced with the hub's. The watch follows the iPhone's setting.
+
+Motion in [motion.md](motion.md#done-screen).
 
 ## Weight curve
 
@@ -425,7 +484,9 @@ ended, not who pressed stop; there is no "Stopped by" row.
 **Info.** Label/value rows as in shot detail: Server, ShotStopper (FF19:
 "build 12", "build 13 at power-on", "downloading 40%", "Wi-Fi failed"),
 Scale ("unknown" in `Dim` while the ShotStopper is out of reach), Hub ("seen
-just now · 0.3.2"), Queued on this phone, Appearance ("follows the iPhone").
+just now · 0.3.2"), Queued on this phone, Pull curve ("Weight and flow" or
+"Off", the one setting here: a tap toggles it), Appearance ("follows the
+iPhone").
 A 7 pt dot before the value: `Green` working, `Amber` failing. Footer, 13
 `Dim`: "Wi-Fi, server and the ShotStopper's update host are set on the
 hub's setup page, not here."

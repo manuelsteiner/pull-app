@@ -152,3 +152,9 @@ Tags: "Picked on this phone", "New bag", "Pulled today", "Pulled yesterday",
 "Pulled 4 days ago", "From this phone", "From the hub", section headers in
 lists ("New bags", "Pulled", "Today"), the cleaning titles ("Backflush"),
 "Flush" on the flush screen (15 pt there, as the hub's 13 px title).
+
+## Watch and iPad
+
+The iPad uses the iPhone's scale unchanged (chart axis labels in shot
+detail 12 pt). The watch uses SF Compact with its own scale for 41, 45 and
+49 mm; see [watchos.md](watchos.md#type).
