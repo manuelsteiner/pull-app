@@ -200,12 +200,12 @@ it yet.
     stays on pull-web's web machine page, through La Marzocco's cloud
     (the La Marzocco app can do it too). pull-web's machine API
     (`/api/v1/machines/{id}/…`) remains for the web and scripts.
-  - **Exception, open:** pre-brewing / pre-infusion is not on the Micra's
-    Bluetooth (`docs/micra.md`); the hub itself sets it through pull-web
-    (`PUT /api/v1/machines/{id}/pre-extraction`). Either the app keeps
-    that one row through pull-web (the mockups do, with a dim note), or
-    it is left to the hub and the web. This Micra on its tank offers Off
-    and pre-brewing only (pre-infusion needs line pressure).
+  - **Exception (decided 30 Nov 2026):** pre-brewing / pre-infusion is
+    not on the Micra's Bluetooth (`docs/micra.md`), so the app keeps that
+    one row through pull-web (read and `PUT /api/v1/machines/{id}/pre-extraction`),
+    with a dim note "Through pull-web: not on the Micra's Bluetooth", on
+    iPhone, watch and iPad. This Micra on its tank offers Off and
+    pre-brewing only (pre-infusion needs line pressure).
   - The machine is the source of truth: show what was read, with its age,
     and write only on a deliberate change, 1 s after the last change (hub
     `SEND_MS`).
@@ -332,16 +332,53 @@ The hub plus one Apple device. Two ways to share the one Apple slot:
   trip to start and stop, and nothing works without the server. It needs
   a hub firmware change and a live channel in pull-web.
 
-**Recommendation: A**, with one change to the saving rule so the watch
-never has to stay awake:
+**Recommendation: A.** Saving stays as decided on 26 Nov: whoever starts
+the shot owns it and saves it (a hub-saves-everything proposal was
+rejected on 30 Nov). See "A watch-started shot while the watch sleeps".
 
-- **Proposal (changes the 26 Nov decision): the hub saves every shot it
-  sees.** An Apple device saves a shot only when the hub wasn't connected
-  to the ShotStopper. The device that started it posts a small "started
-  here" mark (source and start time), and pull-web attaches it to the
-  hub's record with the same matching as ratings (same duration, start
-  within 5 s). Result: complete curves even when the watch is suspended
-  or the phone app is killed, and still one writer per shot.
+## A watch-started shot while the watch sleeps (decided 30 Nov 2026)
+
+The watch starts a shot, the wrist drops, the app is suspended. The watch
+still owns the shot. What it needs: the start (it has it), bean, target
+and source (it has them), the time (FF13), the yield (FF14, +3 s), the end
+(auto/manual) and the curve (FF1A, 10 Hz, missed while suspended). FF13
+and FF14 keep their values until the next shot.
+
+1. **Background Bluetooth wake (watchOS 9+, Series 6+).** The system keeps
+   the connection and wakes the app on FF12 status 4; it reads FF13 and
+   FF14 and saves. Good for the record, but it has a daily budget and only
+   gets the record, not the curve: waking at 10 Hz for FF1A would use the
+   budget up.
+2. **The hub supplies the curve.** The hub is connected for the whole run
+   and already records FF1A. For a run it didn't start, it uploads the
+   samples on their own (no record), and pull-web attaches them to the
+   owner's record with the matching it already has for ratings (identical
+   time, start within 5 s; held until the record appears). The owner
+   stays the owner; the hub is only a sensor here. It also covers a
+   killed iPhone app.
+3. **Hand ownership to the iPhone.** The watch asks the iPhone to start
+   it; the iPhone holds the slot, gets the whole curve in the background,
+   and saves. That's reliable, but it needs the iPhone nearby and
+   reachable, it blurs "whoever starts", and the watch is then only a
+   remote.
+
+**Decision: 1 + 2, not 3.**
+- The watch saves its own record as soon as it can:
+  - the background wake on status 4 (1);
+  - otherwise the wrist raise (the app is still frontmost for 2 min);
+  - otherwise the next time the app opens. It keeps the pending start
+    until then.
+- If FF13 is already gone (another shot ran), the duration comes from the
+  hub's curve.
+- The curve: the watch sends its own samples when it stayed awake.
+  Otherwise the hub's samples are attached (2). When both exist, pull-web
+  keeps the set with fewer lost samples.
+- Done screen: when the watch slept through part of the shot, the strip is
+  left out (decided once when the screen shows, as on the hub). The saved
+  line is the owner's ("Saving" → "Saved", or "Saved on this watch").
+  The shot detail shows the hub's curve once it is attached.
+- The mockup shows both cases (wrist down during a watch start, then
+  raise: no strip).
 
 ## watchOS (mocked up 30 Nov 2026: `pull-watch-prototype.html`)
 
@@ -424,17 +461,19 @@ The iPhone's features, laid out wider. Same tokens and type scale.
 
 ## pull-web: what the watch and iPad would need (30 Nov 2026)
 
-- **"Started here" mark** (if the hub-saves proposal is taken):
-  `POST /api/v1/shots/marks` with the source (`watch` / `ipad` / `phone`),
-  the start time and the duration. pull-web matches it to the hub's record
-  like a held rating and sets `source`.
+- **Curves for runs the hub didn't start:** the hub uploads FF1A samples
+  for every run it sees. For runs it doesn't own, the upload has no record
+  (start time, duration, samples), and pull-web attaches it to the owner's
+  record by the rating matching. When the owner also sent samples, it
+  keeps the more complete set. This needs a hub firmware change: today it
+  uploads curves only with its own shots.
 - **A device per watch and iPad:** each with its own token and a
   `devices` row, so `source` and the pick's "last change wins" know who
   changed what. This ties into open question 5 (phone auth).
 - **The BLE token for the watch and iPad:** the existing
   `GET /machines/{id}/ble-token`, allowed for those devices.
-- **A read for pre-extraction** (`GET /api/v1/machines/{id}/pre-extraction`)
-  if the app keeps that row. The PUT exists.
+- **A read for pre-extraction** (`GET /api/v1/machines/{id}/pre-extraction`):
+  the app keeps that row (decided). The PUT exists.
 - **Optional:** a "release the ShotStopper" event for the iPad handover,
   only if the background release turns out not to be enough.
 - **Not needed with A:** a watch start through the server, live shot state
