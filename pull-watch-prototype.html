@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PULL Watch</title>
+<style>
+/* Mockup only. Sizes from pull-app/design (watchOS section): 45 mm base 198×242 pt, drawn at 2×.
+   Dark only, true black, the hub's dark tokens. Motion values from the hub firmware
+   (ui/src/screens/fill.rs, done.rs, the carousel). */
+:root{--page:#0B0B0A;--ptext:#D8D3CB;--pmuted:#8C877F;--pline:#242322;--pcard:#151514}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--page:#EDE9E1;--ptext:#1C1A17;--pmuted:#6B665E;--pline:#D9D3C8;--pcard:#FFFDF8}}
+:root[data-theme="light"]{--page:#EDE9E1;--ptext:#1C1A17;--pmuted:#6B665E;--pline:#D9D3C8;--pcard:#FFFDF8}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page);color:var(--ptext);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-size:14px;line-height:1.45}
+#wrap{display:flex;flex-wrap:wrap;gap:36px;padding:32px 16px 48px;justify-content:center;align-items:flex-start}
+h1{font-size:15px;font-weight:600;margin:0 0 4px}
+.pnote{color:var(--pmuted);font-size:13px;margin:0 0 14px;max-width:360px}
+
+/* watch case */
+#case{position:relative;width:444px;height:540px;border-radius:118px;background:#1b1b1a;box-shadow:inset 0 0 0 2px #2c2b29,0 20px 50px rgba(0,0,0,.35);flex:none}
+#crown{position:absolute;right:-16px;top:150px;width:20px;height:64px;border-radius:6px;background:linear-gradient(90deg,#2a2927,#3b3a37 50%,#2a2927);cursor:ns-resize;box-shadow:inset 0 0 0 1px #45433f}
+#crown:before{content:"";position:absolute;inset:6px 4px;background:repeating-linear-gradient(0deg,#4a4844 0 2px,transparent 2px 5px);border-radius:3px}
+#sidebtn{position:absolute;right:-9px;top:262px;width:10px;height:70px;border-radius:4px;background:#2a2927}
+#screen-host{position:absolute;left:24px;top:28px;width:396px;height:484px;border-radius:92px;overflow:hidden;background:#000}
+
+/* the watch screen in points; scaled 2× */
+#w{position:absolute;left:0;top:0;width:198px;height:242px;transform:scale(2);transform-origin:0 0;overflow:hidden;
+ --bg:#000;--text:#F2EEE7;--muted:#8C877F;--dim:#5F5C57;--track:#1F1E1D;--hair:#2E2D2B;--crema:#C9A97A;--green:#A9C9A4;--amber:#E3A65B;--red:#D9574A;
+ --card:#141413;--cardb:#2A2927;--div:#1A1918;--chamfer:#5A5752;
+ background:var(--bg);color:var(--text);font-family:"SF Compact Text","SF Compact Display","SF Compact",-apple-system,system-ui,sans-serif;font-size:15px;line-height:1.2;
+ user-select:none;-webkit-user-select:none;touch-action:none}
+#w.aod{--text:#8C877F}
+.tn{font-variant-numeric:tabular-nums}
+.mu{color:var(--muted)} .dim{color:var(--dim)}
+.cap{font-size:11px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.big{font-size:48px;line-height:1;letter-spacing:-.02em;font-weight:400}
+.big .u{font-size:15px;color:var(--muted);margin-left:2px;letter-spacing:0}
+.hint{font-size:14px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.v{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .5s ease}
+.v.on{opacity:1;pointer-events:auto}
+#clockt{position:absolute;top:9px;right:22px;font-size:15px;font-weight:500;z-index:30;transition:opacity .3s}
+.tb{position:absolute;top:6px;left:14px;width:32px;height:32px;border-radius:16px;background:#1f1f1e;display:flex;align-items:center;justify-content:center;color:var(--text);cursor:pointer;z-index:30}
+.tb:active{background:#2c2b29}
+.ttl{position:absolute;top:13px;left:52px;font-size:15px;font-weight:500;color:var(--text)}
+
+/* hold-anywhere fill (fill.rs): 150 ms nothing, a disc grows from the finger and covers in 750 ms (ease);
+   let go: shrinks in 250 ms; full: +0.08 brighter (90 ms up, 360 ms back) and fires; no answer: drains after 3 s */
+#fill{position:absolute;inset:0;pointer-events:none;z-index:5;overflow:hidden}
+#disc{position:absolute;width:0;height:0;border-radius:50%;transform:translate(-50%,-50%);filter:brightness(1)}
+
+/* ready */
+#status{position:absolute;top:42px;left:0;right:0;display:flex;justify-content:center;gap:6px;font-size:13px;color:var(--amber);height:16px;align-items:center;z-index:6}
+#status svg{display:block}
+#card{position:absolute;left:12px;right:20px;top:60px;text-align:center;z-index:6}
+#rtag{margin-bottom:3px}
+#rname{font-size:17px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rtgt{margin-top:6px}
+#rsub{font-size:14px;color:var(--muted);margin-top:6px;white-space:nowrap}
+#bdots{position:absolute;right:9px;top:86px;display:flex;flex-direction:column;gap:3px;z-index:6}
+#bdots i{display:block;width:3px;height:5px;border-radius:2px;background:#3A3936;transition:background .3s,height .3s}
+#bdots i.on{background:var(--text);height:9px}
+.bottom{position:absolute;left:0;right:0;bottom:16px;z-index:6}
+@keyframes breathe{0%,100%{opacity:.55}50%{opacity:1}}
+.breathe{animation:breathe 2.6s ease-in-out infinite}
+@keyframes cOut{to{transform:translateY(-20px);opacity:0}}
+@keyframes cOutD{to{transform:translateY(20px);opacity:0}}
+@keyframes cIn{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
+@keyframes cInD{from{transform:translateY(-20px);opacity:0}to{transform:none;opacity:1}}
+
+/* run */
+#qtag{position:absolute;top:44px;left:0;right:0;text-align:center;z-index:6}
+#qclock{position:absolute;left:0;right:0;top:82px;text-align:center;z-index:6;transition:transform .8s cubic-bezier(.2,.8,.2,1)}
+#qbean{position:absolute;left:12px;right:12px;top:140px;text-align:center;font-size:17px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:6}
+#qlab{transition:opacity .3s,color .4s}
+.mp{transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
+#asking{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:20;background:#000;opacity:0;pointer-events:none;transition:opacity .25s}
+#asking.on{opacity:1}
+
+/* done */
+#dtime{position:absolute;left:0;right:0;top:82px;text-align:center}
+#dinfo{position:absolute;left:10px;right:10px;top:128px;text-align:center}
+#dline{font-size:15px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dsaved{display:flex;align-items:center;justify-content:center;gap:4px;font-size:14px;margin-top:3px}
+#dcurve{position:absolute;left:16px;top:150px;width:166px;height:36px;overflow:hidden}
+#drate{position:absolute;left:0;right:0;top:197px;display:flex;justify-content:center;gap:7px}
+#drate svg{cursor:pointer;display:block}
+#dcd{position:absolute;left:50%;bottom:6px;margin-left:-7px}
+
+/* lists (machine, clean) */
+.list{position:absolute;left:0;right:0;top:40px;bottom:0;overflow-y:auto;padding:0 10px 24px;scrollbar-width:none}
+.list::-webkit-scrollbar{display:none}
+.mline{text-align:center;font-size:13px;margin:2px 0 1px;white-space:nowrap}
+.mage{text-align:center;font-size:11px;color:var(--dim);margin-bottom:8px}
+.tiles{display:flex;gap:6px;margin-bottom:6px}
+.tile{flex:1;background:var(--card);border:1px solid var(--cardb);border-radius:16px;padding:9px 10px;cursor:pointer;min-height:58px}
+.tile .tl{font-size:13px;color:var(--muted)}
+.tile .tv{font-size:15px;margin-top:2px}
+.tile svg{display:block;margin-bottom:4px}
+.row{background:var(--card);border:1px solid var(--cardb);border-radius:16px;padding:8px 10px;margin-bottom:6px}
+.row .rl{font-size:13px;color:var(--muted)}
+.pm{display:flex;align-items:center;justify-content:space-between;margin-top:3px}
+.pm b{font-weight:400;font-size:17px}
+.pmb{width:30px;height:30px;border-radius:15px;background:#232321;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;color:var(--text)}
+.seg{display:flex;gap:3px;margin-top:5px}
+.seg span{flex:1;text-align:center;font-size:13px;padding:5px 0;border-radius:10px;background:#1d1d1c;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg span.on{background:var(--text);color:#000}
+.off{opacity:.6;pointer-events:none}
+.go{display:flex;align-items:center;justify-content:space-between;cursor:pointer}
+.go .gv{font-size:15px}
+.crow{display:flex;align-items:center;gap:9px;cursor:pointer}
+.crow .ct{font-size:15px}
+.crow .cs{font-size:12px;color:var(--muted)}
+
+/* clean run */
+#kbox{position:absolute;inset:0}
+
+/* AOD overlay hints */
+#w.aod .noaod{opacity:0!important}
+#w.aod #qclock .tenths{display:none}
+
+/* controls */
+#ctl{width:340px}
+.grp{background:var(--pcard);border:1px solid var(--pline);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.grp h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--pmuted);margin:0 0 8px;font-weight:500}
+button.b{font:inherit;font-size:13px;background:transparent;color:var(--ptext);border:1px solid var(--pline);border-radius:9px;padding:6px 10px;margin:0 6px 6px 0;cursor:pointer}
+button.b:hover{border-color:var(--pmuted)}
+label.t{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0;cursor:pointer}
+#log{font-size:12.5px;color:var(--pmuted);min-height:64px}
+#log b{color:var(--ptext);font-weight:500}
+
+/* glances */
+#gl{width:100%;max-width:1100px}
+#gl h1{margin-bottom:12px}
+.gls{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.gi{display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:250px}
+.gi .cap2{font-size:12px;color:var(--pmuted)}
+.face{background:#000;color:#F2EEE7;font-family:"SF Compact Text",-apple-system,system-ui,sans-serif;position:relative;overflow:hidden}
+@media (max-width:520px){#case{transform:scale(.72);transform-origin:top center;margin-bottom:-150px}}
+</style>
+</head>
+<body>
+<div id="wrap">
+ <div>
+  <div id="case">
+   <div id="crown" title="Digital Crown: scroll here (or on the screen) to turn it"></div>
+   <div id="sidebtn"></div>
+   <div id="screen-host">
+    <div id="w">
+     <div id="clockt" class="tn noaod">7:42</div>
+     <div id="fill"><div id="disc"></div></div>
+
+     <!-- READY -->
+     <div class="v on" id="v-ready">
+      <div class="tb" id="tb-machine" title="Machine"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></div>
+      <div id="status"></div>
+      <div id="card"><div id="rtag" class="cap">PULL</div><div id="rname"></div><div id="rtgt" class="tn"><span class="big"><span id="rtv">36</span><span class="u">g</span></span></div><div id="rsub" class="tn"></div></div>
+      <div id="bdots"></div>
+      <div class="bottom"><div class="hint breathe" id="rhint">Hold to start</div></div>
+     </div>
+
+     <!-- RUNNING -->
+     <div class="v" id="v-run">
+      <div id="qtag" class="cap"></div>
+      <div id="qclock" class="tn"><span class="big"><span id="qs">0</span><span class="tenths" id="qt">.0</span><span class="u">s</span></span></div>
+      <div id="qbean"></div>
+      <div class="bottom"><div class="hint" id="qlab"></div></div>
+     </div>
+
+     <!-- DONE -->
+     <div class="v" id="v-done">
+      <div id="dtime" class="tn"><span class="big"><span id="dval">27.9</span><span class="u">s</span></span></div>
+      <div id="dinfo"><div id="dline" class="tn"></div><div id="dsaved"></div></div>
+      <div id="dcurve" class="noaod"></div>
+      <div id="drate"></div>
+      <div id="dcd"></div>
+     </div>
+
+     <!-- MACHINE -->
+     <div class="v" id="v-machine">
+      <div class="tb" id="tb-mback"><svg width="9" height="15" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 L2 10 L10 18"/></svg></div>
+      <div class="ttl">Machine</div>
+      <div class="list" id="mlist"></div>
+     </div>
+
+     <!-- CLEAN -->
+     <div class="v" id="v-clean">
+      <div class="tb" id="tb-cback"><svg width="9" height="15" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 L2 10 L10 18"/></svg></div>
+      <div class="ttl">Clean</div>
+      <div class="list" id="clist"></div>
+     </div>
+     <div class="v" id="v-cprep"><div class="tb" id="tb-pback"><svg width="9" height="15" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 L2 10 L10 18"/></svg></div><div id="kprep"></div></div>
+     <div class="v" id="v-crun"><div id="kbox"></div></div>
+
+     <div id="asking"><div class="cap">PULL</div><div id="asktxt" style="font-size:15px;text-align:center;padding:0 14px">Asking your iPhone…</div></div>
+    </div>
+   </div>
+  </div>
+ </div>
+
+ <div id="ctl">
+  <h1>PULL for Apple Watch</h1>
+  <p class="pnote">Mockup only, with made-up beans. Tap and hold anywhere on the watch to start. Scroll over the watch, or on the crown, to turn the Digital Crown. Sizes are for 45 mm, drawn at 2×.</p>
+  <div class="grp"><h2>Shot</h2>
+   <button class="b" id="c-hub">Start from the hub</button><button class="b" id="c-paddle">Paddle shot</button><button class="b" id="c-ready">Back to ready</button>
+  </div>
+  <div class="grp"><h2>Conditions</h2>
+   <label class="t"><input type="checkbox" id="k-wrist"> Wrist down (Always On)</label>
+   <label class="t"><input type="checkbox" id="k-phone"> iPhone holds the ShotStopper</label>
+   <label class="t"><input type="checkbox" id="k-reach" checked> iPhone reachable (WatchConnectivity)</label>
+   <label class="t"><input type="checkbox" id="k-scale" checked> Scale connected</label>
+   <label class="t"><input type="checkbox" id="k-micra" checked> Micra in reach (Bluetooth)</label>
+   <label class="t"><input type="checkbox" id="k-hub" checked> Hub and server up</label>
+  </div>
+  <div class="grp"><h2>What happens</h2><div id="log">Ready. The Crown picks the bean (synced: one pick per hub, last change wins).</div></div>
+ </div>
+
+ <div id="gl">
+  <h1>Glances</h1>
+  <p class="pnote" style="max-width:720px">Complications show the pick and the last shot. They can't follow a running shot: their updates are budgeted. A running shot shows in the Smart Stack only as the iPhone's Live Activity, so only when the iPhone holds the ShotStopper. The watch app covers its own shots, and it stays in front for 2 minutes after the wrist drops.</p>
+  <div class="gls" id="glances"></div>
+ </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const DP='M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z';
+const CHK=(c,w=14,anim)=>`<svg width="${w}" height="${w}" viewBox="0 0 16 16"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${anim?'stroke-dasharray="18" stroke-dashoffset="18" style="animation:draw .5s '+anim+' ease forwards"':''}/></svg>`;
+const DROP=(w=11,col='var(--crema)')=>`<svg width="${w}" height="${Math.round(w*1.15)}" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="${col}" stroke-width="6"/></svg>`;
+const MINI=c=>`<svg width="15" height="15" viewBox="0 0 24 24" style="overflow:visible"><g class="mp" style="transform-origin:12px 5px;transform:rotate(35deg)"><path d="M10.6 3.5 L13.4 3.5 L15.6 17.2 Q15.8 18.5 14.6 18.5 L9.4 18.5 Q8.2 18.5 8.4 17.2 Z" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/></g><circle cx="12" cy="5" r="1.4" fill="#000" stroke="${c}" stroke-width="1.2"/></svg>`;
+const st=document.createElement('style');st.textContent='@keyframes draw{to{stroke-dashoffset:0}}';document.head.appendChild(st);
+
+/* made-up beans */
+const B=[{n:'Sela Valley',g:40,dose:18,grind:'2.25'},{n:'Mirador Alto',g:38,dose:18,grind:'2.5'},{n:'Kiamba Ridge',g:36,dose:18,grind:'2.5'},{n:'Rusenga Hill',g:38,dose:18,grind:'3'},{n:'Night Shift',g:36,dose:18.5,grind:'3.25'}];
+let pick=2,view='ready',run=null,T=[],last={d:28.6,saved:true},rating=0,mach={on:true,steam:false,coffee:93,cur:93,lvl:2,pre:1,preIn:1.5,preOut:3,stby:30,age:4};
+const cond={wrist:false,phone:false,reach:true,scale:true,micra:true,hub:true};
+const later=(f,ms)=>{const t=setTimeout(f,ms);T.push(t);return t};
+const clr=()=>{T.forEach(clearTimeout);T=[]};
+function log(h){$('log').innerHTML=h}
+function hap(k){if(k)log(`<b>Haptic: ${k}</b><br>`+$('log').innerHTML.replace(/^<b>Haptic:[^<]*<\/b><br>/,''))}
+function show(v){view=v;document.querySelectorAll('#w .v').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));$('clockt').style.opacity=(v==='ready'||v==='machine'||v==='clean'||v==='cprep')?1:0}
+
+/* ---------- ready ---------- */
+function paintStatus(){const p=[];
+ if(!cond.scale)p.push(['scale','No scale']);
+ if(!cond.hub)p.push(['cloud','Offline']);
+ const ic={scale:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M8 9V6h8v3"/></svg>',cloud:'<svg width="14" height="13" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 18z"/><path d="M4 3l16 16"/></svg>'};
+ $('status').innerHTML=p.map((x,i)=>ic[x[0]]+(i===p.length-1?`<span>${x[1]}</span>`:'')).join('')}
+function paintReady(){const b=B[pick];$('rname').textContent=b.n;$('rtv').textContent=b.g;$('rsub').textContent=`${b.dose} g in · grind ${b.grind}`;
+ $('bdots').innerHTML=B.map((_,i)=>`<i class="${i===pick?'on':''}"></i>`).join('');paintStatus()}
+let pickT=null,crownLock=0;
+function stepBean(dir){const n=pick+dir;if(n<0||n>=B.length){hap('none (end of the list)');return}
+ const c=$('card');c.style.animation=`${dir>0?'cOut':'cOutD'} 180ms ease-in forwards`;
+ setTimeout(()=>{pick=n;paintReady();c.style.animation=`${dir>0?'cIn':'cInD'} 340ms cubic-bezier(.2,.8,.2,1) both`},180);
+ hap('.click (Crown detent)');clearTimeout(pickT);pickT=setTimeout(()=>log(`Pick sent: <b>${B[pick].n}</b>, 0.8 s after the Crown rested. The hub swaps its bag and writes FF11 = ${B[pick].g} g.`),800)}
+
+/* ---------- hold-anywhere fill (fill.rs) ---------- */
+let hold=null;
+function fillColor(kind){return kind==='stop'?'color-mix(in srgb,#D9574A 30%,#000)':'color-mix(in srgb,#C9A97A 30%,#000)'}
+function canHold(){if(cond.wrist)return null;if(view==='ready')return 'start';if(view==='run'&&run&&run.src!=='paddle')return 'stop';if(view==='cprep')return 'start';if(view==='crun'&&kr&&!kr.done)return 'stop';return null}
+function holdStart(e){if(e.target.closest('.tb,.list,#drate,.seg,.pmb'))return;const kind=canHold();if(!kind)return;
+ const r=$('w').getBoundingClientRect(),x=(e.clientX-r.left)/2,y=(e.clientY-r.top)/2;
+ const R=Math.hypot(Math.max(x,198-x),Math.max(y,242-y))*2;const d=$('disc');
+ d.style.transition='none';d.style.left=x+'px';d.style.top=y+'px';d.style.width=d.style.height='0px';d.style.background=fillColor(kind);d.style.filter='brightness(1)';
+ hold={kind,t:setTimeout(()=>{hap('.click (hold started)');d.style.transition='width .75s ease,height .75s ease';d.style.width=d.style.height=R+'px';
+  hold.full=setTimeout(()=>{hold.done=true;hap('.start (full)');d.style.transition='filter 90ms';d.style.filter='brightness(1.35)';setTimeout(()=>{d.style.transition='filter 360ms';d.style.filter='brightness(1)'},90);fire(kind)},750)},150)}}
+function holdEnd(){if(!hold)return;clearTimeout(hold.t);clearTimeout(hold.full);const d=$('disc');
+ if(!hold.done){d.style.transition='width .25s ease,height .25s ease';d.style.width=d.style.height='0px'}hold=null}
+function drain(ms=0){const d=$('disc');setTimeout(()=>{d.style.transition='width .35s ease,height .35s ease,opacity .35s';d.style.width=d.style.height='0px'},ms)}
+function fire(kind){
+ if(view==='ready'){
+  if(cond.phone){if(!cond.reach){$('asktxt').textContent='Close PULL on your iPhone first';$('asking').classList.add('on');hap('.failure');log('The iPhone holds the ShotStopper (hub + one Apple device) and does not answer over WatchConnectivity, so the watch cannot take the slot. The fill drains.');later(()=>{$('asking').classList.remove('on');drain()},2200);return}
+   $('asktxt').textContent='Asking your iPhone…';$('asking').classList.add('on');log('Handover: the watch asks the iPhone over WatchConnectivity to let go of the ShotStopper. The iPhone disconnects and shows "On your watch"; the watch connects (ShotStopper advertises again) and writes FF17 op 1.');
+   later(()=>{$('asking').classList.remove('on');cond.phone=false;$('k-phone').checked=false;startRun('watch')},900);return}
+  startRun('watch');return}
+ if(view==='run'){log('FF17 op 2: stops a run the hub or an Apple device started (never a paddle run). Stored as ended: manual.');endRun(true);return}
+ if(view==='cprep'){startClean();return}
+ if(view==='crun'){stopClean();return}}
+
+/* ---------- running ---------- */
+function startRun(src){clr();drain(200);rating=0;const b=B[pick];
+ run={src,t0:performance.now(),latched:src!=='paddle',end:src==='paddle'?28.6:27.9};
+ $('qtag').textContent=src==='watch'?'From this watch':src==='hub'?'From the hub':'';
+ $('qbean').textContent=b.n;show('run');$('qclock').style.transform='none';
+ const l=$('qlab');l.style.color='var(--muted)';l.style.opacity=1;
+ if(src==='paddle'){l.innerHTML=cond.scale?MINI('var(--text)')+'Keep the paddle left':DROP()+'Timing'}
+ else l.textContent=`${b.g} g or hold to stop`;
+ log(src==='watch'?'FF17 op 1 from the watch. The hub sees the run (FF18 remote) and records it with its curve; the watch saves nothing itself.':src==='hub'?'The hub started it. The watch follows FF12/FF18 while it holds the slot.':'Paddle run: FF12 status 1, FF18 source 1.');
+ const tick=()=>{if(!run)return;const s=(performance.now()-run.t0)/1000;$('qs').textContent=Math.floor(s);$('qt').textContent='.'+Math.floor(s*10%10);
+  if(cond.wrist)$('qs').textContent=Math.floor(s);
+  if(run.src==='paddle'&&!run.latched&&cond.scale&&s>=3){run.latched=true;l.style.color='var(--green)';l.innerHTML=MINI('var(--green)')+'Move the paddle back';requestAnimationFrame(()=>{const g=l.querySelector('.mp');if(g)g.style.transform='rotate(-35deg)'});hap('.success (latched)');
+   later(()=>{l.style.opacity=0;later(()=>{l.style.color='var(--muted)';l.innerHTML=DROP()+`Stopping at ${B[pick].g} g`;l.style.opacity=1},300)},1500)}
+  if(s>=run.end&&run.latched)endRun(false)};
+ tick();T.push(setInterval(tick,50))}
+function endRun(manual){if(!run)return;const s=(performance.now()-run.t0)/1000;const r=run;run=null;clr();drain();
+ last={d:manual?+s.toFixed(1):r.end,y:+(B[pick].g+0.2).toFixed(1),b:pick,src:r.src};showDone()}
+
+/* ---------- done ---------- */
+function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function curve(d,y){const R=rng(Math.round(d*10)),tf=6+R()*2,out=[];let acc=0;const prof=[];for(let i=0;i<=d*10;i++){const t=i/10;const f=t<tf?0:(1-Math.exp(-(t-tf)/1.3))*(1+.18*(t-tf)/Math.max(1,d-tf));prof.push(acc);acc+=f*.1}
+ const k=(y-.4)/acc;for(let i=0;i<prof.length;i++)out.push([i/10,Math.max(0,prof[i]*k+(R()-.5)*.05)]);
+ const fl=out.map(([t])=>{let n=0,sx=0,sy=0,sxx=0,sxy=0;for(const [u,w] of out){if(Math.abs(u-t)>1)continue;n++;sx+=u;sy+=w;sxx+=u*u;sxy+=u*w}const den=n*sxx-sx*sx;return [t,den>0?Math.max(0,(n*sxy-sx*sy)/den):0]});return {w:out,f:fl}}
+function drawPull(el,d,y,W,H,reveal=true){const c=curve(d,y),wm=Math.max(...c.w.map(p=>p[1])),fm=Math.max(...c.f.map(p=>p[1]));
+ const P=(a,m)=>a.map((p,i)=>(i?'L':'M')+(p[0]/d*W).toFixed(1)+' '+(H-2-p[1]/m*(H-4)).toFixed(1)).join('');
+ el.innerHTML=`<div class="clip" style="width:${reveal?0:W}px;height:${H}px;overflow:hidden;position:relative"><svg width="${W}" height="${H}" style="display:block;overflow:visible"><path d="${P(c.f,fm)}" fill="none" stroke="var(--muted)" stroke-width="1"/><path d="${P(c.w,wm)}" fill="none" stroke="var(--crema)" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`;
+ if(!reveal)return;const clip=el.querySelector('.clip'),t0=performance.now()+700,dur=4400;const head=document.createElement('div');head.style.cssText=`position:absolute;width:4px;height:4px;border-radius:2px;background:var(--crema);top:0;left:0;opacity:0`;el.appendChild(head);
+ const step=()=>{const p=Math.min(1,Math.max(0,(performance.now()-t0)/dur));clip.style.width=(p*W)+'px';const i=Math.min(c.w.length-1,Math.round(p*(c.w.length-1)));head.style.left=(p*W-2)+'px';head.style.top=(H-2-c.w[i][1]/wm*(H-4)-2)+'px';head.style.opacity=p>0&&p<1?1:0;if(p<1&&view==='done')requestAnimationFrame(step)};requestAnimationFrame(step)}
+function paintRate(){$('drate').innerHTML=[1,2,3,4,5].map(i=>`<svg data-r="${i}" width="14" height="16" viewBox="0 0 64 72"><path d="${DP}" fill="${rating>=i?'var(--text)':'none'}" stroke="${rating>=i?'var(--text)':'var(--hair)'}" stroke-width="6"/></svg>`).join('');
+ $('drate').querySelectorAll('svg').forEach(s=>s.onclick=()=>{const i=+s.dataset.r;rating=rating===i?0:i;paintRate();hap('.click');rated()})}
+function rated(){log(`Rating ${rating||'cleared'}: sent to pull-web against the hub's record (same time, start within 5 s; held until the record is there). The countdown restarts.`);countdown()}
+function showDone(){show('done');const b=B[last.b];$('dval').textContent=last.d.toFixed(1);paintRate();
+ const dt=$('dtime'),di=$('dinfo');[dt,di].forEach(e=>{e.style.transition='none';e.style.transform='none'});
+ $('dline').textContent=b.n;$('dsaved').innerHTML='';$('dcurve').innerHTML='';
+ requestAnimationFrame(()=>{dt.style.transition='transform .8s cubic-bezier(.2,.8,.2,1) .15s';dt.style.transform='translateY(-47px)';di.style.transition='transform .8s cubic-bezier(.2,.8,.2,1) .15s';di.style.transform='translateY(-22px)'});
+ later(()=>{$('dline').textContent=`${last.y.toFixed(1)} g, ${b.n}`},1500);
+ const up=cond.hub;$('dsaved').innerHTML=CHK('var(--muted)',13)+'<span class="mu">The hub saves it</span>';
+ later(()=>{$('dsaved').innerHTML=up?CHK('var(--green)',13,'0s')+'<span style="color:var(--green)">Saved</span>':CHK('var(--muted)',13)+'<span class="mu">Saved on the hub</span>'},2300);
+ drawPull($('dcurve'),last.d,last.y,166,36);hap('.success (done)');countdown()}
+function countdown(){const h=$('dcd');h.innerHTML=`<svg width="14" height="16" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="var(--track)" stroke-width="6"/><path class="o" d="${DP}" fill="none" stroke="var(--muted)" stroke-width="6" stroke-dasharray="150" stroke-linecap="round"/><path class="c" d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="var(--crema)" stroke-width="6" stroke-dasharray="14" stroke-linecap="round"/></svg>`;
+ const o=h.querySelector('.o'),c=h.querySelector('.c'),t0=performance.now();const id=Symbol();countdown.id=id;
+ const f=()=>{if(countdown.id!==id||view!=='done')return;const t=(performance.now()-t0)/1000;c.style.strokeDashoffset=Math.min(14,Math.max(0,(t-1.2)/1.2)*14);o.style.strokeDashoffset=Math.min(150,Math.max(0,(t-2.4)/4.6)*150);if(t>=7.2){show('ready');paintReady();return}requestAnimationFrame(f)};requestAnimationFrame(f)}
+
+/* ---------- machine (Bluetooth only) ---------- */
+const PRE=['Off','Pre-brew','Pre-infuse'];
+function paintMachine(){const m=mach,ok=cond.micra;
+ const line=!ok?['Looking for the Micra','var(--muted)']:!m.on?['In standby','var(--muted)']:m.cur+1.5<m.coffee?[`Heating ${m.cur} → ${m.coffee} °C`,'var(--crema)']:['Ready','var(--green)'];
+ const pw=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${m.on?'var(--crema)':'var(--muted)'}" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>`;
+ const sm=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${m.steam?'var(--crema)':'var(--muted)'}" stroke-width="2" stroke-linecap="round"><path d="M8 20c-2-3 2-5 0-8s2-5 0-8M16 20c-2-3 2-5 0-8s2-5 0-8"/></svg>`;
+ const dis=ok?'':'off';
+ $('mlist').innerHTML=`<div class="mline" style="color:${line[1]}">${line[0]}</div><div class="mage">${ok?`Read ${m.age} s ago`:'Last read 7:31'}</div>${ok?'':'<div style="text-align:center;font-size:12px;color:var(--muted);margin:-4px 0 8px">Away from the machine?<br><span style="color:var(--text)">Use PULL on the web</span></div>'}
+ <div class="tiles ${dis}"><div class="tile" id="m-pw">${pw}<div class="tl">Power</div><div class="tv">${m.on?'On':'Standby'}</div></div><div class="tile" id="m-st">${sm}<div class="tl">Steam</div><div class="tv">${m.steam?'On':'Off'}</div></div></div>
+ <div class="row ${dis}"><div class="rl">Coffee</div><div class="pm"><div class="pmb" data-c="-1">−</div><b class="tn">${m.coffee.toFixed(1)} °C</b><div class="pmb" data-c="1">+</div></div></div>
+ <div class="row ${dis}"><div class="rl">Steam level</div><div class="seg" id="m-lvl">${[1,2,3].map(i=>`<span class="${m.lvl===i?'on':''}" data-v="${i}">${i}</span>`).join('')}</div></div>
+ <div class="row ${dis}"><div class="rl">Pre-infusion</div><div class="seg" id="m-pre">${PRE.map((p,i)=>`<span class="${m.pre===i?'on':''}" data-v="${i}">${p}</span>`).join('')}</div>${m.pre===1?`<div class="mu tn" style="font-size:13px;margin-top:5px;text-align:center">${m.preIn} s on · ${m.preOut} s pause</div>`:m.pre===2?`<div class="mu tn" style="font-size:13px;margin-top:5px;text-align:center">${m.preIn} s</div>`:''}<div class="dim" style="font-size:11px;margin-top:4px;text-align:center">Through pull-web: the Micra has no Bluetooth for it</div></div>
+ <div class="row ${dis}"><div class="rl">Standby after</div><div class="pm"><div class="pmb" data-s="-1">−</div><b class="tn">${m.stby?m.stby+' min':'Off'}</b><div class="pmb" data-s="1">+</div></div></div>
+ <div class="row go" id="m-clean"><div><div class="rl">Cleaning</div><div class="gv">Flush, backflush</div></div><svg width="8" height="13" viewBox="0 0 12 20" fill="none" stroke="var(--muted)" stroke-width="2.4" stroke-linecap="round"><path d="M2 2 L10 10 L2 18"/></svg></div>`;
+ const send=(what)=>{hap('.click');log(`Micra: ${what}. Sent over Bluetooth 1 s after the last change (hub SEND_MS): connect with the token from pull-web, write, read back, let go (1–2 s). The hub, which does the same every ~10 s, retries if they collide.`)};
+ $('m-pw').onclick=()=>{m.on=!m.on;if(m.on)m.cur=47;paintMachine();send(m.on?'power on':'standby')};
+ $('m-st').onclick=()=>{m.steam=!m.steam;paintMachine();send('steam '+(m.steam?'on':'off'))};
+ $('mlist').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{m.coffee=Math.min(100,Math.max(80,m.coffee+0.5*b.dataset.c));paintMachine();send('coffee '+m.coffee.toFixed(1)+' °C')});
+ $('mlist').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const L=[0,15,30,60,90,120];let i=L.indexOf(m.stby)+(+b.dataset.s);i=Math.max(0,Math.min(L.length-1,i));m.stby=L[i];paintMachine();send('standby after '+(m.stby||'off'))});
+ $('m-lvl').querySelectorAll('span').forEach(s=>s.onclick=()=>{m.lvl=+s.dataset.v;paintMachine();send('steam level '+m.lvl)});
+ $('m-pre').querySelectorAll('span').forEach(s=>s.onclick=()=>{m.pre=+s.dataset.v;paintMachine();hap('.click');log('Pre-infusion is not on the Micra\'s Bluetooth: it goes through pull-web and La Marzocco\'s cloud, as on the hub. The one exception to "Bluetooth only" (open question in the notes).')});
+ $('m-clean').onclick=()=>{show('clean');paintClean()}}
+
+/* ---------- clean ---------- */
+const CL=[{k:'flush',t:'Flush',d:'5 s of water'},{k:'bf',t:'Backflush',d:'5 × 10 s, water'},{k:'bfd',t:'Backflush with detergent',d:'Due in 12 shots'}];
+let ck=0,kr=null;
+function paintClean(){$('clist').innerHTML=CL.map((c,i)=>`<div class="row crow" data-i="${i}"><div><div class="ct">${c.t}</div><div class="cs">${c.d}</div></div></div>`).join('');
+ $('clist').querySelectorAll('.crow').forEach(r=>r.onclick=()=>{ck=+r.dataset.i;prep()})}
+function prep(){const c=CL[ck];show('cprep');$('kprep').innerHTML=`<div style="position:absolute;top:44px;left:0;right:0;text-align:center" class="cap">${c.t}</div>
+ <div style="position:absolute;top:66px;left:0;right:0;display:flex;justify-content:center">${c.k==='flush'?DROP(38,'var(--text)'):`<svg width="54" height="54" viewBox="0 0 104 104" fill="none"><circle cx="52" cy="52" r="44" stroke="var(--text)" stroke-width="3"/><circle cx="52" cy="52" r="34" stroke="var(--hair)" stroke-width="3"/></svg>`}</div>
+ <div style="position:absolute;top:132px;left:14px;right:14px;text-align:center;font-size:15px">${c.k==='flush'?'Portafilter out.':c.k==='bf'?'Blind basket in.':'Blind basket with a tablet in.'}</div>
+ <div class="bottom"><div class="hint breathe">Hold to start</div></div>`;
+ log('Cleaning runs through the ShotStopper (FF17), like a shot: the same slot rule and handover.')}
+function startClean(){drain(200);const c=CL[ck];kr={t0:performance.now(),cyc:c.k==='flush'?1:5,on:c.k==='flush'?5:10,off:c.k==='flush'?0:10,done:false};show('crun');
+ const tick=()=>{if(!kr||kr.done)return;const t=(performance.now()-kr.t0)/1000*(c.k==='flush'?1:4),per=kr.on+kr.off,cy=Math.min(kr.cyc-1,Math.floor(t/per)),inC=t-cy*per,ph=inC<kr.on?'Water on':'Pause',left=Math.ceil(ph==='Water on'?kr.on-inC:per-inC);
+  if(t>=kr.cyc*per){finishClean();return}
+  $('kbox').innerHTML=`<div style="position:absolute;top:30px;left:0;right:0;text-align:center" class="cap">${c.t}</div>
+  <div style="position:absolute;top:50px;left:0;right:0;display:flex;justify-content:center;gap:4px">${kr.cyc>1?Array.from({length:kr.cyc},(_,j)=>`<svg width="12" height="14" viewBox="0 0 64 72"><path d="${DP}" fill="${j<cy?'var(--crema)':'none'}" stroke="${j<cy?'var(--crema)':j===cy?'var(--text)':'#3A3936'}" stroke-width="6"/></svg>`).join(''):''}</div>
+  <div style="position:absolute;top:82px;left:0;right:0;text-align:center" class="tn"><span class="big">${left}<span class="u">s</span></span></div>
+  <div style="position:absolute;top:140px;left:0;right:0;text-align:center;font-size:15px;color:${ph==='Water on'?'var(--text)':'var(--muted)'}">${ph}</div>
+  <div class="bottom"><div class="hint">Hold to stop</div></div>`};
+ tick();T.push(setInterval(tick,100));if(c.k!=='flush')log('Backflush shown at 4× speed.')}
+function stopClean(){kr.done=true;clr();drain();show('clean');log('Stopped (FF17 op 2).')}
+function finishClean(){kr.done=true;clr();const c=CL[ck];$('kbox').innerHTML=`<div style="position:absolute;top:60px;left:0;right:0;display:flex;justify-content:center">${CHK('var(--green)',30,'0s')}</div><div style="position:absolute;top:100px;left:0;right:0;text-align:center;font-size:17px">${c.t} done</div><div style="position:absolute;top:126px;left:14px;right:14px;text-align:center;font-size:14px" class="mu">${c.k==='flush'?'Ready for the next shot.':'Rinse with one flush.'}</div>`;hap('.success');later(()=>{show('ready');paintReady()},4000)}
+
+/* ---------- input ---------- */
+const W=$('w');W.addEventListener('pointerdown',holdStart);window.addEventListener('pointerup',holdEnd);window.addEventListener('pointercancel',holdEnd);
+function crown(dir){if(cond.wrist)return;
+ if(view==='ready')stepBean(dir);
+ else if(view==='done'){rating=Math.max(0,Math.min(5,rating+dir));paintRate();hap('.click (Crown detent)');rated()}
+ else if(view==='machine'||view==='clean'){const l=view==='machine'?$('mlist'):$('clist');l.scrollBy({top:dir*40,behavior:'smooth'})}}
+function wheel(e){e.preventDefault();const now=performance.now();if(now-crownLock<220)return;crownLock=now;crown(e.deltaY>0?1:-1)}
+$('case').addEventListener('wheel',wheel,{passive:false});
+$('tb-machine').onclick=()=>{show('machine');paintMachine();log('Machine: the watch connects to the Micra briefly while this page is open (never during a shot), with the BLE token from pull-web. No cloud fallback: out of reach the values dim and the controls are off.')};
+$('tb-mback').onclick=()=>{show('ready');paintReady()};
+$('tb-cback').onclick=()=>{show('machine');paintMachine()};
+$('tb-pback').onclick=()=>{show('clean')};
+$('c-hub').onclick=()=>{if(cond.phone){log('The iPhone holds the ShotStopper: the watch only sees this shot as the iPhone\'s Live Activity in the Smart Stack.');return}startRun('hub')};
+$('c-paddle').onclick=()=>startRun('paddle');
+$('c-ready').onclick=()=>{clr();run=null;kr=null;drain();show('ready');paintReady()};
+$('k-wrist').onchange=e=>{cond.wrist=e.target.checked;W.classList.toggle('aod',cond.wrist);log(cond.wrist?'Wrist down: Always On. Text goes muted, colours stay, no tenths (system timer text, whole seconds), no curve, no fill, no breathing. The app stays frontmost for 2 minutes; the ShotStopper stops the shot on its own and the hub records it, so nothing depends on the watch staying awake.':'Wrist up: back to full brightness.')};
+$('k-phone').onchange=e=>{cond.phone=e.target.checked};
+$('k-reach').onchange=e=>{cond.reach=e.target.checked};
+$('k-scale').onchange=e=>{cond.scale=e.target.checked;paintStatus()};
+$('k-micra').onchange=e=>{cond.micra=e.target.checked;if(view==='machine')paintMachine()};
+$('k-hub').onchange=e=>{cond.hub=e.target.checked;paintStatus()};
+paintReady();
+
+/* ---------- glances (static) ---------- */
+function face(w,h,r,inner,bg='#000'){return `<div class="face" style="width:${w}px;height:${h}px;border-radius:${r}px;background:${bg}">${inner}</div>`}
+const g=[];
+g.push(['Circular complication',face(100,100,50,`<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><svg width="22" height="25" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="#F2EEE7" stroke-width="5"/><path d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="#C9A97A" stroke-width="5" stroke-linecap="round"/></svg><div style="font-size:22px" class="tn">36</div></div>`,'#1a1a19'),'The drop (shape, not colour, so it survives tinted faces) and the target in grams.']);
+g.push(['Rectangular complication',face(232,92,18,`<div style="padding:12px 14px"><div style="display:flex;align-items:center;gap:6px;font-size:13px;color:#C9A97A"><svg width="11" height="13" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="currentColor" stroke-width="7"/></svg>PULL</div><div style="font-size:17px;font-weight:500;margin-top:3px">Kiamba Ridge</div><div style="font-size:15px;color:#8C877F" class="tn">36 g · grind 2.5</div></div>`,'#1a1a19'),'The pick. After a shot, the last line reads "28.6 s · Saved" for an hour.']);
+g.push(['Inline and corner',`<div style="display:flex;gap:14px;align-items:center">${face(150,28,14,`<div style="padding:5px 12px;font-size:14px" class="tn">◦ 36 g · Kiamba Ridge</div>`,'#1a1a19')}${face(70,70,35,`<div style="position:absolute;right:12px;bottom:14px;font-size:18px" class="tn">36</div><svg style="position:absolute;left:12px;top:12px" width="16" height="18" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="#F2EEE7" stroke-width="6"/></svg>`,'#1a1a19')}</div>`,'Text only: the target and the bean.']);
+g.push(['Smart Stack: Live Activity (.small)',face(232,104,22,`<div style="padding:12px 14px"><div style="font-size:11px;letter-spacing:.08em;color:#8C877F;text-transform:uppercase">From the hub</div><div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:2px"><div style="font-size:34px;line-height:1;letter-spacing:-.02em" class="tn">14.2<span style="font-size:13px;color:#8C877F">s</span></div><svg width="18" height="20" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="#C9A97A" stroke-width="6"/></svg></div><div style="font-size:14px;color:#8C877F;margin-top:4px">Kiamba Ridge · stopping at 36 g</div></div>`,'#1a1a19'),'The iPhone\'s Live Activity with supplementalActivityFamilies .small. Only when the iPhone follows the shot (it holds the ShotStopper). Ends with the time and "Saved".']);
+g.push(['Wrist down mid-shot',face(132,162,40,`<div style="position:absolute;top:28px;left:0;right:0;text-align:center;font-size:8px;letter-spacing:.08em;color:#8C877F">FROM THIS WATCH</div><div style="position:absolute;top:54px;left:0;right:0;text-align:center;color:#8C877F;font-size:32px;letter-spacing:-.02em" class="tn">14<span style="font-size:10px">s</span></div><div style="position:absolute;top:94px;left:0;right:0;text-align:center;color:#8C877F;font-size:11px">Kiamba Ridge</div><div style="position:absolute;bottom:16px;left:0;right:0;text-align:center;color:#5F5C57;font-size:9px">36 g or hold to stop</div>`),'Always On: muted, whole seconds from a system timer text, no fill. Raising the wrist brings back tenths.']);
+$('glances').innerHTML=g.map(x=>`<div class="gi">${x[1]}<div><b style="font-size:13px">${x[0]}</b><div class="cap2">${x[2]}</div></div></div>`).join('');
+</script>
+</body>
+</html>

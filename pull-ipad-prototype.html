@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PULL iPad</title>
+<style>
+/* Mockup only. Layout from pull-app/design (iPadOS section): 11-inch, 1194×834 landscape / 834×1194 portrait.
+   Wide: Pull (375) | Shots list (320) | detail. Portrait: Pull | Shots with the detail pushed in the column.
+   Compact width (Slide Over, narrow Stage Manager): the iPhone layout with tabs. Run and done take over the
+   Pull pane only. Same tokens and type scale as the iPhone. */
+:root{--page:#0B0B0A;--ptext:#D8D3CB;--pmuted:#8C877F;--pline:#242322;--pcard:#151514}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--page:#EDE9E1;--ptext:#1C1A17;--pmuted:#6B665E;--pline:#D9D3C8;--pcard:#FFFDF8}}
+:root[data-theme="light"]{--page:#EDE9E1;--ptext:#1C1A17;--pmuted:#6B665E;--pline:#D9D3C8;--pcard:#FFFDF8}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page);color:var(--ptext);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-size:14px;line-height:1.45}
+#wrap{padding:24px 16px 48px;max-width:1500px;margin:0 auto}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+#bar h1{font-size:15px;font-weight:600;margin:0 14px 0 0}
+button.b{font:inherit;font-size:13px;background:transparent;color:var(--ptext);border:1px solid var(--pline);border-radius:9px;padding:6px 10px;cursor:pointer}
+button.b.on{border-color:var(--ptext)}
+label.t{display:inline-flex;align-items:center;gap:6px;font-size:13px;margin-left:8px;cursor:pointer}
+#log{font-size:12.5px;color:var(--pmuted);margin:10px 0 0;min-height:20px;max-width:1100px}
+#stage{position:relative;overflow:hidden}
+
+/* the device */
+#dev{position:relative;border-radius:36px;border:12px solid #1d1d1c;overflow:hidden;transform-origin:0 0;
+ --bg:#000;--text:#F2EEE7;--muted:#8C877F;--dim:#5F5C57;--track:#1F1E1D;--hair:#2E2D2B;--crema:#C9A97A;--green:#A9C9A4;--amber:#E3A65B;
+ --card:#141413;--cardb:#2A2927;--div:#1A1918;--hover:#1A1A19;
+ background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-size:17px;user-select:none}
+#dev.light{--bg:#F4F1EA;--text:#1C1A17;--muted:#6B665E;--dim:#8F897F;--track:#E6E1D7;--hair:#D9D3C8;--crema:#9C7440;--green:#4C7547;--amber:#A85F16;--card:#FFFDF8;--cardb:#E3DDD2;--div:#ECE7DE;--hover:#ECE7DE}
+#sbar{position:absolute;top:0;left:0;right:0;height:24px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:13px;font-weight:500;z-index:50}
+.tn{font-variant-numeric:tabular-nums}
+.mu{color:var(--muted)} .dim{color:var(--dim)}
+.cap{font-size:12px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.big{font-size:96px;line-height:1;letter-spacing:-.02em}
+.big .u{font-size:30px;color:var(--muted);margin-left:.12em;letter-spacing:0}
+
+/* columns */
+#cols{position:absolute;top:24px;left:0;right:0;bottom:0;display:flex}
+#pull{position:relative;width:375px;flex:none;border-right:1px solid var(--div);overflow:hidden}
+#list{position:relative;width:320px;flex:none;border-right:1px solid var(--div);overflow-y:auto;scrollbar-width:none}
+#detail{position:relative;flex:1;overflow-y:auto;scrollbar-width:none;min-width:0}
+#dev.portrait #list{flex:1;border-right:0}
+#dev.portrait #detail{position:absolute;left:375px;right:0;top:0;bottom:0;background:var(--bg);transform:translateX(100%);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+#dev.portrait.pushed #detail{transform:none}
+#dev.compact #list,#dev.compact #detail{display:none}
+#dev.compact.tshots #pull{display:none}
+#dev.compact.tshots #list{display:block;flex:1;border:0}
+#dev.compact.tshots.pushed #list{display:none}
+#dev.compact.tshots.pushed #detail{display:block;flex:1}
+#tabs{display:none;position:absolute;left:0;right:0;bottom:0;height:64px;border-top:1px solid var(--div);background:var(--bg);z-index:40;justify-content:space-around;align-items:center}
+#dev.compact #tabs{display:flex}
+#tabs div{font-size:11px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+#tabs div.on{color:var(--text)}
+
+/* pull pane */
+.nav{position:absolute;top:8px;left:0;right:0;height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;z-index:6}
+.ib{width:40px;height:40px;border-radius:20px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer}
+.ib:hover{background:var(--hover)}
+.pv{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .5s}
+.pv.on{opacity:1;pointer-events:auto}
+#rcol{position:absolute;top:110px;left:0;right:0;display:flex;flex-direction:column;align-items:center}
+#rname{font-size:24px;font-weight:500;margin-top:14px;padding:2px 10px;border-radius:10px;cursor:pointer}
+#rname:hover,#rtg:hover{background:var(--hover)}
+#rorig{font-size:15px;margin-top:2px}
+#rtg{margin-top:46px;padding:0 10px;border-radius:14px;cursor:pointer}
+#rsub{font-size:15px;color:var(--muted);margin-top:12px}
+.bslot{position:absolute;left:0;right:0;bottom:96px;display:flex;justify-content:center}
+#dev.compact .bslot{bottom:120px}
+.pill{position:relative;height:50px;padding:0 24px 0 20px;border-radius:25px;border:1.5px solid var(--hair);color:var(--muted);display:inline-flex;align-items:center;gap:10px;font-size:17px;cursor:pointer;overflow:hidden;touch-action:none}
+.pill:hover{background:var(--hover)}
+.pill .fill{position:absolute;inset:0;background:var(--crema);opacity:.22;clip-path:inset(0 100% 0 0)}
+.pill span{position:relative}
+#qclock{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;transition:transform .8s cubic-bezier(.2,.8,.2,1)}
+#qtag{position:absolute;top:120px;left:0;right:0;text-align:center}
+#qbean{position:absolute;left:0;right:0;top:calc(50% + 62px);text-align:center;font-size:16px;color:var(--muted)}
+#dtime{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;transition:transform .8s cubic-bezier(.2,.8,.2,1) .15s}
+#dt-v,#dt-c{transition:opacity .15s}
+#dinfo{position:absolute;left:0;right:0;top:calc(50% + 60px);text-align:center;transition:transform .8s cubic-bezier(.2,.8,.2,1) .15s}
+#dsaved{display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;margin-top:10px}
+#dcurve{position:absolute;left:51px;top:calc(50% + 70px);width:272px;height:70px}
+#drate{position:absolute;left:0;right:0;top:calc(50% + 160px);display:flex;justify-content:center;gap:12px}
+#drate svg{cursor:pointer}
+#dcd{position:absolute;left:50%;bottom:60px;margin-left:-11px}
+
+/* shots list */
+.lh{position:sticky;top:0;background:var(--bg);z-index:3;padding:18px 18px 8px;font-size:28px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.day{padding:14px 18px 6px}
+.srow{display:flex;justify-content:space-between;align-items:center;padding:11px 18px;cursor:pointer;border-radius:0}
+.srow:hover{background:var(--hover)}
+.srow.sel{background:var(--card)}
+.srow .t1{font-size:17px}
+.srow .t2{font-size:13px;color:var(--muted);margin-top:1px}
+.srow .tm{font-size:22px;letter-spacing:-.01em}
+.drops{display:inline-flex;gap:3px;vertical-align:middle}
+
+/* detail */
+.dwrap{padding:22px 28px 60px}
+.dback{display:none;color:var(--muted);font-size:16px;cursor:pointer;margin-bottom:8px}
+#dev.portrait .dback,#dev.compact .dback{display:inline-flex}
+.dh{display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap}
+.dh .tt{font-size:15px;color:var(--muted)}
+.charts{display:flex;gap:28px;margin-top:20px;flex-wrap:wrap}
+.chart{flex:1;min-width:300px}
+.chart h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:400;margin:0 0 8px}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--cardb);border-radius:10px;padding:2px;margin-top:18px}
+.seg span{font-size:14px;padding:5px 14px;border-radius:8px;color:var(--muted);cursor:pointer}
+.seg span.on{background:var(--track);color:var(--text)}
+.rows{margin-top:24px;border-top:1px solid var(--div)}
+.rw{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--div);font-size:16px}
+.rw span:first-child{color:var(--muted)}
+.bcard{margin-top:22px;background:var(--card);border:1px solid var(--cardb);border-radius:16px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+.bcard:hover{border-color:var(--hair)}
+
+/* popover, panel, sheet */
+.pop{position:absolute;z-index:60;background:var(--card);border:1px solid var(--cardb);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.45);width:320px;padding:8px;opacity:0;transform:scale(.96);transform-origin:top center;transition:opacity .2s,transform .2s;pointer-events:none}
+.pop.on{opacity:1;transform:none;pointer-events:auto}
+.pop:before{content:"";position:absolute;top:-7px;left:var(--ax,50%);margin-left:-7px;width:14px;height:14px;background:var(--card);border-left:1px solid var(--cardb);border-top:1px solid var(--cardb);transform:rotate(45deg)}
+.pi{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;cursor:pointer}
+.pi:hover{background:var(--hover)}
+.pi.on{background:var(--track)}
+#scrim{position:absolute;inset:0;z-index:55;display:none}
+#scrim.on{display:block}
+#panel{position:absolute;top:24px;right:0;bottom:0;width:380px;background:var(--bg);border-left:1px solid var(--cardb);z-index:58;transform:translateX(100%);transition:transform .4s cubic-bezier(.2,.8,.2,1);overflow-y:auto;padding:16px 18px 40px;box-shadow:-20px 0 40px rgba(0,0,0,.3)}
+#panel.on{transform:none}
+.tile{background:var(--card);border:1px solid var(--cardb);border-radius:20px;padding:14px 16px;cursor:pointer}
+.tile:hover{border-color:var(--hair)}
+.tiles{display:flex;gap:10px;margin-bottom:10px}
+.tiles .tile{flex:1}
+.row{background:var(--card);border:1px solid var(--cardb);border-radius:20px;padding:12px 16px;margin-bottom:10px}
+.pm{display:flex;align-items:center;justify-content:space-between;margin-top:4px}
+.pmb{width:38px;height:38px;border-radius:19px;background:var(--track);display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer}
+.sg{display:flex;gap:4px;margin-top:8px}
+.sg span{flex:1;text-align:center;font-size:14px;padding:7px 0;border-radius:10px;background:var(--track);color:var(--muted);cursor:pointer}
+.sg span.on{background:var(--text);color:var(--bg)}
+.off{opacity:.6;pointer-events:none}
+#sheet{position:absolute;left:50%;top:50%;width:540px;transform:translate(-50%,-46%);opacity:0;pointer-events:none;background:var(--bg);border:1px solid var(--cardb);border-radius:20px;z-index:62;padding:18px 22px 24px;transition:opacity .25s,transform .3s}
+#sheet.on{opacity:1;transform:translate(-50%,-50%);pointer-events:auto}
+#dim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:61;opacity:0;pointer-events:none;transition:opacity .25s}
+#dim.on{opacity:1;pointer-events:auto}
+</style>
+</head>
+<body>
+<div id="wrap">
+ <div id="bar">
+  <h1>PULL for iPad</h1>
+  <button class="b on" data-m="land">Landscape</button><button class="b" data-m="port">Portrait</button><button class="b" data-m="split">Split ½ (597)</button><button class="b" data-m="slide">Slide Over (375)</button>
+  <span style="width:10px"></span>
+  <button class="b" id="c-hub">Start from the hub</button><button class="b" id="c-paddle">Paddle shot</button>
+  <label class="t"><input type="checkbox" id="k-light"> Light</label>
+  <label class="t"><input type="checkbox" id="k-micra" checked> Micra in reach</label>
+ </div>
+ <div id="stage"><div id="dev">
+  <div id="sbar" class="tn"><span>7:42  Mon 30 Nov</span><span>100%</span></div>
+  <div id="cols">
+   <div id="pull">
+    <!-- ready -->
+    <div class="pv on" id="p-ready">
+     <div class="nav"><div style="display:flex"><div class="ib" id="b-clean" title="Clean"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 6.5h14M7.5 4h9"/><path d="M8 10v3M12 10v5M16 10v3M10 16v2M14 16v2"/></svg></div><div class="ib" id="b-machine" title="Machine"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></div></div><div class="ib" id="b-info" title="Info"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg></div></div>
+     <div id="rcol"><div id="rbag"></div><div id="rname"></div><div id="rorig" class="mu"></div><div id="rtg" class="big tn"><span id="rg">36</span><span class="u">g</span></div><div id="rsub" class="tn"></div></div>
+     <div class="bslot"><div class="pill" id="p-hold"><div class="fill"></div><span>Hold to pull</span></div></div>
+    </div>
+    <!-- run -->
+    <div class="pv" id="p-run"><div id="qtag" class="cap"></div><div id="qclock" class="tn"><span class="big"><span id="qv">0.0</span><span class="u">s</span></span></div><div id="qbean"></div>
+     <div class="bslot"><div class="pill" id="p-stop"><div class="fill" style="background:var(--muted)"></div><span id="p-stopl">Stopping at 36 g</span></div></div></div>
+    <!-- done -->
+    <div class="pv" id="p-done"><div id="dtime" class="tn"><span class="big"><span id="dt-v">27.9</span><span class="u">s</span></span></div>
+     <div id="dinfo"><div class="mu tn" id="dline" style="font-size:17px"></div><div id="dsaved"></div></div><div id="dcurve"></div><div id="drate"></div><div id="dcd"></div></div>
+   </div>
+   <div id="list"></div>
+   <div id="detail"></div>
+  </div>
+  <div id="tabs"><div class="on" data-t="pull"><svg width="22" height="25" viewBox="0 0 64 72" fill="none" stroke="currentColor" stroke-width="4.5"><path d="M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z"/></svg>Pull</div><div data-t="shots"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg>Shots</div></div>
+  <div id="scrim"></div>
+  <div class="pop" id="pop"></div>
+  <div id="panel"></div>
+  <div id="dim"></div><div id="sheet"></div>
+ </div></div>
+ <div id="log">Hover works like the pointer on iPad: rows and buttons highlight in the card colour, never crema. Click and hold the pill to pull.</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const DP='M32 6 C32 6 14 30 14 44 a18 18 0 0 0 36 0 C50 30 32 6 32 6 Z';
+const st=document.createElement('style');st.textContent='@keyframes draw{to{stroke-dashoffset:0}}';document.head.appendChild(st);
+const CHK=(c,w=16,anim)=>`<svg width="${w}" height="${w}" viewBox="0 0 16 16"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ${anim?'stroke-dasharray="18" stroke-dashoffset="18" style="animation:draw .5s '+anim+' ease forwards"':''}/></svg>`;
+const BAG=(c,w=92)=>{const h=Math.round(w*1.25);return `<svg width="${w}" height="${h}" viewBox="0 0 64 80"><path d="M9 6 h46 l3 6 v60 a5 5 0 0 1-5 5 H11 a5 5 0 0 1-5-5 V12 Z" fill="${c}"/><path d="M6 12 h52" stroke="rgba(0,0,0,.28)" stroke-width="1"/><path d="M14 6 v-2 h36 v2" fill="none" stroke="${c}" stroke-width="2"/><rect x="15" y="30" width="34" height="26" rx="2.5" fill="#EFE9DE"/><line x1="20" y1="38" x2="44" y2="38" stroke="${c}" stroke-width="2.4"/><line x1="22" y1="45" x2="42" y2="45" stroke="${c}" stroke-width="1.3" opacity=".55"/></svg>`};
+const DROPS=(v,w=11,gap=3,click)=>`<span class="drops" style="gap:${gap}px">${[1,2,3,4,5].map(i=>`<svg ${click?`data-r="${i}"`:''} width="${w}" height="${Math.round(w*1.125)}" viewBox="0 0 64 72"><path d="${DP}" fill="${v>=i?'var(--text)':'none'}" stroke="${v>=i?'var(--text)':'var(--hair)'}" stroke-width="${w>16?4:6}"/></svg>`).join('')}</span>`;
+
+/* made-up data, as in the iPhone mockup */
+const B=[
+ {n:'Sela Valley',o:'Ethiopia, natural',r:'Hollow Oak Roasters',g:40,dose:18,grind:'2.25',roast:9,c:'#6E4A57'},
+ {n:'Mirador Alto',o:'Colombia, washed',r:'Kiln & Crow',g:38,dose:18,grind:'2.5',roast:6,c:'#47604F'},
+ {n:'Kiamba Ridge',o:'Kenya, washed',r:'Northpoint Coffee',g:36,dose:18,grind:'2.5',roast:17,c:'#8A5A3B'},
+ {n:'Rusenga Hill',o:'Rwanda, washed',r:'Little Ember',g:38,dose:18,grind:'3',roast:24,c:'#3F5470'},
+ {n:'Night Shift',o:'Brazil & Peru, blend',r:'Kiln & Crow',g:36,dose:18.5,grind:'3.25',roast:31,c:'#2F2D2B'}];
+const S=[
+ {id:'s1',day:'TODAY',t:'07:42',d:28.6,y:36.2,tg:36,b:2,src:'paddle',end:'auto',grind:'2.5',r:0},
+ {id:'s2',day:'YESTERDAY',t:'18:05',d:31.2,y:36.4,tg:36,b:2,src:'hub',end:'auto',grind:'2.5',r:4},
+ {id:'s3',day:'YESTERDAY',t:'07:51',d:24.9,y:36.1,tg:36,b:2,src:'phone',end:'auto',grind:'2.75',r:3},
+ {id:'s4',day:'MON 23 NOV',t:'08:10',d:29.4,y:38.3,tg:38,b:3,src:'paddle',end:'auto',grind:'3',r:4},
+ {id:'s5',day:'MON 23 NOV',t:'07:33',d:22.0,y:41.8,tg:38,b:3,src:'paddle',end:'manual',grind:'3',r:2},
+ {id:'s6',day:'SAT 21 NOV',t:'10:20',d:30.1,y:36.0,tg:36,b:4,src:'hub',end:'manual',grind:'3.25',r:3},
+ {id:'s7',day:'SAT 21 NOV',t:'09:48',d:27.7,y:36.3,tg:36,b:4,src:'paddle',end:'auto',grind:'3.25',r:4}];
+let pick=2,goal=36,sel='s1',mode='land',ctab='pull',dmode='both',run=null,T=[],micra=true,mach={on:true,steam:false,coffee:93,lvl:2,pre:1,stby:30};
+const later=(f,ms)=>{const t=setTimeout(f,ms);T.push(t);return t};const clr=()=>{T.forEach(clearTimeout);T=[]};
+const log=h=>$('log').innerHTML=h;
+const dev=$('dev');
+
+/* ---------- layout modes ---------- */
+const MODES={land:[1194,834,''],port:[834,1194,'portrait'],split:[597,834,'portrait'],slide:[375,760,'compact']};
+function layout(){const [w,h,c]=MODES[mode];dev.style.width=(w+24)+'px';dev.style.height=(h+24)+'px';const keep=['light','pushed'].filter(k=>dev.classList.contains(k)).join(' ');dev.className=c+' '+keep;
+ if(mode==='split'){dev.classList.remove('portrait');dev.classList.add('compact')}
+ if(dev.classList.contains('compact')&&ctab==='shots')dev.classList.add('tshots');
+ const avail=$('wrap').clientWidth,sc=Math.min(1,avail/(w+24));dev.style.transform=`scale(${sc})`;$('stage').style.height=((h+24)*sc)+'px';
+ document.querySelectorAll('#tabs div').forEach(d=>d.classList.toggle('on',d.dataset.t===ctab));closePop();paintDetail()}
+document.querySelectorAll('#bar [data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;dev.classList.remove('pushed');document.querySelectorAll('#bar [data-m]').forEach(x=>x.classList.toggle('on',x===b));layout();
+ log({land:'Wide (≥ ~1100 pt): three columns, Pull 375 | Shots 320 | detail.',port:'Portrait / medium: two columns. Tapping a shot pushes its detail into the Shots column.',split:'Half split (597 pt) is compact width: the iPhone layout with tabs.',slide:'Slide Over and narrow Stage Manager windows: exactly the iPhone app with tabs. Popovers become sheets again.'}[mode])});
+document.querySelectorAll('#tabs div').forEach(d=>d.onclick=()=>{ctab=d.dataset.t;dev.classList.toggle('tshots',ctab==='shots');dev.classList.remove('pushed');layout()});
+window.addEventListener('resize',layout);
+
+/* ---------- pull pane ---------- */
+function show(v){document.querySelectorAll('.pv').forEach(e=>e.classList.toggle('on',e.id==='p-'+v))}
+function paintReady(){const b=B[pick];$('rbag').innerHTML=BAG(b.c,92);$('rname').textContent=b.n;$('rorig').textContent=b.r;$('rg').textContent=goal;$('rsub').textContent=`${b.dose} g in · grind ${b.grind} · ${b.roast} days off roast`}
+function holdable(el,ms,onDone){const f=el.querySelector('.fill');let t0=0,raf=0;
+ const step=()=>{const p=Math.min(1,(performance.now()-t0)/ms);f.style.clipPath=`inset(0 ${100-p*100}% 0 0)`;if(p>=1){stop(true);onDone();return}raf=requestAnimationFrame(step)};
+ const stop=(keep)=>{cancelAnimationFrame(raf);if(!keep){f.style.transition='clip-path .25s';f.style.clipPath='inset(0 100% 0 0)';setTimeout(()=>f.style.transition='',260)}else setTimeout(()=>f.style.clipPath='inset(0 100% 0 0)',300)};
+ el.onpointerdown=e=>{e.preventDefault();t0=performance.now();f.style.transition='';raf=requestAnimationFrame(step)};el.onpointerup=el.onpointerleave=()=>{if(t0){t0=0;stop()}}}
+holdable($('p-hold'),700,()=>startRun('pad'));
+holdable($('p-stop'),700,()=>{if(run&&run.src!=='paddle'){log('FF17 op 2: stopped by hand (ended: manual).');endRun(true)}});
+
+function startRun(src){clr();closeAll();run={src,t0:performance.now(),end:src==='paddle'?28.6:27.9};const b=B[pick];
+ $('qtag').textContent=src==='pad'?'From this iPad':src==='hub'?'From the hub':'';$('qbean').textContent=b.n;$('p-stopl').textContent=`Stopping at ${goal} g`;
+ $('p-stop').style.visibility=src==='paddle'?'hidden':'visible';show('run');
+ if(dev.classList.contains('compact')){ctab='pull';dev.classList.remove('tshots','pushed');layout()}
+ log(src==='pad'?'Started from this iPad (FF17 op 1). Only the Pull pane changes: Shots and the detail stay usable beside it.':'Followed over the ShotStopper (the iPad is the one Apple device on it).');
+ T.push(setInterval(()=>{if(!run)return;const s=(performance.now()-run.t0)/1000;$('qv').textContent=s.toFixed(1);if(s>=run.end)endRun(false)},50))}
+function endRun(manual){const r=run;if(!r)return;const s=(performance.now()-r.t0)/1000;run=null;clr();
+ const sh={id:'n'+Date.now(),day:'TODAY',t:'07:44',d:manual?+s.toFixed(1):r.end,y:+(goal+0.2).toFixed(1),tg:goal,b:pick,src:r.src==='pad'?'ipad':r.src,end:manual?'manual':'auto',grind:B[pick].grind,r:0};
+ S.unshift(sh);sel=sh.id;paintList();paintDetail();showDone(sh)}
+function showDone(sh){show('done');const b=B[sh.b];$('dt-v').textContent=sh.d.toFixed(1);$('dline').textContent=b.n;
+ const dt=$('dtime'),di=$('dinfo');[dt,di].forEach(e=>{e.style.transition='none';e.style.transform='none'});void dt.offsetWidth;
+ dt.style.transition='';di.style.transition='';dt.style.transform='translateY(-95px)';di.style.transform='translateY(-44px)';
+ $('dsaved').innerHTML=CHK('var(--muted)')+`<span class="mu">${sh.src==='ipad'?'Saving':'The hub saves it'}</span>`;
+ later(()=>{$('dline').textContent=`${sh.y.toFixed(1)} g, ${b.n}`},1500);
+ later(()=>{$('dsaved').innerHTML=CHK('var(--green)',16,'0s')+'<span style="color:var(--green)">Saved</span>'},2300);
+ drawStrip($('dcurve'),sh,272,70);paintRate(sh);
+ const prev=S.find(x=>x!==sh&&x.b===sh.b);
+ if(prev&&prev.d!==sh.d)later(()=>{const v=$('dt-v'),diff=sh.d-prev.d;v.style.opacity=0;later(()=>{v.textContent=(diff>0?'+':'−')+Math.abs(diff).toFixed(1);v.style.color='var(--muted)';v.style.opacity=1;log(`Compare (the hub's): ${v.textContent} s against this bag's previous shot (${prev.d} s), for the rest of the countdown.`)},150)},4700);
+ countdown()}
+function paintRate(sh){$('drate').innerHTML=DROPS(sh.r,30,12,true);$('drate').querySelectorAll('svg').forEach(s=>s.onclick=()=>{const i=+s.dataset.r;sh.r=sh.r===i?0:i;paintRate(sh);paintList();paintDetail();countdown()})}
+function countdown(){const h=$('dcd');h.innerHTML=`<svg width="22" height="25" viewBox="0 0 64 72"><path d="${DP}" fill="none" stroke="var(--track)" stroke-width="6"/><path class="o" d="${DP}" fill="none" stroke="var(--muted)" stroke-width="6" stroke-dasharray="150" stroke-linecap="round"/><path class="c" d="M24 46 a8 8 0 0 0 8 8" fill="none" stroke="var(--crema)" stroke-width="6" stroke-dasharray="14" stroke-linecap="round"/></svg>`;
+ const o=h.querySelector('.o'),c=h.querySelector('.c'),t0=performance.now(),id=Symbol();countdown.id=id;
+ const f=()=>{if(countdown.id!==id||!$('p-done').classList.contains('on'))return;const t=(performance.now()-t0)/1000;c.style.strokeDashoffset=Math.min(14,Math.max(0,(t-1.2)/1.2)*14);o.style.strokeDashoffset=Math.min(150,Math.max(0,(t-2.4)/4.6)*150);if(t>=7.2){$('dt-v').style.color='';show('ready');paintReady();return}requestAnimationFrame(f)};requestAnimationFrame(f)}
+
+/* ---------- curves ---------- */
+function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function hseed(s){let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}
+function curveOf(s){if(s.cv)return s.cv;const R=rng(hseed(s.id)),d=s.d,y=s.y,tf=Math.min(9,Math.max(5,d*.25+R()-.5)),drip=.4;const w=[];let acc=0;const prof=[];
+ for(let i=0;i<=d*10;i++){const t=i/10;const f=t<tf?0:(1-Math.exp(-(t-tf)/1.3))*(1+.18*(t-tf)/Math.max(1,d-tf));prof.push(acc);acc+=f*.1}
+ const k=(y-drip)/acc;for(let i=0;i<=(d+3)*10;i++){const t=i/10;let v=t<=d?prof[Math.min(i,prof.length-1)]*k:(y-drip)+drip*(1-Math.exp(-(t-d)/.7));v+=(R()-.5)*.05;if(t<tf)v=0;w.push([t,v])}
+ const f=w.map(([t])=>{let n=0,sx=0,sy=0,sxx=0,sxy=0;for(const [u,v] of w){if(Math.abs(u-t)>1)continue;n++;sx+=u;sy+=v;sxx+=u*u;sxy+=u*v}const den=n*sxx-sx*sx;return [t,den>0?Math.max(0,(n*sxy-sx*sy)/den):0]});
+ return s.cv={w,f,first:tf,stop:d}}
+function drawStrip(el,s,W,H){const c=curveOf(s),wm=Math.max(...c.w.map(p=>p[1])),fm=Math.max(...c.f.map(p=>p[1])),xm=s.d+3;
+ const P=(a,m)=>a.map((p,i)=>(i?'L':'M')+(p[0]/xm*W).toFixed(1)+' '+(H-2-p[1]/m*(H-4)).toFixed(1)).join('');
+ el.innerHTML=`<div class="clip" style="width:0;height:${H}px;overflow:hidden"><svg width="${W}" height="${H}"><path d="${P(c.f,fm)}" fill="none" stroke="var(--muted)" stroke-width="1.5"/><path d="${P(c.w,wm)}" fill="none" stroke="var(--crema)" stroke-width="2"/></svg></div>`;
+ const clip=el.querySelector('.clip'),t0=performance.now()+700;const f=()=>{const p=Math.min(1,Math.max(0,(performance.now()-t0)/4400));clip.style.width=p*W+'px';if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}
+function chartSVG(series,W,H,withFlow,mark){const L=30,R=withFlow?34:10,Tp=14,Bm=24,iw=W-L-R,ih=H-Tp-Bm;const xm=Math.ceil(Math.max(...series.map(s=>s.d+3))/10)*10,ym=Math.ceil(Math.max(...series.map(s=>s.y))/10)*10;
+ const X=t=>L+t/xm*iw,Y=v=>Tp+ih-v/ym*ih;let g='';for(let t=0;t<=xm;t+=10)g+=`<line x1="${X(t)}" y1="${Tp}" x2="${X(t)}" y2="${Tp+ih}" stroke="var(--div)"/><text x="${X(t)}" y="${H-6}" fill="var(--dim)" font-size="12" text-anchor="middle">${t}${t===xm?' s':''}</text>`;
+ for(let v=0;v<=ym;v+=10)g+=`<line x1="${L}" y1="${Y(v)}" x2="${L+iw}" y2="${Y(v)}" stroke="var(--div)"/><text x="${L-6}" y="${Y(v)+4}" fill="var(--dim)" font-size="12" text-anchor="end">${v}</text>`;
+ let p='';series.forEach((s,i)=>{const c=curveOf(s);const main=i===0;const pre=c.w.filter(q=>q[0]<=s.d),tail=c.w.filter(q=>q[0]>=s.d);
+  const path=a=>a.map((q,j)=>(j?'L':'M')+X(q[0]).toFixed(1)+' '+Y(q[1]).toFixed(1)).join('');
+  p+=`<path d="${path(pre)}" fill="none" stroke="${main?'var(--text)':'var(--hair)'}" stroke-width="${main?2:1.5}"/>`;if(main)p+=`<path d="${path(tail)}" fill="none" stroke="var(--dim)" stroke-width="2"/>`;
+  if(main&&withFlow){const fm=Math.max(4,Math.ceil(Math.max(...c.f.map(q=>q[1]))));p+=`<path d="${c.f.filter(q=>q[0]<=s.d+3).map((q,j)=>(j?'L':'M')+X(q[0]).toFixed(1)+' '+(Tp+ih-q[1]/fm*ih).toFixed(1)).join('')}" fill="none" stroke="var(--muted)" stroke-width="1.5"/>`;
+   for(let v=0;v<=fm;v+=2)g+=`<text x="${L+iw+6}" y="${Tp+ih-v/fm*ih+4}" fill="var(--dim)" font-size="12">${v}</text>`;
+   p+=`<line x1="${X(s.d)}" y1="${Tp}" x2="${X(s.d)}" y2="${Tp+ih}" stroke="var(--muted)" stroke-dasharray="3 4"/><text x="${X(s.d)+4}" y="${Tp+10}" fill="var(--muted)" font-size="12">${s.end==='auto'?'Stop':'By hand'}</text>`}});
+ return `<svg width="${W}" height="${H}" style="display:block" class="tn">${g}${p}</svg>`}
+
+/* ---------- list + detail ---------- */
+function paintList(){let h=`<div class="lh">Shots</div>`,day='';
+ S.forEach(s=>{if(s.day!==day){day=s.day;h+=`<div class="day cap">${day}</div>`}const b=B[s.b];
+  h+=`<div class="srow ${s.id===sel?'sel':''}" data-id="${s.id}"><div><div class="t1">${b.n}</div><div class="t2 tn">${s.t} · ${s.y.toFixed(1)} g · grind ${s.grind} ${s.r?DROPS(s.r,9,2):''}</div></div><div class="tm tn">${s.d.toFixed(1)}<span class="mu" style="font-size:14px"> s</span></div></div>`});
+ $('list').innerHTML=h;$('list').querySelectorAll('.srow').forEach(r=>r.onclick=()=>{sel=r.dataset.id;paintList();paintDetail();dev.classList.add('pushed')})}
+function paintDetail(){const s=S.find(x=>x.id===sel),b=B[s.b],el=$('detail');const W=el.clientWidth||600;const side=W>=700;
+ const others=S.filter(x=>x!==s&&x.b===s.b).slice(0,4);
+ const cw=side?Math.floor((W-56-28)/2):W-56;
+ let charts='';
+ if(side)charts=`<div class="charts"><div class="chart"><h3>This shot · weight and flow</h3>${chartSVG([s],cw,260,true)}</div><div class="chart"><h3>Same bean · ${others.length+1} shots</h3>${chartSVG([s,...others],cw,260,false)}</div></div>`;
+ else charts=`<div class="seg"><span data-k="one" class="${dmode!=='bean'?'on':''}">This shot</span><span data-k="bean" class="${dmode==='bean'?'on':''}">Same bean</span></div><div class="charts"><div class="chart">${dmode==='bean'?chartSVG([s,...others],Math.max(300,cw),260,false):chartSVG([s],Math.max(300,cw),260,true)}</div></div>`;
+ const c=curveOf(s);
+ el.innerHTML=`<div class="dwrap"><div class="dback" id="dback">‹ Shots</div><div class="dh"><div><div class="cap">${s.day} · ${s.t}</div><div style="font-size:28px;font-weight:600;margin-top:4px">${b.n}</div></div><div class="tn" style="font-size:44px;letter-spacing:-.02em">${s.d.toFixed(1)}<span class="mu" style="font-size:18px"> s</span></div></div>
+ ${charts}<div class="mu tn" style="font-size:13px;margin-top:8px">First drops ${c.first.toFixed(1)} s · ${(s.y/(s.d-c.first)).toFixed(1)} g/s mean · ${Math.round((s.d+3)*10)}/${Math.round((s.d+3)*10)+1} samples${side?' · hover the chart for the readout':''}</div>
+ <div class="rows"><div class="rw"><span>Yield</span><span class="tn">${s.y.toFixed(1)} g (target ${s.tg})</span></div><div class="rw"><span>Grind</span><span class="tn">${s.grind}</span></div><div class="rw"><span>Rating</span><span>${s.r?DROPS(s.r,14,4):'<span class="dim">Not rated</span>'}</span></div><div class="rw"><span>Started from</span><span>${{paddle:'Paddle',hub:'The hub',phone:'iPhone',ipad:'This iPad'}[s.src]}</span></div><div class="rw"><span>Ended</span><span>${s.end==='auto'?'ShotStopper':'By hand'}</span></div></div>
+ <div class="bcard" id="trend"><div><div style="font-size:17px">${b.n}</div><div class="mu" style="font-size:14px">Trends · ${b.roast} days off roast</div></div><span class="mu">›</span></div></div>`;
+ el.querySelectorAll('.seg span').forEach(x=>x.onclick=()=>{dmode=x.dataset.k;paintDetail()});
+ $('dback').onclick=()=>dev.classList.remove('pushed');
+ $('trend').onclick=()=>{log('Trends open in the detail column (not a sheet): time, ratio and flow against days off roast, as on the iPhone.');el.querySelector('.dwrap').innerHTML=`<div class="dback" style="display:inline-flex" id="tback">‹ ${b.n}</div><div style="font-size:28px;font-weight:600">Trends</div><div class="mu" style="margin-top:4px">${b.n} · against days off roast</div><div class="mu" style="margin-top:40px">(The iPhone mockup has the charts; here they use the column width.)</div>`;$('tback').onclick=paintDetail}}
+
+/* ---------- popovers, panel, sheet ---------- */
+function compact(){return dev.classList.contains('compact')}
+function popAt(anchor,html){const p=$('pop'),r=anchor.getBoundingClientRect(),d=dev.getBoundingClientRect(),sc=d.width/dev.offsetWidth;
+ p.innerHTML=html;const x=(r.left+r.width/2-d.left)/sc-12,y=(r.bottom-d.top)/sc-12+10;const left=Math.max(10,Math.min(dev.offsetWidth-24-330,x-160));
+ p.style.left=left+'px';p.style.top=y+'px';p.style.setProperty('--ax',(x-left)+'px');if(compact()){p.style.left='10px';p.style.top='auto';p.style.bottom='10px';p.style.width='calc(100% - 20px)'}else{p.style.bottom='auto';p.style.width='320px'}
+ p.classList.add('on');$('scrim').classList.add('on')}
+function closePop(){$('pop').classList.remove('on');$('scrim').classList.remove('on')}
+function closeAll(){closePop();$('panel').classList.remove('on');$('sheet').classList.remove('on');$('dim').classList.remove('on')}
+$('scrim').onclick=closeAll;$('dim').onclick=closeAll;
+$('rname').onclick=e=>{popAt(e.currentTarget,B.map((b,i)=>`<div class="pi ${i===pick?'on':''}" data-i="${i}">${BAG(b.c,26)}<div><div style="font-size:16px">${b.n}</div><div class="mu" style="font-size:13px">${b.r} · ${b.roast} days</div></div></div>`).join(''));
+ $('pop').querySelectorAll('.pi').forEach(x=>x.onclick=()=>{pick=+x.dataset.i;goal=B[pick].g;paintReady();closePop();log('Bean picked from the popover. Synced like a swipe: one pick per hub, last change wins.')});log(compact()?'Compact width: the bean picker is a sheet again.':'Bean picker: a popover from the bean name (320 wide).')};
+$('rtg').onclick=e=>{popAt(e.currentTarget,`<div style="padding:8px 10px"><div class="cap">Target</div><div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px"><div class="pmb" id="tm">−</div><div class="tn" style="font-size:34px" id="tv">${goal} g</div><div class="pmb" id="tp">+</div></div><div class="mu" style="font-size:13px;margin-top:10px">For this pull. The bean keeps ${B[pick].g} g.</div></div>`);
+ const u=d=>{goal+=d;$('tv').textContent=goal+' g';$('rg').textContent=goal};$('tm').onclick=()=>u(-1);$('tp').onclick=()=>u(1)};
+$('b-info').onclick=e=>popAt(e.currentTarget,`<div style="padding:6px 10px">${[['Hub','online · build 26'],['ShotStopper','connected · this iPad'],['Scale','connected'],['Server','pull-web'],['Pull curve','Weight and flow']].map(r=>`<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--div);font-size:15px"><span class="mu">${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>`);
+const PRE=['Off','Pre-brew','Pre-infuse'];
+function paintPanel(){const m=mach,ok=micra,dis=ok?'':'off';
+ const line=!ok?['Looking for the Micra','var(--muted)']:!m.on?['In standby','var(--muted)']:['Ready','var(--green)'];
+ $('panel').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:22px;font-weight:600">Machine</div><div class="ib" id="pclose">✕</div></div>
+ <div style="text-align:center;margin:10px 0 2px;color:${line[1]}">${line[0]}</div><div class="dim" style="text-align:center;font-size:13px;margin-bottom:${ok?14:6}px">${ok?'Read 3 s ago':'Last read 7:31'}</div>
+ ${ok?'':'<div style="text-align:center;font-size:14px;margin-bottom:14px" class="mu">Away from the machine? <span style="color:var(--text);text-decoration:underline">Use PULL on the web</span></div>'}
+ <div class="tiles ${dis}"><div class="tile" id="t-pw"><div class="mu" style="font-size:14px">Power</div><div style="font-size:18px;margin-top:2px;color:${m.on?'var(--crema)':'var(--text)'}">${m.on?'On':'Standby'}</div></div><div class="tile" id="t-st"><div class="mu" style="font-size:14px">Steam</div><div style="font-size:18px;margin-top:2px;color:${m.steam?'var(--crema)':'var(--text)'}">${m.steam?'On':'Off'}</div></div></div>
+ <div class="row ${dis}"><div class="mu" style="font-size:14px">Coffee</div><div class="pm"><div class="pmb" data-c="-1">−</div><div class="tn" style="font-size:22px">${m.coffee.toFixed(1)} °C</div><div class="pmb" data-c="1">+</div></div></div>
+ <div class="row ${dis}"><div class="mu" style="font-size:14px">Steam level</div><div class="sg" id="g-l">${[1,2,3].map(i=>`<span class="${m.lvl===i?'on':''}" data-v="${i}">${i}</span>`).join('')}</div></div>
+ <div class="row ${dis}"><div class="mu" style="font-size:14px">Pre-infusion</div><div class="sg" id="g-p">${PRE.map((p,i)=>`<span class="${m.pre===i?'on':''}" data-v="${i}">${p}</span>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">Through pull-web: not on the Micra's Bluetooth (open question)</div></div>
+ <div class="row ${dis}"><div class="mu" style="font-size:14px">Standby after</div><div class="pm"><div class="pmb" data-s="-1">−</div><div class="tn" style="font-size:20px">${m.stby?m.stby+' min':'Off'}</div><div class="pmb" data-s="1">+</div></div></div>`;
+ const P=$('panel');$('pclose').onclick=closeAll;const re=()=>{paintPanel();log('Sent over Bluetooth 1 s after the last change: a brief connection with the token from pull-web, like the hub.')};
+ $('t-pw').onclick=()=>{m.on=!m.on;re()};$('t-st').onclick=()=>{m.steam=!m.steam;re()};
+ P.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{m.coffee=Math.min(100,Math.max(80,m.coffee+.5*b.dataset.c));re()});
+ P.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const L=[0,15,30,60,90,120];let i=Math.max(0,Math.min(5,L.indexOf(m.stby)+(+b.dataset.s)));m.stby=L[i];re()});
+ P.querySelectorAll('#g-l span').forEach(x=>x.onclick=()=>{m.lvl=+x.dataset.v;re()});P.querySelectorAll('#g-p span').forEach(x=>x.onclick=()=>{m.pre=+x.dataset.v;re()})}
+$('b-machine').onclick=()=>{paintPanel();$('panel').classList.add('on');$('scrim').classList.add('on');log('Machine: a panel over the Shots side (380 wide). Bluetooth only, no cloud fallback.')};
+$('b-clean').onclick=()=>{$('sheet').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:22px;font-weight:600">Clean</div><div class="ib" id="sclose">✕</div></div>${['Flush','Backflush','Backflush with detergent'].map((t,i)=>`<div class="tile" style="margin-top:10px;display:flex;justify-content:space-between"><span>${t}</span><span class="mu">${['5 s','5 × 10 s',i===2?'due in 12 shots':''][i]}</span></div>`).join('')}<div class="mu" style="font-size:13px;margin-top:12px">Clean stays a sheet (prep → hold → run), as on the iPhone.</div>`;
+ $('sheet').classList.add('on');$('dim').classList.add('on');$('sclose').onclick=closeAll};
+$('c-hub').onclick=()=>startRun('hub');$('c-paddle').onclick=()=>startRun('paddle');
+$('k-light').onchange=e=>{dev.classList.toggle('light',e.target.checked)};
+$('k-micra').onchange=e=>{micra=e.target.checked;if($('panel').classList.contains('on'))paintPanel()};
+paintReady();paintList();layout();
+</script>
+</body>
+</html>

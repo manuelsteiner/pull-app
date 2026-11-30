@@ -140,8 +140,12 @@ values, so the views are, in build order:
    shot you came from is the large dot. No crema anywhere: nothing here is
    running.
 
-No curve on the done screen: it stays the calm summary, the curve is one
-tap away in Shots. Live weight is under "Later".
+Pull curve on the done screen (changed 30 Nov 2026, the user wants it on
+iOS too): the hub's strip, 272×70 pt on the iPhone and the iPad's Pull
+pane, 166×36 on the watch; weight crema, flow muted, no axes, drawn in
+from 0.7 to 5.1 s. Values and the "left out when samples are missing"
+rule are in `design/` (the guide thread). The iPhone mockup does not have
+it yet.
 
 ## Later
 
@@ -176,29 +180,40 @@ tap away in Shots. Live weight is under "Later".
     drops only between shots with the same setting (same-bean overlay,
     trends).
   - Exact field names come from the pull-web thread once its API is built.
-- **Machine settings via pull-web** (from the hub thread, 28 Nov 2026).
-  pull-web owns the La Marzocco cloud connection (the LM Home login is
-  stored there, write-only); the app never signs in to La Marzocco. The
-  phone API mirrors pull-web's machine page under `/api/v1/machines/{id}/…`:
-  power, coffee temperature, steam on/level, pre-brewing / pre-infusion
-  (mode Disabled | PreBrewing | PreInfusion; pre-brewing water-on and
-  pause 1–9 s, pre-infusion one time 1–25 s, step 0.1 s), smart standby,
-  the auto on/off schedule, flush options, backflush start (with a
-  confirm), and read-only status and counters (boiler temperatures, no
-  water, firmware, coffees/flushes). Each read carries an `at` age and an
-  error reason (signin | policy | unreachable | offline …).
-  - Already there: `PUT /api/v1/machines/{id}/pre-extraction` (same body
-    as the hub's `PUT /hub/machine/pre-extraction`). The BLE token comes
-    from `GET /machines/{id}/ble-token`.
-  - The machine is the source of truth (the hub also changes power,
-    temperature, steam and standby over Bluetooth): show what was read,
-    with its age, and write only on a deliberate change.
-  - Hub reference: the Machine page is a scrolling list of tiles (Power
-    and Steam side by side, coffee −/+, steam level 1|2|3, pre-infusion
-    Off | Pre-brew | Pre-infuse with time steppers, standby −/+,
-    Cleaning), Back as a floating pill that hides while scrolling down.
-  - Not designed yet. Ask the pull-web thread for the exact API once it
-    is built.
+- **Machine controls: Bluetooth only** (decided 30 Nov 2026, iPhone, watch
+  and iPad alike). The app reads the Micra's current values and writes
+  changes only over Bluetooth, the way the hub does (`pull-hub/docs/micra.md`,
+  "Sharing the one connection"): nobody holds the connection; a device
+  connects for 1–2 s with the BLE token from pull-web
+  (`GET /machines/{id}/ble-token`), reads or writes, and lets go. The hub
+  does this about every 10 s while awake (never during a shot, never
+  asleep); a collision retries a second later. The app does it only while
+  its Machine screen is open, never during a shot.
+  - Out of reach: the hub's link line ("Looking for the Micra"), the last
+    values at 0.6 opacity, controls off, "Last read 7:31", and a small
+    "Away from the machine? Use PULL on the web" link. No cloud fallback:
+    away from the machine you can't pull anyway, and the hub may be off.
+  - No last-known cloud values either. They would be a second source that
+    can disagree with the machine, and the one time they matter (away from
+    home) the web page shows them.
+  - Remote control (switching on to preheat, the auto on/off schedule)
+    stays on pull-web's web machine page, through La Marzocco's cloud
+    (the La Marzocco app can do it too). pull-web's machine API
+    (`/api/v1/machines/{id}/…`) remains for the web and scripts.
+  - **Exception, open:** pre-brewing / pre-infusion is not on the Micra's
+    Bluetooth (`docs/micra.md`); the hub itself sets it through pull-web
+    (`PUT /api/v1/machines/{id}/pre-extraction`). Either the app keeps
+    that one row through pull-web (the mockups do, with a dim note), or
+    it is left to the hub and the web. This Micra on its tank offers Off
+    and pre-brewing only (pre-infusion needs line pressure).
+  - The machine is the source of truth: show what was read, with its age,
+    and write only on a deliberate change, 1 s after the last change (hub
+    `SEND_MS`).
+  - Layout follows the hub's Machine page: status line, Power and Steam
+    tiles side by side, coffee −/+, steam level 1|2|3, pre-infusion
+    Off | Pre-brew | Pre-infuse, standby −/+, Cleaning. Mocked up on the
+    watch (a page from the toolbar) and the iPad (a panel); the iPhone
+    gets the same as a sheet.
 
 ## Saving (decided 26 Nov 2026)
 
@@ -231,6 +246,200 @@ tap away in Shots. Live weight is under "Later".
   clients are connected.
 - Most shots will start from the hub or the phone rather than the paddle.
 
+## Bluetooth on the watch and the iPad (researched 30 Nov 2026)
+
+- **ShotStopper: two clients, checked in the fork.** `MAX_BLE_CLIENTS 2`
+  (`AcaiaArduinoBLE/examples/shotStopper/shotStopper.ino`), and it
+  advertises again after the first client so a second can connect (bench:
+  "Second client (companion app) PASS"). The scale link is separate. The
+  user's rule fits: the hub plus one Apple device (iPhone, watch or iPad),
+  never two Apple devices at once.
+- **Core Bluetooth on watchOS** (central role, watchOS 4+): the watch can
+  connect to the ShotStopper itself, but only while the app is in front or
+  in a background session. After the wrist drops, the app stays
+  "frontmost" for 2 minutes by default (it comes back on raise), but code
+  stops running soon unless a session keeps it.
+  - `WKExtendedRuntimeSession` is only for self care, mindfulness, physical
+    therapy and smart alarms; Apple's staff warn other uses risk App Review
+    rejection, and sessions are reported to end on wrist-down. An
+    `HKWorkoutSession` keeps a connection, but a coffee isn't a workout.
+    Neither fits.
+  - watchOS 9 background Bluetooth (Series 6 and later) keeps a connection
+    and wakes the app on a characteristic change, with a budget (counted
+    over a rolling 24 hours, reset when the app is used). Fine for "the
+    shot ended", not for 10 Hz weight.
+  - Always On without a session: the screen updates about once a minute,
+    so the wrist-down screen uses a system timer text (whole seconds).
+  - **Design consequence:** nothing may depend on the watch staying awake
+    through a shot. The ShotStopper stops on weight by itself, and the hub
+    (always connected) sees the whole run including FF1A. So a shot the
+    watch started is saved by the hub (proposal below), and the watch is
+    only a remote and a display. On raise it reads FF12/FF18 and catches
+    up.
+- **Live Activities on the watch:** since watchOS 11 the iPhone's Live
+  Activities show in the watch's Smart Stack without a watch app; with
+  `supplementalActivityFamilies([.small])` we get our own small layout.
+  It only exists when the iPhone follows the shot (it holds the slot).
+  For a shot the watch itself runs, the watch app is in front anyway.
+- **iPad:** Core Bluetooth is the same as on the iPhone, with the same
+  `bluetooth-central` background mode; nothing in the design changes.
+  Stage Manager windows that are visible count as foreground. Live
+  Activities: Apple said at WWDC23 that iPad supports them, but I found no
+  clear minimum iPadOS version; check on the device before relying on it.
+  No haptics (no Taptic Engine).
+- **Micra:** all three platforms use the brief-visit Bluetooth route only
+  (see "Machine controls: Bluetooth only"). The watch does it while its
+  Machine page is open, which is foreground, so no background rules apply.
+
+Sources: Apple, "Taking advantage of frontmost app state" and "Using
+extended runtime sessions" (WatchKit docs); WWDC22 10135 "Get timely
+alerts from Bluetooth devices on watchOS"; WWDC21 10002 (Always On);
+WWDC24 10068 (Live Activities in the Smart Stack); developer forum
+threads 721077 and 844843.
+
+## ShotStopper slot: handover (30 Nov 2026, to decide)
+
+The hub plus one Apple device. Two ways to share the one Apple slot:
+
+**A. The app in front holds the slot (recommended).**
+- An app connects to the ShotStopper when it comes to the front and lets
+  go when it goes to the background, except while a shot it is following
+  runs (iPhone and iPad can stay connected in the background; the watch
+  can't count on it, which the hub-saves rule covers).
+- When a newcomer finds the slot taken (the ShotStopper stops advertising
+  at two clients), it asks the holder to let go:
+  - watch ↔ iPhone over WatchConnectivity (no server, instant). The watch
+    shows "Asking your iPhone…"; the iPhone lets go and shows "On your
+    watch". If the iPhone doesn't answer: "Close PULL on your iPhone
+    first", with the `.failure` haptic.
+  - iPad ↔ iPhone/watch has no direct channel. In practice the other
+    device is already in the background and has let go. As a backup,
+    pull-web could carry a "release" event (listed below).
+- Costs: the iPhone's Live Activity for hub and paddle shots only works
+  while the iPhone holds the slot, so it goes away when the watch or iPad
+  took it last. Accepted: whoever is in front shows the shot.
+- Works offline (no server needed for start, stop or following), keeps
+  today's firmware, and keeps the phone's "start without the server"
+  path.
+
+**B. The hub is the only client; Apple devices go through the server.**
+- The watch or iPad asks pull-web, pull-web asks the hub, the hub writes
+  FF17. Live state comes back the same way (and Live Activities by push).
+- No handover at all, and every shot is saved by the hub with its curve.
+- But: the hub must keep Wi-Fi and a server connection open to take
+  commands, and it sleeps (and powers off after 60 min by default), so a
+  watch start would first need the hub awake. It also adds a server round
+  trip to start and stop, and nothing works without the server. It needs
+  a hub firmware change and a live channel in pull-web.
+
+**Recommendation: A**, with one change to the saving rule so the watch
+never has to stay awake:
+
+- **Proposal (changes the 26 Nov decision): the hub saves every shot it
+  sees.** An Apple device saves a shot only when the hub wasn't connected
+  to the ShotStopper. The device that started it posts a small "started
+  here" mark (source and start time), and pull-web attaches it to the
+  hub's record with the same matching as ratings (same duration, start
+  within 5 s). Result: complete curves even when the watch is suspended
+  or the phone app is killed, and still one writer per shot.
+
+## watchOS (mocked up 30 Nov 2026: `pull-watch-prototype.html`)
+
+Closer to the hub than the iPhone. Sizes and type are in `design/` (the
+guide thread): 45 mm base 198×242 pt, SF Compact, big number 48, dark
+only.
+
+- **Ready:** a status row with problem icons (the word unfolds, as on the
+  hub), the tag, the bean name, the target in grams (big), "18 g in ·
+  grind 2.5", and "Hold to start" breathing at the bottom. The **Digital
+  Crown** steps one bean per detent (the hub carousel's slide, 180/340 ms,
+  bean dots at the trailing edge). The pick is sent 0.8 s after the Crown
+  rests; it syncs like the phone's (one pick per hub, last change wins).
+  The toolbar's top-leading button opens Machine (Clean inside it).
+- **Hold anywhere** to start: the hub's `fill.rs`. Nothing for 150 ms,
+  then a crema disc (30 %) grows from the finger and covers the screen in
+  750 ms. Let go early and it shrinks in 250 ms; when full it flashes +0.08
+  and fires. A pill is too small a target on a watch. The iPhone keeps its
+  pill.
+- **Running:** the tag ("From this watch" / "From the hub"), the clock,
+  the bean name, and "36 g or hold to stop" (hold anywhere, the red fill)
+  for remote runs. Paddle runs get the cold paddle label ("Keep the paddle
+  left" → green "Move the paddle back" → "Stopping at 36 g"); there is no
+  big warm paddle and no live curve on the watch.
+- **Done:** the time lifts, then "36.2 g, Kiamba Ridge", the saved line
+  ("The hub saves it" → green "Saved"), the pull curve strip, five rating
+  drops the Crown fills (or tap), and the countdown drop. A rating
+  restarts the countdown and is matched to the hub's record like the
+  phone's.
+- **Machine:** see "Machine controls: Bluetooth only". It's a list with
+  the status line ("Heating 47 → 93 °C" crema, "Ready" green, "In
+  standby", "Looking for the Micra") and a dim read age.
+- **Clean:** a list (Flush, Backflush, Backflush with detergent) → prep
+  (one sentence, hold to start) → running (cycle drops, seconds, Water on
+  / Pause, hold red to stop) → done with the next step. It uses FF17 like
+  a shot, so the same slot rule applies.
+- **Wrist down (Always On):** text goes muted, colours stay, no tenths
+  (the system timer text), no curve, fill or breathing.
+- **Haptics:** as in `design/haptics.md` (watchOS): `.click` for the hold
+  start and Crown detents, `.start` for full, `.success` for latch and
+  done, `.failure` for a refusal.
+- **Glances:**
+  - a circular complication (the drop and the target);
+  - a rectangular one (the bean, "36 g · grind 2.5", or "28.6 s · Saved"
+    for an hour after a shot);
+  - inline and corner (text only);
+  - the Smart Stack Live Activity (`.small`, from the iPhone).
+
+  Complications can't follow a running shot because their updates are
+  budgeted. The meaning lives in shapes so it survives tinted faces.
+
+## iPadOS (mocked up 30 Nov 2026: `pull-ipad-prototype.html`)
+
+The iPhone's features, laid out wider. Same tokens and type scale.
+
+- **Wide** (≥ ~1100 pt, 11-inch or 13-inch in landscape): three columns:
+  Pull (375, the iPhone's ready screen) | Shots list (320) | shot detail.
+- **Portrait / medium:** two columns, Pull | Shots. A shot's detail is
+  pushed into the Shots column, with "‹ Shots" to go back.
+- **Compact width** (Slide Over, a half split at 597 pt on the 11-inch,
+  narrow Stage Manager windows): exactly the iPhone app with tabs, and
+  popovers become sheets again.
+- **Running and done** take over the Pull pane only; Shots and the detail
+  stay usable beside them. The done screen has the pull curve and the
+  hub's Compare: after 4.7 s the time turns into the difference to this
+  bag's previous shot ("−0.7 s").
+- **Popovers:** the bean picker (from the bean name, 320 wide), Target
+  (from the target), Info (from the button). Clean and Edit shot stay
+  sheets. **Machine** is a 380 pt panel over the Shots side.
+- **Detail:** the curve uses the column (min 480×260). "This shot" and
+  "Same bean" sit side by side when the column is ≥ 700 pt, otherwise
+  there is a segmented control. Trends open in the detail column, not a
+  sheet.
+- **Pointer:** hover highlights rows and buttons in the card colour, never
+  crema; the curve readout follows the pointer. Click and hold works for
+  the pill. Keyboard shortcuts are in the guide; no key starts or stops a
+  run.
+- **Bluetooth:** as on the iPhone. The iPad takes the Apple slot when it
+  is in front.
+
+## pull-web: what the watch and iPad would need (30 Nov 2026)
+
+- **"Started here" mark** (if the hub-saves proposal is taken):
+  `POST /api/v1/shots/marks` with the source (`watch` / `ipad` / `phone`),
+  the start time and the duration. pull-web matches it to the hub's record
+  like a held rating and sets `source`.
+- **A device per watch and iPad:** each with its own token and a
+  `devices` row, so `source` and the pick's "last change wins" know who
+  changed what. This ties into open question 5 (phone auth).
+- **The BLE token for the watch and iPad:** the existing
+  `GET /machines/{id}/ble-token`, allowed for those devices.
+- **A read for pre-extraction** (`GET /api/v1/machines/{id}/pre-extraction`)
+  if the app keeps that row. The PUT exists.
+- **Optional:** a "release the ShotStopper" event for the iPad handover,
+  only if the background release turns out not to be enough.
+- **Not needed with A:** a watch start through the server, live shot state
+  from the server, a cloud machine API for the app.
+
 ## Left out on purpose
 
 - **Timing without the ShotStopper and scale.** The phone has no reed switch;
@@ -244,10 +453,12 @@ tap away in Shots. Live weight is under "Later".
   carousel: on a phone a list with photos is quicker than paging.
 - **Brew ratio, stats, charts, dial-in suggestions.** Ratio shows in the
   detail; nothing else until there's a reason.
-- **Micra BLE** (temperature, standby): that idea belongs to the hub, and the
-  Micra takes one BLE client.
-- **Widgets, Watch, notifications.** Only the Live Activity, because it is the
-  one place a running shot needs to be seen with the app closed.
+- ~~Micra BLE~~ now in: brief Bluetooth visits like the hub's (see
+  "Machine controls: Bluetooth only" under Later).
+- **Widgets, notifications.** Only the Live Activity, because it is the
+  one place a running shot needs to be seen with the app closed. The Watch
+  is no longer left out: see "watchOS" (30 Nov 2026), with complications
+  for the pick and the last shot.
 - **Sound.** The hub decides on sound; the phone stays silent.
 - **Sleep, power-off and the wake bottom lines** ("Updated to x.y.z", low
   battery). They belong to the hub; iOS suspends the app without ceremony.
