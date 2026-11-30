@@ -272,10 +272,8 @@ it yet.
     so the wrist-down screen uses a system timer text (whole seconds).
   - **Design consequence:** nothing may depend on the watch staying awake
     through a shot. The ShotStopper stops on weight by itself, and the hub
-    (always connected) sees the whole run including FF1A. So a shot the
-    watch started is saved by the hub (proposal below), and the watch is
-    only a remote and a display. On raise it reads FF12/FF18 and catches
-    up.
+    (always connected) sees the whole run including FF1A. The watch still owns the shots it starts; how it saves them while
+    asleep is under "A watch-started shot while the watch sleeps".
 - **Live Activities on the watch:** since watchOS 11 the iPhone's Live
   Activities show in the watch's Smart Stack without a watch app; with
   `supplementalActivityFamilies([.small])` we get our own small layout.
@@ -305,7 +303,7 @@ The hub plus one Apple device. Two ways to share the one Apple slot:
 - An app connects to the ShotStopper when it comes to the front and lets
   go when it goes to the background, except while a shot it is following
   runs (iPhone and iPad can stay connected in the background; the watch
-  can't count on it, which the hub-saves rule covers).
+  can't count on it; see "A watch-started shot while the watch sleeps").
 - When a newcomer finds the slot taken (the ShotStopper stops advertising
   at two clients), it asks the holder to let go:
   - watch ↔ iPhone over WatchConnectivity (no server, instant). The watch
@@ -404,10 +402,12 @@ only.
   left" → green "Move the paddle back" → "Stopping at 36 g"); there is no
   big warm paddle and no live curve on the watch.
 - **Done:** the time lifts, then "36.2 g, Kiamba Ridge", the saved line
-  ("The hub saves it" → green "Saved"), the pull curve strip, five rating
-  drops the Crown fills (or tap), and the countdown drop. A rating
-  restarts the countdown and is matched to the hub's record like the
-  phone's.
+  ("Saving" → green "Saved" for the watch's own shots; "The hub saves it"
+  for hub and paddle shots), the pull curve strip (left out if the watch
+  slept during the shot), five rating drops the Crown fills (or tap), and
+  the countdown drop. A rating restarts the countdown. On its own shot it
+  is part of the watch's record; on a hub shot it is matched to the hub's
+  record like the phone's.
 - **Machine:** see "Machine controls: Bluetooth only". It's a list with
   the status line ("Heating 47 → 93 °C" crema, "Ready" green, "In
   standby", "Looking for the Micra") and a dim read age.
