@@ -1029,6 +1029,8 @@ struct OwnedPullControls: View {
         .accessibilityIdentifier("pull-running")
     }
 
+    @State private var previousShotDuration: Int?
+
     private var doneScreen: some View {
         let duration = observer.finishedDuration
         var details: [String] = []
@@ -1039,7 +1041,8 @@ struct OwnedPullControls: View {
         let trend = showCurve && !dimmed ? duration.flatMap { observer.capture.doneTrend(duration: $0) } : nil
         let retryNeeded = observer.finishedShotSaveStatus == .queued(retryNeeded: true)
         return PullFinishedShot(duration: duration, details: details.joined(separator: ", "),
-                                status: finishedShotStatus, trend: trend, metricSize: metricSize,
+                                status: finishedShotStatus, trend: trend, previous: previousShotDuration,
+                                metricSize: metricSize,
                                 countsDown: !observer.storageFailed && !retryNeeded,
                                 back: observer.acknowledgeResult) {
             if observer.storageFailed {
@@ -1055,6 +1058,15 @@ struct OwnedPullControls: View {
         }
         .id(observer.finishedDuration)
         .accessibilityIdentifier("pull-done")
+        .task(id: observer.finishedDuration) {
+            // The bag's previous shot, for the time's difference late in the
+            // countdown (hub: Settings → Compare pull times). Only a shot this
+            // device started has a known bag.
+            previousShotDuration = nil
+            guard observer.captureOrigin == .local, let credential, let beanID = observer.shotBeanID,
+                  let started = observer.startedShotAt else { return }
+            previousShotDuration = try? await PullWebAPI.previousShotDuration(credential, beanID: beanID, before: started)
+        }
         .task(id: visit.active) {
             guard visit.active, observer.capture.phase == .complete, !observer.storageFailed else { return }
             do { try await Task.sleep(for: .seconds(7.1)) } catch { return }

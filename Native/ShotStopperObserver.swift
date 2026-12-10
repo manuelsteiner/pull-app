@@ -128,6 +128,8 @@ final class ShotStopperObserver: NSObject {
     private var controlActive = false
     private var controlVisible = false
     var startedShotAt: Date? { startedAt }
+    /// The bean this device started the shot with.
+    var shotBeanID: String? { beanID }
     private(set) var stoppedShotAt: Date?
     var finishedDuration: Int? { duration }
     private var beanID: String?

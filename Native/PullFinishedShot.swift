@@ -24,6 +24,9 @@ struct PullFinishedShot<Actions: View>: View {
     let details: String
     let status: PullDoneStatus
     let trend: ShotTrend?
+    /// The bag's previous shot (0.1 s): late in the countdown the time turns
+    /// into the difference to it. nil: nothing to compare.
+    var previous: Int? = nil
     let metricSize: CGFloat
     /// Counts down to the ready screen (`back` is called by the logic at the end).
     let countsDown: Bool
@@ -32,13 +35,17 @@ struct PullFinishedShot<Actions: View>: View {
 
     @State private var shownAt = Date()
     @State private var settled = false
+    /// The difference, when the previous shot was known before the morph
+    /// (the hub has it at once; one arriving later is not slid in).
+    @State private var difference: Int?
 
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: settled)) { timeline in
             let t = settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt)
             content(t)
         }
-        .onAppear { shownAt = .now; settled = false }
+        .onAppear { shownAt = .now; settled = false; difference = nil; takePrevious(previous) }
+        .onChange(of: previous) { _, previous in takePrevious(previous) }
         .task {
             do { try await Task.sleep(for: .seconds(Done.end + 0.2)) } catch { return }
             settled = true
@@ -53,9 +60,20 @@ struct PullFinishedShot<Actions: View>: View {
             let lift = (trend == nil ? Done.lift : Done.liftWithCurve) *
                 (reduceMotion ? 1 : Done.standard.at(t, from: 0.15, over: 0.8))
             ZStack(alignment: .top) {
-                PullMetric(value: duration.map { shotTime(Double($0) / 10) } ?? "—", unit: "s", size: metricSize)
-                    .frame(width: geo.size.width, height: metricSize * 1.2)
-                    .position(x: geo.size.width / 2, y: mid - lift)
+                let morph = difference.map { _ in Done.morph(t) }
+                Group {
+                    if let difference, let morph, morph.swapped {
+                        PullMetric(value: Self.signed(difference), unit: "s", size: metricSize)
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityLabel(Self.spoken(difference))
+                    } else {
+                        PullMetric(value: duration.map { shotTime(Double($0) / 10) } ?? "—", unit: "s", size: metricSize)
+                    }
+                }
+                .opacity(morph?.opacity ?? 1)
+                .offset(y: reduceMotion ? 0 : morph?.offset ?? 0)
+                .frame(width: geo.size.width, height: metricSize * 1.2)
+                .position(x: geo.size.width / 2, y: mid - lift)
 
                 VStack(spacing: 0) {
                     if !details.isEmpty {
@@ -117,6 +135,21 @@ struct PullFinishedShot<Actions: View>: View {
         // the safe area would leave the strip no room above the drop.
         .ignoresSafeArea()
         #endif
+    }
+
+    private func takePrevious(_ previous: Int?) {
+        guard difference == nil, let previous, let duration, previous != duration,
+              Date.now.timeIntervalSince(shownAt) < Done.morphAt else { return }
+        difference = duration - previous
+    }
+
+    /// "+0.9", "−1.2" (a real minus, as on the hub).
+    static func signed(_ tenths: Int) -> String {
+        (tenths > 0 ? "+" : "\u{2212}") + shotTime(Double(abs(tenths)) / 10)
+    }
+
+    static func spoken(_ tenths: Int) -> String {
+        "\(shotTime(Double(abs(tenths)) / 10)) seconds \(tenths > 0 ? "longer" : "shorter") than the bag's last shot"
     }
 
     private func savedRow(_ t: Double) -> some View {
@@ -299,6 +332,17 @@ private enum Done {
 
     static func linear(_ t: Double, from start: Double, over length: Double) -> Double {
         min(max((t - start) / length, 0), 1)
+    }
+
+    /// The time turns into the difference (`done.rs` MORPH_*): it fades out
+    /// over 0.15 s from 4.7 s, then the difference rises in over 0.3 s.
+    static let morphAt = 4.7
+
+    static func morph(_ t: Double) -> (swapped: Bool, opacity: Double, offset: CGFloat) {
+        if t < morphAt { return (false, 1, 0) }
+        if t < morphAt + 0.15 { return (false, 1 - ease.at(t, from: morphAt, over: 0.15), 0) }
+        let e = ease.at(t, from: morphAt + 0.15, over: 0.3)
+        return (true, e, rise * (1 - e))
     }
 }
 

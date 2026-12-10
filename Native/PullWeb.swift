@@ -493,6 +493,23 @@ struct PullWebAPI {
 
     #endif
 
+    /// The duration (0.1 s) of the bag's latest shot that started before
+    /// `before`: what the hub gets as `last_shot_ds`, for the done screen's
+    /// comparison. Deleted shots are not listed.
+    static func previousShotDuration(_ credential: PullWebCredential, beanID: String, before: Date) async throws -> Int? {
+        struct Shot: Decodable { let startedAt: TimeInterval?; let createdAt: TimeInterval; let durationDs: Int? }
+        struct Reply: Decodable { let shots: [Shot] }
+        let reply: Reply = try await read(credential, ["shots"], query: [
+            .init(name: "bean_id", value: try recordID(beanID)), .init(name: "limit", value: "5")
+        ])
+        // Two seconds of slack: the shot being shown may already be uploaded.
+        let cutoff = before.timeIntervalSince1970 - 2
+        return reply.shots
+            .filter { ($0.startedAt ?? $0.createdAt) < cutoff && ($0.durationDs ?? 0) > 0 }
+            .max { ($0.startedAt ?? $0.createdAt) < ($1.startedAt ?? $1.createdAt) }?
+            .durationDs
+    }
+
     @MainActor private static let thumbnails: NSCache<NSURL, UIImage> = {
         let cache = NSCache<NSURL, UIImage>()
         #if os(watchOS)
