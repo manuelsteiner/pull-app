@@ -1192,7 +1192,17 @@ struct OwnedPullControls: View {
                     ZStack {
                         Color.clear
                         if enabled {
-                            Text(holding ? title : idleLabel).font(.footnote.weight(.medium))
+                            // Double tap (Series 9, Ultra 2 and later) runs the watch's primary action:
+                            // this visible label. Touches go to the hold surface above it.
+                            Button {
+                                WKInterfaceDevice.current().play(command == .stop ? .stop : .start)
+                                sendCommand()
+                            } label: {
+                                Text(holding ? title : idleLabel).font(.footnote.weight(.medium))
+                            }
+                            .buttonStyle(.plain)
+                            .handGestureShortcut(.primaryAction)
+                            .accessibilityLabel(title)
                         } else {
                             startActionContext.font(.caption2)
                         }

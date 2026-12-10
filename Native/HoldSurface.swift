@@ -90,17 +90,6 @@ struct HoldSurface<Label: View>: View {
         }
         .onChange(of: swiping) { _, active in swipeChanged?(active) }
         .onChange(of: touching) { _, active in if !active { release() } }
-        // Double tap (Series 9, Ultra 2 and later) fires the watch's primary action, which is this button.
-        .background {
-            if enabled {
-                Button(stopping ? "Stop" : "Start", action: doubleTapped)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.clear)
-                    .frame(width: 1, height: 1)
-                    .handGestureShortcut(.primaryAction)
-                    .accessibilityHidden(true)
-            }
-        }
         #else
         return content.gesture(HoldTouch(
             began: { begin(at: .zero) },
@@ -111,13 +100,6 @@ struct HoldSurface<Label: View>: View {
     }
 
     #if os(watchOS)
-    private func doubleTapped() {
-        guard enabled, scenePhase == .active else { return }
-        interrupt()
-        WKInterfaceDevice.current().play(stopping ? .stop : .start)
-        action()
-    }
-
     private var watchTouch: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($touching) { _, state, _ in state = true }
