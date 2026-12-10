@@ -11,16 +11,10 @@ private extension View {
         } else {
             toolbarTitleDisplayMode(.inline)
                 .toolbar {
-                    if #available(iOS 26, *) {
-                        ToolbarItem(placement: .topBarLeading) {
-                            libraryToolbarHeading(title)
-                        }
-                        .sharedBackgroundVisibility(.hidden)
-                    } else {
-                        ToolbarItem(placement: .topBarLeading) {
-                            libraryToolbarHeading(title)
-                        }
+                    ToolbarItem(placement: .topBarLeading) {
+                        libraryToolbarHeading(title)
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
         }
     }
@@ -493,7 +487,7 @@ struct WebShotUndo: View {
                         Button("Undo", systemImage: "arrow.uturn.backward") {
                             Task { await library.restoreLastDeletedShot() }
                         }
-                        .pullGlassButton(fallback: PullSecondaryActionStyle())
+                        .pullGlassButton()
                     }
                 }
                 if let error = library.restoreError { Text(error).font(.footnote).foregroundStyle(Palette.muted) }

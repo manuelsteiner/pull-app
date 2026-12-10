@@ -10,24 +10,6 @@ struct PullPairingPresentation: Identifiable {
     let step: PullPairingStep
 }
 
-struct PullPrimaryActionStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    var loading = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundStyle(Palette.background)
-            .tint(Palette.background)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .background((isEnabled && !configuration.isPressed) || loading ? Palette.text : Palette.muted,
-                        in: Capsule())
-            .contentShape(Capsule())
-    }
-}
-
 struct PullPairingChoices: View {
     let select: (PullPairingStep) -> Void
 
@@ -37,7 +19,7 @@ struct PullPairingChoices: View {
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
             Button("Scan pairing QR", systemImage: "qrcode.viewfinder") { select(.scan) }
-                .pullProminentGlassButton(fallback: PullPrimaryActionStyle())
+                .pullProminentGlassButton()
             Button("Enter code manually") { select(.manual) }
                 .buttonStyle(.plain)
                 .padding(.vertical, 8)
@@ -96,7 +78,7 @@ struct PullPairingView: View {
                             .submitLabel(.continue)
                             .onSubmit(review)
                         Button("Review pairing", action: review)
-                            .pullProminentGlassButton(fallback: PullPrimaryActionStyle())
+                            .pullProminentGlassButton()
                             .disabled(host.isEmpty || code.isEmpty)
                         if let message { Text(message).foregroundStyle(Palette.muted) }
                     }
@@ -157,7 +139,7 @@ struct PullPairingView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .pullProminentGlassButton(fallback: PullPrimaryActionStyle(loading: task != nil))
+                .pullProminentGlassButton()
                 if let message { Text(message).foregroundStyle(Palette.muted) }
                 Button("Scan another QR") { change(to: .scan) }
                 Button("Enter code manually") {

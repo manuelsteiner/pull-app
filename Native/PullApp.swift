@@ -202,21 +202,12 @@ private struct PullRoot: View {
         .padding(24)
     }
 
-    @ViewBuilder private var compactTabs: some View {
-        if #available(iOS 26, *) {
-            TabView(selection: $tab) {
-                Tab("Pull", image: "PullTabMark", value: PullTab.pull) { pullContent(visible: tab == .pull) }
-                Tab("Beans", image: "BeanBag", value: PullTab.beans) { beansContent }
-                Tab("Shots", systemImage: "drop", value: PullTab.shots) { historyContent }
-                Tab("Settings", systemImage: "slider.horizontal.3", value: PullTab.settings) { settingsContent }
-            }
-        } else {
-            TabView(selection: $tab) {
-                pullContent(visible: tab == .pull).tabItem { Label("Pull", image: "PullTabMark") }.tag(PullTab.pull)
-                beansContent.tabItem { Label("Beans", image: "BeanBag") }.tag(PullTab.beans)
-                historyContent.tabItem { Label("Shots", systemImage: "drop") }.tag(PullTab.shots)
-                settingsContent.tabItem { Label("Settings", systemImage: "slider.horizontal.3") }.tag(PullTab.settings)
-            }
+    private var compactTabs: some View {
+        TabView(selection: $tab) {
+            Tab("Pull", image: "PullTabMark", value: PullTab.pull) { pullContent(visible: tab == .pull) }
+            Tab("Beans", image: "BeanBag", value: PullTab.beans) { beansContent }
+            Tab("Shots", systemImage: "drop", value: PullTab.shots) { historyContent }
+            Tab("Settings", systemImage: "slider.horizontal.3", value: PullTab.settings) { settingsContent }
         }
     }
 

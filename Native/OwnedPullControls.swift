@@ -253,6 +253,11 @@ struct OwnedPullControls: View {
         .foregroundStyle(dimmed ? Palette.muted : Palette.text)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(iOS)
+        .overlay {
+            if running, cleaningScreen == nil, observer.externalCleaning?.active != true { liveCurve }
+        }
+        #endif
         .background(Palette.background)
         .onChange(of: artworkRoster, initial: true) { _, roster in
             guard cleaningMachineID == nil, !roster.isEmpty else { return }
@@ -1018,9 +1023,6 @@ struct OwnedPullControls: View {
                 } else if observer.awaitingCommandConfirmation {
                     Text(observer.connection).font(.caption2).foregroundStyle(Palette.muted)
                 }
-                #if os(iOS)
-                liveCurve
-                #endif
                 Spacer(minLength: 0)
             }
         }
@@ -1042,13 +1044,13 @@ struct OwnedPullControls: View {
                                 back: observer.acknowledgeResult) {
             if observer.storageFailed {
                 Button("Retry saving", action: observer.savePendingCapture)
-                    .pullGlassButton(fallback: .plain)
+                    .pullGlassButton()
             }
             if let credential, retryNeeded {
                 Button("Sync pending shots") { Task { await observer.outbox.flush(credential) } }
-                    .pullGlassButton(fallback: .plain)
+                    .pullGlassButton()
                 Button("Back to Pull", action: observer.acknowledgeResult)
-                    .pullGlassButton(fallback: .plain)
+                    .pullGlassButton()
             }
         }
         .id(observer.finishedDuration)
@@ -1063,35 +1065,33 @@ struct OwnedPullControls: View {
     }
 
     #if os(iOS)
+    /// The live curve, placed where the done screen's strip will be.
     private var liveCurve: some View {
         let weights = observer.capture.weightSegments
         let rates = ShotCurve.smoothedFlow(for: weights)
-        return VStack(spacing: 5) {
-            if !observer.capture.samples.isEmpty {
-                HStack {
-                    Text("Weight (g)").foregroundStyle(Palette.crema)
-                    Spacer()
-                    Text(rates.last?.isEmpty == false ? "Flow (g/s)" : "Flow unavailable")
-                        .foregroundStyle(Palette.muted)
-                }
-                ShotCurve(segments: weights, label: "Shot weight and flow", flow: rates)
-                    .frame(height: 92)
-                if let sample = observer.capture.samples.last {
-                    HStack {
-                        Text("\(shotTime(sample.point.grams)) g").foregroundStyle(Palette.crema)
-                        Spacer()
-                        if let flow = rates.last?.last {
-                            Text("\(shotTime(flow.gramsPerSecond)) g/s").foregroundStyle(Palette.muted)
+        return GeometryReader { geo in
+            VStack(spacing: 6) {
+                if !observer.capture.samples.isEmpty {
+                    PullLiveCurve(weight: weights, flow: rates)
+                        .frame(width: PullCurveStrip.size.width, height: PullCurveStrip.size.height)
+                    if let sample = observer.capture.samples.last {
+                        HStack {
+                            Text("\(shotTime(sample.point.grams)) g").foregroundStyle(Palette.crema)
+                            Spacer()
+                            Text(rates.last?.last.map { "\(shotTime($0.gramsPerSecond)) g/s" } ?? "Flow unavailable")
+                                .foregroundStyle(Palette.muted)
                         }
+                        .frame(width: PullCurveStrip.size.width)
                     }
+                } else if observer.capture.isCapturing {
+                    Text("Waiting for scale samples").foregroundStyle(Palette.muted)
                 }
-            } else if observer.capture.isCapturing {
-                Text("Waiting for scale samples")
-                    .foregroundStyle(Palette.muted)
             }
+            .font(.caption2.monospacedDigit())
+            .frame(width: geo.size.width)
+            .padding(.top, geo.size.height / 2 + PullCurveStrip.topFromCentre)
         }
-        .font(.caption2.monospacedDigit())
-        .frame(maxWidth: 280)
+        .allowsHitTesting(false)
     }
     #endif
 
@@ -1228,25 +1228,14 @@ struct PullWatchSettingsButton: View {
     let action: () -> Void
 
     var body: some View {
-        if #available(watchOS 26, *) {
-            Button(action: action) {
-                Image(systemName: "gearshape")
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .tint(Palette.text)
-            .frame(width: 44, height: 44)
-            .accessibilityLabel("Settings")
-        } else {
-            Button(action: action) {
-                Image(systemName: "gearshape")
-                    .padding(.top, 4)
-                    .frame(width: 44, height: 44, alignment: .top)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
+        Button(action: action) {
+            Image(systemName: "gearshape")
         }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .tint(Palette.text)
+        .frame(width: 44, height: 44)
+        .accessibilityLabel("Settings")
     }
 }
 #endif

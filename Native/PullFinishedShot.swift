@@ -64,11 +64,13 @@ struct PullFinishedShot<Actions: View>: View {
                             .foregroundStyle(Palette.muted)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .frame(height: Done.detailsLine)
                             .padding(.horizontal, 12)
                             .rise(t, at: 0.5, reduceMotion: reduceMotion)
                     }
                     savedRow(t)
-                        .padding(.top, details.isEmpty ? 0 : Done.savedGap)
+                        .frame(height: Done.savedLine)
+                        .padding(.top, details.isEmpty ? Done.detailsLine + Done.savedGap : Done.savedGap)
                         .rise(t, at: 0.75, reduceMotion: reduceMotion)
                     if let sub = status.sub {
                         Text(sub)
@@ -131,7 +133,8 @@ struct PullFinishedShot<Actions: View>: View {
                 .font(.system(size: Done.savedSize))
                 .foregroundStyle(status.check.map(color) ?? Palette.muted)
                 .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4), value: status.check)
-                .lineLimit(2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .padding(.horizontal, 12)
     }
@@ -229,6 +232,19 @@ struct PullCountdownDrop: View {
     }
 }
 
+/// Where the done screen's curve strip sits, so the running screen's live
+/// curve can sit in the same place and the curve stays put between the two.
+enum PullCurveStrip {
+    static var size: CGSize { Done.strip }
+    /// From the screen's centre to the strip's top (no sub line).
+    static var topFromCentre: CGFloat {
+        Done.detailsGap - Done.textUp + Done.detailsLine + Done.savedGap + Done.savedLine + Done.stripGap
+    }
+    static var weightStroke: CGFloat { Done.weightStroke }
+    static var flowStroke: CGFloat { Done.flowStroke }
+    static var head: CGFloat { Done.head }
+}
+
 /// Sizes and timings per platform (design/components.md, "Pull curve").
 private enum Done {
     /// The countdown is empty here; the logic goes back to Pull.
@@ -245,7 +261,9 @@ private enum Done {
     static let flowStroke: CGFloat = 1
     static let head: CGFloat = 4
     static let detailsSize: CGFloat = 15
+    static let detailsLine: CGFloat = 19
     static let savedSize: CGFloat = 14
+    static let savedLine: CGFloat = 18
     static let subSize: CGFloat = 12
     static let check: CGFloat = 14
     static let checkGap: CGFloat = 5
@@ -264,7 +282,9 @@ private enum Done {
     static let flowStroke: CGFloat = 1.5
     static let head: CGFloat = 6
     static let detailsSize: CGFloat = 17
+    static let detailsLine: CGFloat = 22
     static let savedSize: CGFloat = 15
+    static let savedLine: CGFloat = 20
     static let subSize: CGFloat = 13
     static let check: CGFloat = 16
     static let checkGap: CGFloat = 7
@@ -320,3 +340,47 @@ private extension View {
         return opacity(p).offset(y: reduceMotion ? 0 : Done.rise * (1 - p))
     }
 }
+
+#if os(iOS)
+/// The running shot's weight and flow, drawn like the done screen's strip and
+/// in its place: weight (crema) over flow (muted), each scaled to its own
+/// maximum so far, a crema dot at the newest weight. The time axis runs to
+/// 35 s and grows with a longer shot.
+struct PullLiveCurve: View {
+    let weight: [[ShotSample]]
+    let flow: [[ShotFlowSample]]
+
+    var body: some View {
+        Canvas { context, size in
+            let inset = PullCurveStrip.head / 2
+            let box = CGRect(x: inset, y: inset, width: size.width - 2 * inset, height: size.height - 2 * inset)
+            let end = max(35, weight.last?.last?.seconds ?? 0)
+            let flowLines = flow.map { $0.map { ShotSample(seconds: $0.seconds, grams: $0.gramsPerSecond) } }
+            let style = { (width: CGFloat) in StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
+            for line in Self.lines(flowLines, in: box, end: end) where line.count > 1 {
+                context.stroke(Path { $0.addLines(line) }, with: .color(Palette.muted), style: style(PullCurveStrip.flowStroke))
+            }
+            let weightLines = Self.lines(weight, in: box, end: end)
+            for line in weightLines where line.count > 1 {
+                context.stroke(Path { $0.addLines(line) }, with: .color(Palette.crema), style: style(PullCurveStrip.weightStroke))
+            }
+            if let head = weightLines.last?.last {
+                context.fill(Path(ellipseIn: CGRect(x: head.x - inset, y: head.y - inset,
+                                                    width: PullCurveStrip.head, height: PullCurveStrip.head)),
+                             with: .color(Palette.crema))
+            }
+        }
+        .accessibilityLabel("Live weight and flow")
+    }
+
+    private static func lines(_ segments: [[ShotSample]], in box: CGRect, end: Double) -> [[CGPoint]] {
+        let maximum = max(segments.flatMap { $0.map(\.grams) }.max() ?? 0, 0.001)
+        return segments.map { segment in
+            segment.map { sample in
+                CGPoint(x: box.minX + box.width * min(sample.seconds / end, 1),
+                        y: box.maxY - box.height * max(0, sample.grams) / maximum)
+            }
+        }
+    }
+}
+#endif
