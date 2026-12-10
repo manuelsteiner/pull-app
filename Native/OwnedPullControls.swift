@@ -265,6 +265,7 @@ struct OwnedPullControls: View {
             ReadyBeanArtwork.shared.preload(priority + roster.filter { !priority.contains($0) })
         }
         .task(id: visit) { await maintainVisit(visit) }
+        .onChange(of: running) { _, now in if now { startComparison() } }
         .task(id: machineVisit) { await monitorTank(machineVisit) }
         .task(id: visit) {
             guard visit.active, let device = visit.device else { return }
@@ -1029,7 +1030,32 @@ struct OwnedPullControls: View {
         .accessibilityIdentifier("pull-running")
     }
 
+    /// The bag's previous shot, for the time's difference late in the
+    /// countdown (hub: Compare pull times). Taken when the shot starts, from
+    /// the cached bean and then a fresh read of it, so it is never this shot.
     @State private var previousShotDuration: Int?
+    @State private var comparisonBeanID: String?
+
+    private func startComparison() {
+        // The bean on screen: a start from here uses it, and the hub pulls
+        // paddle shots with the same shared pick.
+        let id = bean?.id
+        comparisonBeanID = id
+        previousShotDuration = id.flatMap { id in beans.first { $0.id == id }?.lastShotDs }
+        guard let id, let credential else { return }
+        Task {
+            guard let fresh = try? await PullWebAPI.lastShot(credential, beanID: id),
+                  comparisonBeanID == id, running else { return }
+            previousShotDuration = fresh.lastShotDs
+        }
+    }
+
+    /// Only when the shot's bag is the one compared with.
+    private var comparedDuration: Int? {
+        guard let comparisonBeanID, observer.captureOrigin != .unconfirmed else { return nil }
+        if observer.captureOrigin == .local, observer.shotBeanID != comparisonBeanID { return nil }
+        return previousShotDuration
+    }
 
     private var doneScreen: some View {
         let duration = observer.finishedDuration
@@ -1041,7 +1067,7 @@ struct OwnedPullControls: View {
         let trend = showCurve && !dimmed ? duration.flatMap { observer.capture.doneTrend(duration: $0) } : nil
         let retryNeeded = observer.finishedShotSaveStatus == .queued(retryNeeded: true)
         return PullFinishedShot(duration: duration, details: details.joined(separator: ", "),
-                                status: finishedShotStatus, trend: trend, previous: previousShotDuration,
+                                status: finishedShotStatus, trend: trend, previous: comparedDuration,
                                 metricSize: metricSize,
                                 countsDown: !observer.storageFailed && !retryNeeded,
                                 back: observer.acknowledgeResult) {
@@ -1058,15 +1084,6 @@ struct OwnedPullControls: View {
         }
         .id(observer.finishedDuration)
         .accessibilityIdentifier("pull-done")
-        .task(id: observer.finishedDuration) {
-            // The bag's previous shot, for the time's difference late in the
-            // countdown (hub: Settings → Compare pull times). Only a shot this
-            // device started has a known bag.
-            previousShotDuration = nil
-            guard observer.captureOrigin == .local, let credential, let beanID = observer.shotBeanID,
-                  let started = observer.startedShotAt else { return }
-            previousShotDuration = try? await PullWebAPI.previousShotDuration(credential, beanID: beanID, before: started)
-        }
         .task(id: visit.active) {
             guard visit.active, observer.capture.phase == .complete, !observer.storageFailed else { return }
             do { try await Task.sleep(for: .seconds(7.1)) } catch { return }
