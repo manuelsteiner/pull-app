@@ -201,6 +201,25 @@ final class PullWebLibrary {
         return bean
     }
 
+    func rebuyBean(_ id: String, roastDate: String?, session: UUID) async throws -> WebBean {
+        let bean = try await withCredential(session: session) {
+            try await PullWebAPI.rebuyBean($0, id: id, roastDate: roastDate)
+        }
+        guard bean.id != id, bean.archivedAt == nil else { throw PullWebError.invalidResponse }
+        applyBean(bean)
+        return bean
+    }
+
+    /// The New bag toast's Undo: the bag just added goes again (it has no shots yet).
+    func discardNewBag(_ id: String, session: UUID) async throws {
+        try await withCredential(session: session) { try await PullWebAPI.deleteBean($0, id: id) }
+        libraryRevision = UUID()
+        archivedBeans[id] = nil
+        let beans = pullBeans.filter { $0.id != id }
+        if let snapshot { self.snapshot = WebSnapshot(beans: beans, shots: snapshot.shots) }
+        if let credential { cacheBeans(beans, credential: credential) }
+    }
+
     func readArchivedBeans(session: UUID) async throws -> [WebBean] {
         try await withCredential(session: session) { try await PullWebAPI.archivedBeans($0) }
     }

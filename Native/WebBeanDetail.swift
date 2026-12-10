@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 struct WebBeanDetail: View {
     let library: PullWebLibrary
     let summary: WebBean
+    /// Just added as a new bag of this one: shows "New bag added · Undo".
+    var addedFrom: String? = nil
+    @Environment(\.dismiss) private var dismissPage
+    @State private var showsAdded = true
+    @State private var undoing = false
     @State private var detail: WebBean?
     @State private var shots: [WebShot]?
     @State private var detailError: String?
@@ -19,6 +24,9 @@ struct WebBeanDetail: View {
     @State private var working: String?
     @State private var changeError: String?
     @State private var needsReadback = false
+    @State private var buyingNewBag = false
+    @State private var newBag: WebBean?
+    @State private var newBagID: String?
 
     private enum Change {
         case archive(Bool)
@@ -109,12 +117,17 @@ struct WebBeanDetail: View {
                         Text(changeError).foregroundStyle(Palette.muted)
                         if needsReadback { Button("Refresh bean") { reload += 1 } }
                     }
-                    Button(bean.archivedAt == nil ? "Archive bean" : "Unarchive bean",
-                           systemImage: bean.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
-                        confirming = .archive(bean.archivedAt == nil)
+                    HStack(spacing: 10) {
+                        Button("New bag", systemImage: "arrow.triangle.2.circlepath") { buyingNewBag = true }
+                            .pullGlassButton()
+                            .disabled(!canChange)
+                        Button(bean.archivedAt == nil ? "Archive bean" : "Unarchive bean",
+                               systemImage: bean.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
+                            confirming = .archive(bean.archivedAt == nil)
+                        }
+                        .pullGlassButton()
+                        .disabled(!canChange)
                     }
-                    .pullGlassButton()
-                    .disabled(!canChange)
                 }
                 Divider()
                 shotHistory
@@ -155,6 +168,25 @@ struct WebBeanDetail: View {
         }
         .sheet(isPresented: $editing) {
             if let detail { WebBeanEditor(library: library, bean: detail) { self.detail = $0 } }
+        }
+        .sheet(isPresented: $buyingNewBag) {
+            WebNewBagSheet(library: library, bean: bean) { added in
+                newBag = added
+                newBagID = added.id
+            }
+        }
+        .navigationDestination(item: $newBagID) { _ in
+            if let newBag { WebBeanDetail(library: library, summary: newBag, addedFrom: summary.id) }
+        }
+        .overlay(alignment: .bottom) {
+            if addedFrom != nil, showsAdded {
+                NewBagToast(undo: undoNewBag, busy: undoing)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task {
+                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                        if !undoing { withAnimation { showsAdded = false } }
+                    }
+            }
         }
         .task(id: reload) {
             await load()
@@ -206,6 +238,24 @@ struct WebBeanDetail: View {
                     .disabled(!canChange)
                 Text("Choose a transparent PNG or WebP for the cutout.")
                     .font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private func undoNewBag() {
+        let session = library.sessionID
+        undoing = true
+        changeError = nil
+        Task {
+            defer { undoing = false }
+            do {
+                try await library.discardNewBag(summary.id, session: session)
+                dismissPage()
+            } catch {
+                if session == library.sessionID {
+                    showsAdded = false
+                    changeError = PullWebError.message(error)
+                }
             }
         }
     }
@@ -618,5 +668,159 @@ func recipeTenths(_ input: String, range: ClosedRange<Int>, label: String) throw
 
 extension String {
     fileprivate var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+#endif
+
+#if os(iOS)
+/// "New bag" (Pull Web's rebuy, `pull-ui/src/app/beans/bean_id.rs`): a copy
+/// of this coffee, photos and hub image too, with the roast date picked here.
+/// Quick days set the date; "Not known yet" leaves it empty. The old bag
+/// stays open, since sometimes both are; finish it separately.
+struct WebNewBagSheet: View {
+    let library: PullWebLibrary
+    let bean: WebBean
+    let added: (WebBean) -> Void
+    @Environment(\.dismiss) private var dismiss
+    /// nil: not known yet.
+    @State private var roasted: Date? = Calendar.current.startOfDay(for: .now)
+    @State private var saving = false
+    @State private var error: String?
+
+    private enum Quick: Hashable { case daysAgo(Int), unknown }
+    private static let quick: [(label: String, value: Quick)] = [
+        ("Today", .daysAgo(0)), ("Yesterday", .daysAgo(1)), ("2 days ago", .daysAgo(2)), ("Not known yet", .unknown),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Roasted", selection: Binding(
+                        get: { roasted ?? today },
+                        set: { roasted = Calendar.current.startOfDay(for: $0) }
+                    ), in: ...Date.now, displayedComponents: .date)
+                    .foregroundStyle(roasted == nil ? Palette.muted : Palette.text)
+                    quickDays
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let rest = restPreview { Text(rest) }
+                        Text("Copies the name, roaster, recipe, photos and hub image.")
+                    }
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(Palette.muted) }
+                }
+            }
+            .navigationTitle("New bag of \(bean.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving { ProgressView() } else { Button("Add bag", systemImage: "checkmark", action: save) }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(saving)
+    }
+
+    private var quickDays: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+            ForEach(Self.quick, id: \.value) { quick in
+                let pressed = isSelected(quick.value)
+                Button(quick.label) { select(quick.value) }
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .foregroundStyle(pressed ? Palette.background : Palette.text)
+                    .background(pressed ? Palette.text : Palette.line.opacity(0.6), in: Capsule())
+                    .contentShape(Capsule())
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .accessibilityAddTraits(pressed ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Quick dates")
+    }
+
+    private var today: Date { Calendar.current.startOfDay(for: .now) }
+
+    private func day(_ back: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: -back, to: today) ?? today
+    }
+
+    private func isSelected(_ quick: Quick) -> Bool {
+        switch quick {
+        case .unknown: roasted == nil
+        case .daysAgo(let n): roasted.map { Calendar.current.isDate($0, inSameDayAs: day(n)) } ?? false
+        }
+    }
+
+    private func select(_ quick: Quick) {
+        switch quick {
+        case .unknown: roasted = nil
+        case .daysAgo(let n): roasted = day(n)
+        }
+    }
+
+    /// What the date means for resting, as Pull Web says it:
+    /// "Resting, ready from 16 Dec · best until 23 Dec".
+    private var restPreview: String? {
+        guard let window = bean.restDays, window.count == 2 else { return nil }
+        guard let roasted else { return "No roast date yet: the resting count starts once you add it." }
+        let calendar = Calendar.current
+        let ready = calendar.date(byAdding: .day, value: window[0], to: roasted) ?? roasted
+        let until = calendar.date(byAdding: .day, value: window[1], to: roasted) ?? roasted
+        let short = { (date: Date) in date.formatted(.dateTime.day().month(.abbreviated)) }
+        if today < ready { return "Resting, ready from \(short(ready)) · best until \(short(until))" }
+        if today <= until { return "In its window, best until \(short(until))" }
+        return "Past its best since \(short(calendar.date(byAdding: .day, value: 1, to: until) ?? until))"
+    }
+
+    private func save() {
+        let date = roasted.map { date -> String in
+            let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        }
+        let session = library.sessionID
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                let bean = try await library.rebuyBean(bean.id, roastDate: date, session: session)
+                dismiss()
+                added(bean)
+            } catch {
+                if session == library.sessionID { self.error = PullWebError.message(error) }
+            }
+        }
+    }
+}
+
+/// "New bag added · Undo" on the new bag's page, as on Pull Web.
+private struct NewBagToast: View {
+    let undo: () -> Void
+    let busy: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("New bag added")
+            if busy { ProgressView() } else {
+                Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
+                    .pullGlassButton()
+            }
+        }
+        .font(.subheadline)
+        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 6)
+        .glassEffect(.regular, in: Capsule())
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .contain)
+    }
 }
 #endif

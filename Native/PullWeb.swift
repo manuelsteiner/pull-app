@@ -370,6 +370,19 @@ struct PullWebAPI {
                           token: credential.token, method: archived ? "POST" : "DELETE")
     }
 
+    /// A new bag of the same coffee (Pull Web's "New bag"): a copy, photos and
+    /// cutout too, with this roast date (nil: not known yet).
+    static func rebuyBean(_ credential: PullWebCredential, id: String, roastDate: String?) async throws -> WebBean {
+        let body = try JSONSerialization.data(withJSONObject: ["roast_date": roastDate as Any? ?? NSNull()])
+        return try await request(origin: credential.origin, path: ["beans", try recordID(id), "rebuy"],
+                                 token: credential.token, body: body, method: "POST")
+    }
+
+    /// Only a bean without shots; with shots Pull Web answers 409 (archive instead).
+    static func deleteBean(_ credential: PullWebCredential, id: String) async throws {
+        try await removeRecord(credential, path: ["beans", try recordID(id)], method: "DELETE")
+    }
+
     static func uploadBeanPhoto(_ credential: PullWebCredential, id: String, data: Data, cutout: Bool) async throws -> String? {
         struct Reply: Decodable { let warning: String? }
         let boundary = UUID().uuidString
