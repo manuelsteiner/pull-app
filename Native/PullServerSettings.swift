@@ -172,6 +172,22 @@ private struct PullSettingsInventory: View {
                         ForEach(entries) { hub in
                             NavigationLink {
                                 List {
+                                    if let battery = hub.battery, let text = battery.text {
+                                        Section {
+                                            LabeledContent {
+                                                HStack(spacing: 6) {
+                                                    Image(systemName: battery.symbol).accessibilityHidden(true)
+                                                    Text(text)
+                                                    // Offline: the reading is from its last check-in.
+                                                    if hub.online == false, let at = battery.at, at > 0 {
+                                                        Text("· \(Date(timeIntervalSince1970: at), style: .relative) ago")
+                                                            .foregroundStyle(Palette.muted)
+                                                    }
+                                                }
+                                                .foregroundStyle(battery.low ? Palette.amber : Palette.muted)
+                                            } label: { Text("Battery") }
+                                        }
+                                    }
                                     WebHubNextBean(library: library, hubID: hub.id)
                                     Button("Edit hub", systemImage: "pencil") {
                                         editor = WebInventoryDraft(resource: .hub, entry: hub)
@@ -268,7 +284,18 @@ private struct PullSettingsInventory: View {
                 entry.defaultForNew == true ? "Default" : nil,
                 entry.setting.flatMap { $0.isEmpty ? nil : $0 }
             ].compactMap { $0 }
-            if !tags.isEmpty { Text(tags.joined(separator: " · ")).font(.footnote).foregroundStyle(Palette.muted) }
+            if !tags.isEmpty || entry.battery?.text != nil {
+                HStack(spacing: 0) {
+                    Text(tags.joined(separator: " · "))
+                    if let battery = entry.battery, let text = battery.text {
+                        Text(tags.isEmpty ? "" : " · ")
+                        Label(battery.low ? "Battery \(text)" : text, systemImage: battery.symbol)
+                            .labelStyle(.titleAndIcon)
+                            .foregroundStyle(battery.low ? Palette.amber : Palette.muted)
+                    }
+                }
+                .font(.footnote).foregroundStyle(Palette.muted)
+            }
             if let at = entry.lastSeenAt, at > 0 {
                 Text("Last seen \(Date(timeIntervalSince1970: at), style: .relative) ago")
                     .font(.footnote).foregroundStyle(Palette.muted)

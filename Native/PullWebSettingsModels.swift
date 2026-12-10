@@ -165,6 +165,42 @@ struct WebSettingsRoster: Decodable {
         let defaultForNew: Bool?
         let setting: String?
         let note: String?
+        /// A hub's last battery report (firmware 0.1.62 on); nil before the first.
+        let battery: HubBattery?
+    }
+
+    /// As Pull Web words it (`pull-ui/src/ui.rs`, `battery_text`, `battery_low`).
+    struct HubBattery: Decodable {
+        let percent: Int?
+        let power: String?
+        let at: TimeInterval?
+
+        /// "73%", "73%, charging", "100%, on USB"; nil with nothing to say.
+        var text: String? {
+            switch (percent, power) {
+            case let (p?, "charging"): "\(p)%, charging"
+            case let (p?, "charged"): "\(p)%, on USB"
+            case let (p?, _): "\(p)%"
+            case (nil, "charging"): "Charging"
+            case (nil, "charged"): "On USB"
+            default: nil
+            }
+        }
+
+        /// The hub's own warning: on battery at 15 % or less.
+        var low: Bool { (percent ?? 100) <= 15 && (power == nil || power == "battery") }
+
+        var symbol: String {
+            if power == "charging" { return "battery.100percent.bolt" }
+            if power == "charged" { return "powerplug" }
+            switch percent ?? 0 {
+            case ...15: return "battery.0percent"
+            case ...40: return "battery.25percent"
+            case ...65: return "battery.50percent"
+            case ...90: return "battery.75percent"
+            default: return "battery.100percent"
+            }
+        }
     }
     let devices: [Entry]?
     let hubs: [Entry]?

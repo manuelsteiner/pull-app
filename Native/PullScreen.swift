@@ -26,6 +26,8 @@ enum Palette {
     static let dim = srgb(dark: 0x5F5C57, light: 0x8F897F)
     /// The empty countdown drop under its outline.
     static let track = srgb(dark: 0x1F1E1D, light: 0xE6E1D7)
+    /// Problems only (design/tokens.md).
+    static let amber = srgb(dark: 0xE3A65B, light: 0xA85F16)
 
     private static func srgb(_ hex: Int) -> Color {
         Color(
