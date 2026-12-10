@@ -20,8 +20,13 @@ enum Palette {
     static let crema = Color("Crema")
     static let line = Color("Hairline")
     #endif
+    /// Confirmed by the other side: saved on the server (design/tokens.md).
+    static let green = srgb(dark: 0xA9C9A4, light: 0x4C7547)
+    /// Notes you can skip: "Syncs when the server is back".
+    static let dim = srgb(dark: 0x5F5C57, light: 0x8F897F)
+    /// The empty countdown drop under its outline.
+    static let track = srgb(dark: 0x1F1E1D, light: 0xE6E1D7)
 
-    #if os(watchOS)
     private static func srgb(_ hex: Int) -> Color {
         Color(
             red: Double((hex >> 16) & 255) / 255,
@@ -29,7 +34,14 @@ enum Palette {
             blue: Double(hex & 255) / 255
         )
     }
-    #endif
+
+    private static func srgb(dark: Int, light: Int) -> Color {
+        #if os(watchOS)
+        srgb(dark)
+        #else
+        Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(srgb(dark)) : UIColor(srgb(light)) })
+        #endif
+    }
 }
 
 #if os(watchOS)
@@ -72,68 +84,6 @@ struct PullMetric: View {
 
 func shotTime(_ seconds: Double, digits: Int = 1) -> String {
     seconds.formatted(.number.precision(.fractionLength(digits)))
-}
-
-enum ShotSaveCheck {
-    case local, server
-}
-
-struct PullFinishedShot<Actions: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let duration: Int?
-    let yield: String
-    let status: String
-    var saveCheck: ShotSaveCheck? = nil
-    let trend: ShotTrend?
-    let metricSize: CGFloat
-    let plotSize: CGSize
-    @ViewBuilder let actions: () -> Actions
-
-    var body: some View {
-        VStack(spacing: 5) {
-            Spacer(minLength: 0)
-            PullMetric(value: duration.map { shotTime(Double($0) / 10) } ?? "—", unit: "s", size: metricSize)
-            Text(yield).lineLimit(2)
-            HStack(spacing: 6) {
-                if let saveCheck {
-                    Path { path in
-                        path.move(to: CGPoint(x: 3, y: 8.5))
-                        path.addLine(to: CGPoint(x: 6.5, y: 12))
-                        path.addLine(to: CGPoint(x: 13, y: 4.5))
-                    }
-                    .stroke(checkColor(saveCheck), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                    .frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
-                }
-                Text(status)
-                    .font(.caption2)
-                    .foregroundStyle(saveCheck.map(checkColor) ?? Palette.muted)
-                    .lineLimit(2)
-            }
-            if let trend {
-                ShotCurve(segments: [trend.weight], label: "Shot weight and flow trend",
-                          flow: [trend.flow.map { ShotFlowSample(seconds: $0.seconds, gramsPerSecond: $0.grams) }],
-                          solidFlow: true)
-                    .frame(maxWidth: plotSize.width)
-                    .frame(height: plotSize.height)
-                    .padding(.top, 5)
-            }
-            Spacer(minLength: 0)
-            actions()
-        }
-        .font(.footnote)
-        .padding(.bottom, 7)
-    }
-
-    private func checkColor(_ check: ShotSaveCheck) -> Color {
-        switch check {
-        case .local: Palette.muted
-        case .server:
-            colorScheme == .dark
-                ? Color(red: 169.0 / 255, green: 201.0 / 255, blue: 164.0 / 255)
-                : Color(red: 0.30, green: 0.43, blue: 0.28)
-        }
-    }
 }
 
 struct ShotFlowSample {

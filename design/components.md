@@ -247,8 +247,8 @@ other device only shows the run.
 | Hub or paddle | Server offline | `Muted` check, "Saved on hub" | "Syncs when the server is back" |
 
 With the pull curve (next section) the time lifts 95 pt instead of 51, the
-details, saved row and sub line sit 44 pt higher, the strip goes 14 pt under
-the last of them, and the rating drops sit 20 pt under the strip.
+details, saved row and sub line sit 44 pt higher, the strip goes 28 pt under
+the last of them (14 in the mockup; doubled so the curve reads apart from the texts), and the rating drops sit 20 pt under the strip.
 
 "Saved on hub" is the firmware's wording (`done.rs:280`); the mockup writes
 "Saved on the hub". The check draws in muted either way and turns green in

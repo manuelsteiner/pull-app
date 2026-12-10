@@ -1029,36 +1029,33 @@ struct OwnedPullControls: View {
 
     private var doneScreen: some View {
         let duration = observer.finishedDuration
-        let yield: String
+        var details: [String] = []
         if case let .measured(weight) = observer.capture.finalYield {
-            yield = [shotTime(Double(weight) / 10) + " g", observer.captureOrigin == .local ? shotBeanName : nil]
-                .compactMap { $0 }.joined(separator: ", ")
-        } else {
-            yield = "Final yield unavailable"
+            details.append(shotTime(Double(weight) / 10) + " g")
         }
+        if observer.captureOrigin == .local, let shotBeanName { details.append(shotBeanName) }
         let trend = showCurve && !dimmed ? duration.flatMap { observer.capture.doneTrend(duration: $0) } : nil
-        #if os(watchOS)
-        let plotSize = CGSize(width: 180, height: 44)
-        #else
-        let plotSize = CGSize(width: 320, height: 82)
-        #endif
-        let result = finishedShotStatus
-        return PullFinishedShot(duration: duration, yield: yield, status: result.message, saveCheck: result.check,
-                                trend: trend, metricSize: metricSize, plotSize: plotSize) {
+        let retryNeeded = observer.finishedShotSaveStatus == .queued(retryNeeded: true)
+        return PullFinishedShot(duration: duration, details: details.joined(separator: ", "),
+                                status: finishedShotStatus, trend: trend, metricSize: metricSize,
+                                countsDown: !observer.storageFailed && !retryNeeded,
+                                back: observer.acknowledgeResult) {
             if observer.storageFailed {
-                Button("Retry saving", action: observer.savePendingCapture).buttonStyle(.plain)
-            } else {
-                Button("Back to Pull", action: observer.acknowledgeResult).buttonStyle(.plain)
+                Button("Retry saving", action: observer.savePendingCapture)
+                    .pullGlassButton(fallback: .plain)
             }
-            if let credential, observer.finishedShotSaveStatus == .queued(retryNeeded: true) {
+            if let credential, retryNeeded {
                 Button("Sync pending shots") { Task { await observer.outbox.flush(credential) } }
-                    .buttonStyle(.plain)
+                    .pullGlassButton(fallback: .plain)
+                Button("Back to Pull", action: observer.acknowledgeResult)
+                    .pullGlassButton(fallback: .plain)
             }
         }
+        .id(observer.finishedDuration)
         .accessibilityIdentifier("pull-done")
         .task(id: visit.active) {
             guard visit.active, observer.capture.phase == .complete, !observer.storageFailed else { return }
-            do { try await Task.sleep(for: .seconds(7.2)) } catch { return }
+            do { try await Task.sleep(for: .seconds(7.1)) } catch { return }
             if observer.finishedShotSaveStatus != .queued(retryNeeded: true) {
                 observer.acknowledgeResult()
             }
@@ -1098,21 +1095,28 @@ struct OwnedPullControls: View {
     }
     #endif
 
-    private var finishedShotStatus: (message: String, check: ShotSaveCheck?) {
-        if observer.storageFailed { return ("Couldn’t save shot on this device.", nil) }
-        if observer.capture.phase == .interrupted { return (observer.connection, nil) }
+    /// The saved row (design/components.md, "Saved row states"): whoever
+    /// started the shot saves it, and the check turns green when the server has it.
+    private var finishedShotStatus: PullDoneStatus {
+        #if os(watchOS)
+        let device = "this watch"
+        #else
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "this iPad" : "this phone"
+        #endif
+        if observer.storageFailed { return PullDoneStatus(text: "Couldn’t save the shot on \(device)") }
+        if observer.capture.phase == .interrupted { return PullDoneStatus(text: observer.connection) }
         switch observer.captureOrigin {
         case .local:
             switch observer.finishedShotSaveStatus {
-            case .queued(let retryNeeded):
-                return (retryNeeded ? "Saved on this device. Sync failed." : "Saved on this device", .local)
+            case .queued(retryNeeded: true):
+                return PullDoneStatus(check: .local, text: "Saved on \(device)", sub: "Syncs when the server is back")
+            case .queued(retryNeeded: false), nil:
+                return PullDoneStatus(check: .local, text: "Saving")
             case .saved(let withoutCurve):
-                return (withoutCurve ? "Shot saved. Pull Web did not accept the curve." : "Saved to Pull Web", .server)
-            case nil:
-                return (observer.connection, nil)
+                return PullDoneStatus(check: .server, text: "Saved", sub: withoutCurve ? "Pull Web did not take the curve" : nil)
             }
-        case .unconfirmed: return ("Ownership unconfirmed", nil)
-        case .external, .none: return ("Observed on this device", nil)
+        case .unconfirmed: return PullDoneStatus(text: "Ownership unconfirmed")
+        case .external, .none: return PullDoneStatus(check: .local, text: "The hub saves it")
         }
     }
 
