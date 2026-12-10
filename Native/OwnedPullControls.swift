@@ -1259,10 +1259,13 @@ struct PullWatchSettingsButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "gearshape")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Palette.text)
+                .frame(width: 34, height: 34)
+                .contentShape(.circle)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .tint(Palette.text)
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
         .frame(width: 44, height: 44)
         .accessibilityLabel("Settings")
     }
