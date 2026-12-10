@@ -1224,14 +1224,25 @@ struct PullWatchSettingsButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "gearshape")
-                .padding(.top, 4)
-                .frame(width: 44, height: 44, alignment: .top)
-                .contentShape(Rectangle())
+        if #available(watchOS 26, *) {
+            Button(action: action) {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .tint(Palette.text)
+            .frame(width: 44, height: 44)
+            .accessibilityLabel("Settings")
+        } else {
+            Button(action: action) {
+                Image(systemName: "gearshape")
+                    .padding(.top, 4)
+                    .frame(width: 44, height: 44, alignment: .top)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Settings")
     }
 }
 #endif

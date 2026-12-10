@@ -493,7 +493,7 @@ struct WebShotUndo: View {
                         Button("Undo", systemImage: "arrow.uturn.backward") {
                             Task { await library.restoreLastDeletedShot() }
                         }
-                        .buttonStyle(PullSecondaryActionStyle())
+                        .pullGlassButton(fallback: PullSecondaryActionStyle())
                     }
                 }
                 if let error = library.restoreError { Text(error).font(.footnote).foregroundStyle(Palette.muted) }

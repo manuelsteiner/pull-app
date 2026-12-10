@@ -32,7 +32,7 @@ struct PullQRScanner: View {
                 }
             }
             Button("Enter code manually", action: manual)
-                .buttonStyle(.bordered)
+                .pullGlassButton(fallback: .bordered)
                 .controlSize(.large)
         }
         .multilineTextAlignment(.center)

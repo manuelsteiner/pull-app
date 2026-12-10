@@ -37,7 +37,7 @@ struct PullPairingChoices: View {
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
             Button("Scan pairing QR", systemImage: "qrcode.viewfinder") { select(.scan) }
-                .buttonStyle(PullPrimaryActionStyle())
+                .pullProminentGlassButton(fallback: PullPrimaryActionStyle())
             Button("Enter code manually") { select(.manual) }
                 .buttonStyle(.plain)
                 .padding(.vertical, 8)
@@ -96,7 +96,7 @@ struct PullPairingView: View {
                             .submitLabel(.continue)
                             .onSubmit(review)
                         Button("Review pairing", action: review)
-                            .buttonStyle(PullPrimaryActionStyle())
+                            .pullProminentGlassButton(fallback: PullPrimaryActionStyle())
                             .disabled(host.isEmpty || code.isEmpty)
                         if let message { Text(message).foregroundStyle(Palette.muted) }
                     }
@@ -152,12 +152,12 @@ struct PullPairingView: View {
                     pair(request)
                 } label: {
                     HStack(spacing: 8) {
-                        if task != nil { ProgressView().accessibilityHidden(true) }
+                        if task != nil { ProgressView().tint(Palette.background).accessibilityHidden(true) }
                         Text(task != nil ? "Pairing…" : library.credential == nil ? "Pair this device" : "Replace pairing")
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(PullPrimaryActionStyle(loading: task != nil))
+                .pullProminentGlassButton(fallback: PullPrimaryActionStyle(loading: task != nil))
                 if let message { Text(message).foregroundStyle(Palette.muted) }
                 Button("Scan another QR") { change(to: .scan) }
                 Button("Enter code manually") {

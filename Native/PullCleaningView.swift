@@ -84,7 +84,7 @@ struct PullCleaningView: View {
                     .buttonStyle(.plain)
                     Divider()
                 }
-                Button("Back", action: close).buttonStyle(.plain).foregroundStyle(Palette.crema)
+                Button("Back", action: close).pullGlassButton(tint: Palette.crema, fallback: .plain).foregroundStyle(Palette.crema)
             }
         }
     }
@@ -103,7 +103,7 @@ struct PullCleaningView: View {
                 observer.dismissCommandFeedback()
                 selection = nil
             }
-            .buttonStyle(.plain)
+            .pullGlassButton(tint: Palette.crema, fallback: .plain)
             .foregroundStyle(Palette.crema)
             hold(.start(program), title: "Hold to start", enabled: startEnabled) {
                 VStack(spacing: 6) {
@@ -175,7 +175,7 @@ struct PullCleaningView: View {
                 Button("Done", action: close).foregroundStyle(Palette.crema)
             }
         }
-        .buttonStyle(.plain)
+        .pullGlassButton(tint: Palette.crema, fallback: .plain)
     }
 
     private func hold<Content: View>(_ action: Confirmation, title: String, enabled: Bool,

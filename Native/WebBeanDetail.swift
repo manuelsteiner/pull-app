@@ -113,7 +113,7 @@ struct WebBeanDetail: View {
                            systemImage: bean.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
                         confirming = .archive(bean.archivedAt == nil)
                     }
-                    .buttonStyle(PullSecondaryActionStyle())
+                    .pullGlassButton(fallback: PullSecondaryActionStyle())
                     .disabled(!canChange)
                 }
                 Divider()
