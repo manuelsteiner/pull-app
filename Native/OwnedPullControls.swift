@@ -220,6 +220,10 @@ struct OwnedPullControls: View {
         if cleaningMachineID != nil { dismiss() }
     }
 
+    private var readyShown: Bool {
+        cleaningScreen == nil && observer.externalCleaning?.active != true && !running && !result
+    }
+
     private var controlContent: some View {
         Group {
             if let screen = cleaningScreen {
@@ -233,12 +237,8 @@ struct OwnedPullControls: View {
             } else {
                 VStack(spacing: 0) {
                     #if os(watchOS)
-                    if let openSettings {
-                        WatchReadyHeader {
-                            PullWatchSettingsButton(action: openSettings)
-                        } status: {
-                            statusRow
-                        }
+                    if openSettings != nil {
+                        WatchReadyHeader { EmptyView() } status: { statusRow }
                     }
                     #endif
                     if case let .standby(current) = micraStatus {
@@ -247,12 +247,25 @@ struct OwnedPullControls: View {
                         readyScreen
                     }
                 }
+                #if os(watchOS)
+                .offset(y: openSettings == nil ? 0 : -WatchReadyLayout.toolbarDrop)
+                .toolbar {
+                    if let openSettings {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Settings", systemImage: "gearshape", action: openSettings)
+                        }
+                    }
+                }
+                #endif
             }
         }
         .multilineTextAlignment(.center)
         .foregroundStyle(dimmed ? Palette.muted : Palette.text)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(watchOS)
+        .toolbarVisibility(openSettings != nil && readyShown ? .visible : .hidden, for: .navigationBar)
+        #endif
         #if os(iOS)
         .overlay {
             if running, cleaningScreen == nil, observer.externalCleaning?.active != true { liveCurve }
@@ -1251,26 +1264,6 @@ struct OwnedPullControls: View {
         #endif
     }
 }
-
-#if os(watchOS)
-struct PullWatchSettingsButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Palette.text)
-                .frame(width: 34, height: 34)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .frame(width: 44, height: 44)
-        .accessibilityLabel("Settings")
-    }
-}
-#endif
 
 #if os(iOS)
 @MainActor private final class PullFeedback {

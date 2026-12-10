@@ -149,6 +149,10 @@ private struct PullRoot: View {
 
     #if os(watchOS)
     private var watchScreen: some View {
+        NavigationStack { watchControls }
+    }
+
+    private var watchControls: some View {
         OwnedPullControls(observer: ownedObserver, credential: WatchPairingLink.shared.inbox.credential,
                           beans: watchBeans.filter { !$0.frozenNow }, visible: !showingWatchSettings && !wakeVisible,
                           openSettings: {

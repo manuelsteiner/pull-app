@@ -7,6 +7,8 @@ enum WatchReadyLayout {
     static let dotGap: CGFloat = 10
     static let dotHeight: CGFloat = 4
     static let actionGap: CGFloat = 8
+    /// How far the navigation bar that holds the settings gear pushes the content down.
+    static let toolbarDrop: CGFloat = 5
 }
 
 struct WatchReadyHeader<Settings: View, Status: View>: View {
