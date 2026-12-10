@@ -289,9 +289,11 @@ private struct PullSettingsInventory: View {
                     Text(tags.joined(separator: " · "))
                     if let battery = entry.battery, let text = battery.text {
                         Text(tags.isEmpty ? "" : " · ")
-                        Label(battery.low ? "Battery \(text)" : text, systemImage: battery.symbol)
-                            .labelStyle(.titleAndIcon)
-                            .foregroundStyle(battery.low ? Palette.amber : Palette.muted)
+                        HStack(spacing: 3) {
+                            Image(systemName: battery.symbol).accessibilityHidden(true)
+                            Text(battery.low ? "Battery \(text)" : text)
+                        }
+                        .foregroundStyle(battery.low ? Palette.amber : Palette.muted)
                     }
                 }
                 .font(.footnote).foregroundStyle(Palette.muted)
