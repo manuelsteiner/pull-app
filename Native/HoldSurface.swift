@@ -43,7 +43,7 @@ struct HoldSurface<Label: View>: View {
     }
 
     private var surface: some View {
-        let content = label(fullScreen ? origin != nil : filled)
+        let content = label(filled)
             .background {
                 #if os(watchOS)
                 if fullScreen && enabled {
