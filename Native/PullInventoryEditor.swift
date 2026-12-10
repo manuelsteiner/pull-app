@@ -1,0 +1,130 @@
+#if os(iOS)
+import SwiftUI
+
+struct WebInventoryDraft: Identifiable {
+    enum Resource: String {
+        case hub = "hubs"
+        case grinder = "grinders"
+        case prep = "prep-tools"
+
+        var label: String {
+            switch self {
+            case .hub: "hub"
+            case .grinder: "grinder"
+            case .prep: "prep tool"
+            }
+        }
+    }
+
+    let id = UUID()
+    let resource: Resource
+    let entry: WebSettingsRoster.Entry?
+}
+
+struct WebInventoryEditor: View {
+    let library: PullWebLibrary
+    let session: UUID
+    let draft: WebInventoryDraft
+    let didSave: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var operation = WebSettingsOperation()
+    @State private var name: String
+    @State private var note: String
+    @State private var setting: String
+    @State private var archived: Bool
+    @State private var isDefault: Bool
+
+    init(library: PullWebLibrary, session: UUID, draft: WebInventoryDraft, didSave: @escaping () -> Void) {
+        self.library = library
+        self.session = session
+        self.draft = draft
+        self.didSave = didSave
+        _name = State(initialValue: draft.entry?.name ?? "")
+        _note = State(initialValue: draft.entry?.note ?? "")
+        _setting = State(initialValue: draft.entry?.setting ?? "")
+        _archived = State(initialValue: draft.entry?.archivedAt != nil)
+        _isDefault = State(initialValue: draft.entry?.defaultForNew == true)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                WebSettingsFeedback(operation: operation)
+                TextField("Name", text: $name)
+                if draft.resource == .hub, let hub = draft.entry {
+                    NavigationLink("Machine assignment") {
+                        PullHubMachineAssignment(library: library, session: session, hubID: hub.id, hubName: hub.name)
+                    }
+                }
+                if draft.resource == .prep { TextField("Setting", text: $setting) }
+                if draft.resource != .hub { TextField("Note", text: $note) }
+                if draft.entry != nil && draft.resource != .hub {
+                    Toggle("Archived", isOn: $archived)
+                    if draft.resource == .grinder {
+                        Toggle("Default for new shots", isOn: $isDefault).disabled(archived)
+                    }
+                }
+            }
+            .disabled(operation.busy)
+            .navigationTitle((draft.entry == nil ? "Add " : "Edit ") + draft.resource.label)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(operation.busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(!valid || fields.isEmpty || operation.busy)
+                }
+            }
+        }
+        .interactiveDismissDisabled(operation.busy)
+        .onChange(of: archived) { _, value in
+            if value { isDefault = false }
+        }
+    }
+
+    private var valid: Bool {
+        let prep = draft.resource == .prep
+        return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            name.unicodeScalars.count <= (prep ? 40 : 60) &&
+            note.unicodeScalars.count <= (prep ? 200 : 500) &&
+            setting.unicodeScalars.count <= 40 &&
+            (!prep || [name, setting, note].allSatisfy {
+                $0.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+            })
+    }
+
+    private var fields: [String: Any] {
+        let entry = draft.entry
+        var fields: [String: Any] = [:]
+        if name != entry?.name { fields["name"] = name }
+        if draft.resource != .hub, note != (entry?.note ?? "") { fields["note"] = note }
+        if draft.resource == .prep, setting != (entry?.setting ?? "") { fields["setting"] = setting }
+        if let entry, draft.resource != .hub {
+            if archived != (entry.archivedAt != nil) { fields["archived"] = archived }
+            if draft.resource == .grinder, !archived, isDefault != (entry.defaultForNew == true) {
+                fields["default_for_new"] = isDefault
+            }
+        }
+        return fields
+    }
+
+    private func save() {
+        let fields = fields
+        guard valid, !fields.isEmpty else { return }
+        Task {
+            await operation.run(library, session: session) { credential in
+                let route = draft.resource.rawValue
+                let path = try draft.entry.map { try PullWebAPI.settingsRecordPath(route, id: $0.id) } ?? [route]
+                let saved: WebSettingsRoster.Entry = try await PullWebAPI.updateSettings(
+                    credential, path: path, method: draft.entry == nil ? "POST" : "PATCH", fields: fields)
+                if let original = draft.entry, saved.id != original.id { throw PullWebError.invalidResponse }
+                return saved
+            } apply: { (_: WebSettingsRoster.Entry) in
+                didSave()
+                dismiss()
+            }
+        }
+    }
+}
+#endif

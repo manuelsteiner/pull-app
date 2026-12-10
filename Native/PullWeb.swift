@@ -1,0 +1,707 @@
+#if os(iOS) || os(watchOS)
+import Foundation
+import Security
+import ImageIO
+import UIKit
+
+struct WebBean: Codable, Identifiable {
+    struct Roaster: Codable { let name: String }
+    struct Artwork: Codable, Identifiable {
+        let url: String
+        private var serverID: String?
+        var recordID: String? {
+            guard let path = URLComponents(string: url)?.path.split(separator: "/"),
+                  path.count == 2, path[0] == "files" else { return nil }
+            return serverID ?? String(path[1])
+        }
+        var id: String { url }
+
+        private enum CodingKeys: String, CodingKey {
+            case url
+            case serverID = "id"
+        }
+    }
+
+    let id: String
+    let name: String
+    let origin: String?
+    let targetG: Int?
+    let doseDg: Int?
+    let lastGrind: String?
+    let createdAt: Int?
+    let lastPulledAt: Int?
+    let roaster: Roaster?
+    let cutout: Artwork?
+    let cover: Artwork?
+
+    var archivedAt: Int?
+    var roastDate: String?
+    var bagG: Int?
+    var roastLevel: String?
+    var restDays: [Int]?
+    var restWindow: [Int]?
+    var url: String?
+    var note: String?
+    var shotsLeft: Int?
+    var photos: [Artwork]?
+
+    var artwork: Artwork? { cutout ?? cover }
+    var subtitle: String {
+        [roaster?.name, origin].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+#if os(iOS)
+struct WebHub: Decodable, Identifiable {
+    struct Pick: Decodable {
+        let beanId: String
+        let targetG: Int?
+        let seenAt: Int?
+    }
+
+    let id: String
+    let name: String
+    let pick: Pick?
+}
+
+struct WebShot: Decodable, Identifiable {
+    struct BeanName: Decodable {
+        let id: String?
+        let name: String?
+        let roaster: String?
+    }
+
+    let id: String
+    let method: String?
+    let bean: BeanName?
+    struct Equipment: Decodable, Equatable {
+        let id: String
+        let name: String?
+    }
+    struct Prep: Decodable, Equatable {
+        let toolId: String
+        var setting: String
+        let name: String?
+    }
+    struct PreBrew: Decodable {
+        let `in`: Double
+        let out: Double
+    }
+    struct Boiler: Decodable {
+        let current: Double?
+        let target: Double?
+    }
+
+    var grinder: Equipment?
+    var prep: [Prep]?
+    var ratio: Double?
+    var preBrew: PreBrew?
+    var boiler: Boiler?
+    let startedAt: TimeInterval?
+    let createdAt: TimeInterval
+    let durationDs: Int?
+    let yieldDg: Int?
+    let targetG: Int?
+    let doseDg: Int?
+    let grind: String?
+    let source: String?
+    let ended: String?
+    let note: String?
+    let rating: Int?
+
+    var date: Date { Date(timeIntervalSince1970: startedAt ?? createdAt) }
+    var name: String { bean?.name ?? "Unknown bean" }
+}
+
+struct WebShotPatch: Encodable {
+    // The outer optional is omission; the inner optional is JSON null.
+    var beanId: String??
+    var doseDg: Int??
+    var grind: String?
+    var rating: Int??
+    var note: String?
+    var yieldDg: Int??
+    var grinderId: String??
+    var prep: [PrepPatch]?
+
+    struct PrepPatch: Encodable {
+        let toolId: String
+        let setting: String
+    }
+
+    var isEmpty: Bool { beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil && grinderId == nil && prep == nil }
+}
+
+struct WebCurve: Decodable {
+    struct FlowPoint {
+        let seconds: Double
+        let gramsPerSecond: Double
+    }
+
+    let samples: [[Int]]
+    let samplesReceived: Int?
+    let samplesTotal: Int?
+    let firstDropsDs: Int?
+    let meanFlow: Double?
+    let peakFlow: Double?
+    let endFlow: Double?
+    private let flow: [[Double]]?
+
+    var points: [ShotSample] { readings.dropFirst(legacyTarePrefix(readings)).compactMap { $0 } }
+
+    private var readings: [ShotSample?] {
+        samples.map { pair in
+            guard pair.count == 2, pair[0] >= 0 else { return nil }
+            return ShotSample(seconds: Double(pair[0]) / 10, grams: Double(pair[1]) / 10)
+        }
+    }
+
+    var firstDropsSeconds: Double? {
+        firstDropsDs.flatMap { $0 >= 0 ? Double($0) / 10 : nil }
+    }
+
+    func goalSeconds(_ targetG: Int?) -> Double? {
+        let readings = readings
+        return firstGoalCrossing(Array(readings.dropFirst(legacyTarePrefix(readings))), targetG: targetG)
+    }
+
+    var flowPoints: [FlowPoint] {
+        let readings = readings
+        let prefix = legacyTarePrefix(readings)
+        let removedThrough = prefix > 0 ? readings[prefix - 1]?.seconds : nil
+        let points = readings.dropFirst(prefix).compactMap { $0 }
+        let gaps = zip(points, points.dropFirst()).compactMap { left, right -> ClosedRange<Double>? in
+            guard right.seconds - left.seconds > maximumChartGap, right.seconds - left.seconds <= 2 else { return nil }
+            return (right.seconds - 1)...(left.seconds + 1)
+        }
+        return (flow ?? []).compactMap { pair in
+            guard pair.count == 2, pair[0].isFinite, pair[0] >= 0, pair[1].isFinite else { return nil }
+            let time = pair[0] / 10
+            if let removedThrough, time <= removedThrough + 1 { return nil }
+            if gaps.contains(where: { $0.contains(time) }) { return nil }
+            return FlowPoint(seconds: time, gramsPerSecond: pair[1])
+        }
+    }
+}
+
+struct WebSnapshot {
+    let beans: [WebBean]
+    let shots: [WebShot]
+}
+
+#endif
+
+struct PullWebCredential: Codable, Equatable {
+    let origin: URL
+    let deviceID: String
+    let token: String
+}
+
+enum PullWebError: LocalizedError {
+    case origin, code, rejectedOrigin, invalidResponse, keychain, status(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .origin: "Enter the server’s HTTP or HTTPS address, without a path or query."
+        case .code: "Enter the eight-character code from pull-web."
+        case .rejectedOrigin: "The server redirected the request. Use its final address."
+        case .invalidResponse: "The server returned an unexpected response."
+        case .keychain: "Pull could not access its saved pairing in Keychain."
+        case .status(401), .status(403): "Access was refused. Check the pairing or pair again."
+        case .status(429): "Too many requests. Wait and try again."
+        case .status(404): "This item is no longer available."
+        case .status: "The server could not complete the request. Try again."
+        }
+    }
+
+    static func message(_ error: Error) -> String {
+        if let error = error as? PullWebError { return error.localizedDescription }
+        if let error = error as? WebMachineFailure { return error.localizedDescription }
+        if (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection {
+            return "This server needs HTTPS. Unencrypted HTTP is allowed for local network addresses."
+        }
+        return "Could not reach pull-web or read its response. Check the connection and try again."
+    }
+}
+
+// API endpoints are rooted at the origin. Redirects are rejected before any second request.
+private final class PullWebRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+struct PullPairingRequest: Hashable {
+    let origin: URL
+    let code: String
+
+    init(host: String, code: String) throws {
+        origin = try PullWebAPI.origin(host)
+        let normalized = code.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        let alphabet = Set("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
+        guard normalized.count == 8, normalized.allSatisfy(alphabet.contains) else { throw PullWebError.code }
+        self.code = normalized
+    }
+}
+
+struct PullWebAPI {
+    private struct PairBody: Encodable {
+        let code: String
+        let name: String
+        let appVersion: String
+        let platform: String
+    }
+
+    private struct PairResponse: Decodable {
+        let deviceId: String
+        let token: String
+    }
+
+    private struct Beans: Decodable { let beans: [WebBean] }
+
+    static func activeBeans(_ credential: PullWebCredential) async throws -> [WebBean] {
+        let response: Beans = try await read(credential, ["beans"], query: [.init(name: "archived", value: "false")])
+        return response.beans
+    }
+
+    #if os(iOS)
+    private struct Hubs: Decodable { let hubs: [WebHub] }
+    private struct Shots: Decodable { let shots: [WebShot]; let next: String? }
+    static let historyLimit = 50
+    #endif
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 30
+        return URLSession(configuration: configuration, delegate: PullWebRedirectPolicy(), delegateQueue: nil)
+    }()
+
+    static func origin(_ input: String) throws -> URL {
+        guard var parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = parts.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.fragment == nil, parts.query == nil,
+              parts.path.isEmpty || parts.path == "/" else { throw PullWebError.origin }
+        parts.scheme = scheme
+        parts.host = host.lowercased()
+        parts.path = ""
+        if (scheme == "https" && parts.port == 443) || (scheme == "http" && parts.port == 80) {
+            parts.port = nil
+        }
+        if let port = parts.port, !(1...65535).contains(port) { throw PullWebError.origin }
+        guard let url = parts.url else { throw PullWebError.origin }
+        return url
+    }
+
+    static func pairingLink(_ url: URL) -> PullPairingRequest? {
+        try? pairingRequest(from: url)
+    }
+
+    static func pairingRequest(from url: URL) throws -> PullPairingRequest {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "pull", parts.host == "pair", parts.path.isEmpty,
+              parts.user == nil, parts.password == nil, parts.port == nil, parts.fragment == nil,
+              let items = parts.queryItems,
+              items.filter({ $0.name == "host" }).count == 1,
+              items.filter({ $0.name == "code" }).count == 1,
+              let host = items.first(where: { $0.name == "host" })?.value,
+              let code = items.first(where: { $0.name == "code" })?.value else {
+            throw PullWebError.invalidResponse
+        }
+        return try PullPairingRequest(host: host, code: code)
+    }
+
+    @MainActor
+    static func pair(_ pairing: PullPairingRequest) async throws -> PullWebCredential {
+        #if os(watchOS)
+        let identity = (name: "Apple Watch", platform: "watch")
+        #else
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let identity = (name: isPad ? "iPad" : "iPhone", platform: isPad ? "ipad" : "iphone")
+        #endif
+        return try await redeem(pairing, name: identity.name, platform: identity.platform)
+    }
+
+    private static func redeem(_ pairing: PullPairingRequest, name: String, platform: String) async throws -> PullWebCredential {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let body = try encoder.encode(PairBody(
+            code: pairing.code, name: name,
+            appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1",
+            platform: platform
+        ))
+        let response: PairResponse = try await request(origin: pairing.origin, path: ["pair"], body: body)
+        guard !response.token.isEmpty, !response.deviceId.isEmpty else { throw PullWebError.invalidResponse }
+        return PullWebCredential(origin: pairing.origin, deviceID: response.deviceId, token: response.token)
+    }
+
+    #if os(iOS)
+    static func makeWatchCode(_ credential: PullWebCredential) async throws -> PullPairingRequest {
+        struct Code: Decodable {
+            let code: String
+            let expiresAt: TimeInterval
+        }
+        let response: Code = try await request(origin: credential.origin, path: ["pairing-codes"],
+                                                token: credential.token, body: Data("{}".utf8))
+        guard response.expiresAt > Date().timeIntervalSince1970 else { throw PullWebError.code }
+        return try PullPairingRequest(host: credential.origin.absoluteString, code: response.code)
+    }
+
+    static func snapshot(_ credential: PullWebCredential) async throws -> WebSnapshot {
+        async let beans = activeBeans(credential)
+        async let shots: Shots = read(credential, ["shots"], query: [.init(name: "limit", value: String(historyLimit))])
+        return try await WebSnapshot(beans: beans, shots: Array(shots.shots.prefix(historyLimit)))
+    }
+
+    static func archivedBeans(_ credential: PullWebCredential) async throws -> [WebBean] {
+        let result: Beans = try await read(credential, ["beans"], query: [.init(name: "archived", value: "true")])
+        return result.beans
+    }
+
+    static func archiveBean(_ credential: PullWebCredential, id: String, archived: Bool) async throws -> WebBean {
+        try await request(origin: credential.origin, path: ["beans", try recordID(id), "archive"],
+                          token: credential.token, method: archived ? "POST" : "DELETE")
+    }
+
+    static func uploadBeanPhoto(_ credential: PullWebCredential, id: String, data: Data, cutout: Bool) async throws -> String? {
+        struct Reply: Decodable { let warning: String? }
+        let boundary = UUID().uuidString
+        var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8)
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        let response: Reply = try await request(origin: credential.origin,
+            path: ["beans", try recordID(id), cutout ? "cutout" : "photos"], token: credential.token,
+            body: body, method: cutout ? "PUT" : "POST", contentType: "multipart/form-data; boundary=\(boundary)",
+            settingsErrors: true)
+        return response.warning
+    }
+
+    static func makeBeanCover(_ credential: PullWebCredential, beanID: String, photoID: String) async throws {
+        struct Reply: Decodable { let photos: [WebBean.Artwork] }
+        let body = try JSONEncoder().encode(["order": [try recordID(photoID)]])
+        let _: Reply = try await request(origin: credential.origin,
+            path: ["beans", try recordID(beanID), "photos"], token: credential.token, body: body, method: "PATCH")
+    }
+
+    static func removeBeanPhoto(_ credential: PullWebCredential, id: String) async throws {
+        try await removeRecord(credential, path: ["images", try recordID(id)], method: "DELETE")
+    }
+
+    static func removeBeanCutout(_ credential: PullWebCredential, id: String) async throws {
+        try await removeRecord(credential, path: ["beans", try recordID(id), "cutout"], method: "DELETE")
+    }
+
+    static func deleteShot(_ credential: PullWebCredential, id: String) async throws {
+        try await removeRecord(credential, path: ["shots", try recordID(id), "delete"], method: "POST")
+    }
+
+    static func restoreShot(_ credential: PullWebCredential, id: String) async throws -> WebShot {
+        try await request(origin: credential.origin, path: ["shots", try recordID(id), "restore"],
+                          token: credential.token, method: "POST")
+    }
+
+    private static func removeRecord(_ credential: PullWebCredential, path: [String], method: String) async throws {
+        struct Empty: Decodable {}
+        let _: Empty = try await request(origin: credential.origin, path: path, token: credential.token,
+                                         method: method, noContent: Empty())
+    }
+
+    static func comparisonShots(_ credential: PullWebCredential, beanID: String?, before: String? = nil,
+                                limit: Int) async throws -> (shots: [WebShot], next: String?) {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let beanID { query.append(.init(name: "bean_id", value: try recordID(beanID))) }
+        if let before { query.append(.init(name: "before", value: before)) }
+        let reply: Shots = try await read(credential, ["shots"], query: query)
+        return (Array(reply.shots.prefix(limit)), reply.next)
+    }
+
+    static func beanShots(_ credential: PullWebCredential, id: String) async throws -> [WebShot] {
+        let reply: Shots = try await read(credential, ["shots"], query: [
+            .init(name: "bean_id", value: id), .init(name: "limit", value: "30")
+        ])
+        return reply.shots
+    }
+
+    static func bean(_ credential: PullWebCredential, id: String) async throws -> WebBean? {
+        do { return try await read(credential, ["beans", try recordID(id)]) }
+        catch PullWebError.status(404) { return nil }
+    }
+
+    #endif
+
+    @MainActor private static let thumbnails: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        #if os(watchOS)
+        cache.totalCostLimit = 4 * 1024 * 1024
+        #else
+        cache.totalCostLimit = 12 * 1024 * 1024
+        #endif
+        return cache
+    }()
+
+    private static func thumbnailURL(origin: URL, path: String, cutout: Bool) throws -> URL? {
+        guard var parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil,
+              parts.user == nil, parts.password == nil, parts.fragment == nil else { return nil }
+        let segments = parts.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard segments.count == 3, segments[0].isEmpty, segments[1] == "files",
+              (try? recordID(String(segments[2]))) != nil,
+              parts.queryItems?.allSatisfy({ $0.name == "v" }) != false,
+              (parts.queryItems?.count ?? 0) <= 1 else { return nil }
+
+        parts.queryItems = (parts.queryItems ?? []) + [.init(name: "variant", value: cutout ? "hub" : "thumb")]
+        let base = try Self.origin(origin.absoluteString)
+        return parts.url(relativeTo: base)?.absoluteURL
+    }
+
+    @MainActor static func cachedThumbnail(origin: URL, path: String, cutout: Bool) -> UIImage? {
+        guard let url = try? thumbnailURL(origin: origin, path: path, cutout: cutout) else { return nil }
+        return thumbnails.object(forKey: url as NSURL)
+    }
+
+    @MainActor private static var thumbnailRequests: [URL: Task<UIImage?, Error>] = [:]
+
+    @MainActor static func thumbnail(origin: URL, path: String, cutout: Bool) async throws -> UIImage? {
+        guard let url = try thumbnailURL(origin: origin, path: path, cutout: cutout) else { return nil }
+        if let hit = thumbnails.object(forKey: url as NSURL) { return hit }
+
+        if let request = thumbnailRequests[url] { return try await request.value }
+        let request = Task { try await downloadThumbnail(url) }
+        thumbnailRequests[url] = request
+        defer { thumbnailRequests[url] = nil }
+        return try await request.value
+    }
+
+    private static func downloadThumbnail(_ url: URL) async throws -> UIImage? {
+        // /files is public. Reuse the redirect-rejecting session without a bearer.
+        let (data, response) = try await session.data(from: url)
+        #if os(watchOS)
+        let maximumPixelSize = 128
+        #else
+        let maximumPixelSize = 320
+        #endif
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.mimeType?.hasPrefix("image/") == true, data.count <= 4 * 1024 * 1024,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize
+              ] as CFDictionary) else { return nil }
+        let thumbnail = UIImage(cgImage: image)
+        let cost = image.bytesPerRow * image.height
+        await MainActor.run { thumbnails.setObject(thumbnail, forKey: url as NSURL, cost: cost) }
+        return thumbnail
+    }
+
+    static func micraToken(_ credential: PullWebCredential, machineID: String) async throws -> Data? {
+        struct Response: Decodable { let id: String; let bleToken: String? }
+        let response: Response = try await request(origin: credential.origin,
+                                                   path: machinePath(machineID, "ble-token"), token: credential.token)
+        guard response.id == machineID else { throw PullWebError.invalidResponse }
+        guard let token = response.bleToken else { return nil }
+        guard token.utf8.count == 64, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw PullWebError.invalidResponse
+        }
+        return Data(token.utf8)
+    }
+
+    #if os(iOS)
+    static func settingsRecordPath(_ resource: String, id: String) throws -> [String] {
+        [resource, try recordID(id)]
+    }
+
+    static func revokeDevice(_ credential: PullWebCredential, id: String) async throws {
+        struct NoContent: Decodable {}
+        guard id != credential.deviceID else { throw PullWebError.invalidResponse }
+        let _: NoContent = try await request(origin: credential.origin, path: settingsRecordPath("devices", id: id),
+                                             token: credential.token, method: "DELETE", noContent: NoContent())
+    }
+
+    static func hubs(_ credential: PullWebCredential) async throws -> [WebHub] {
+        let response: Hubs = try await read(credential, ["hubs"])
+        return response.hubs
+    }
+
+    static func setPick(_ credential: PullWebCredential, hubID: String, beanID: String) async throws {
+        struct PickBody: Encodable { let bean_id: String }
+        struct Response: Decodable { let ok: Bool?; let pick: WebHub.Pick? }
+
+        guard !hubID.isEmpty, hubID.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+        }) else { throw PullWebError.invalidResponse }
+
+        let body = try JSONEncoder().encode(PickBody(bean_id: beanID))
+        let response: Response = try await request(origin: credential.origin, path: ["hubs", hubID, "pick"],
+                                                   token: credential.token, body: body, method: "PUT")
+        guard response.ok == true || response.pick?.beanId == beanID else {
+            throw PullWebError.invalidResponse
+        }
+    }
+
+    static func shot(_ credential: PullWebCredential, id: String) async throws -> WebShot {
+        try await read(credential, ["shots", try recordID(id)])
+    }
+
+    static func editShot(_ credential: PullWebCredential, id: String, patch: WebShotPatch) async throws -> WebShot {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let shot: WebShot = try await request(origin: credential.origin, path: ["shots", try recordID(id)],
+                                             token: credential.token, body: encoder.encode(patch), method: "PATCH")
+        guard shot.id == id else { throw PullWebError.invalidResponse }
+        return shot
+    }
+
+    static func curve(_ credential: PullWebCredential, id: String) async throws -> WebCurve? {
+        do { return try await read(credential, ["shots", try recordID(id), "curve"]) }
+        catch PullWebError.status(404) { return nil }
+    }
+
+    #else
+    static func checkIdentity(_ credential: PullWebCredential) async throws {
+        struct Identity: Decodable {
+            let deviceId: String
+            let kind: String
+        }
+        let identity: Identity = try await read(credential, ["me"])
+        guard identity.deviceId == credential.deviceID, identity.kind == "phone" else {
+            throw PullWebError.status(401)
+        }
+    }
+    #endif
+
+    static func uploadOwnedCare(_ care: OwnedCareRun, credential: PullWebCredential) async throws {
+        struct Reply: Decodable { let id: String }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "id": care.id, "kind": care.kind, "at": care.at, "cycles": care.cycles, "duration_s": care.durationS
+        ])
+        let reply: Reply = try await request(origin: credential.origin,
+                                             path: machinePath(care.machineID, "care", "runs"),
+                                             token: credential.token, body: body)
+        guard reply.id == care.id else { throw PullWebError.invalidResponse }
+    }
+
+    static func uploadOwnedShot(_ shot: OwnedStopperShot, credential: PullWebCredential) async throws -> Bool {
+        struct Reply: Decodable { let id: String; let samplesIgnored: Bool? }
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        var fields = try JSONSerialization.jsonObject(with: encoder.encode(shot)) as? [String: Any] ?? [:]
+        fields["source"] = shot.source
+        let body = try JSONSerialization.data(withJSONObject: fields)
+        let reply: Reply = try await request(origin: credential.origin, path: ["shots"],
+                                             token: credential.token, body: body)
+        guard reply.id == shot.id else { throw PullWebError.invalidResponse }
+        return reply.samplesIgnored == true
+    }
+
+    static func settingsValue<T: Decodable>(_ credential: PullWebCredential, path: [String],
+                                           query: [URLQueryItem] = []) async throws -> T {
+        try await request(origin: credential.origin, path: path, query: query, token: credential.token,
+                          settingsErrors: true)
+    }
+
+    static func updateSettings<T: Decodable>(_ credential: PullWebCredential, path: [String],
+                                             method: String, fields: [String: Any]? = nil) async throws -> T {
+        let body = try fields.map { try JSONSerialization.data(withJSONObject: $0) }
+        return try await request(origin: credential.origin, path: path, token: credential.token,
+                                 body: body, method: method, settingsErrors: true)
+    }
+
+    static func machinePath(_ id: String, _ tail: String...) throws -> [String] {
+        ["machines", try recordID(id)] + tail
+    }
+
+    private static func recordID(_ id: String) throws -> String {
+        guard id.utf8.count == 15, id.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) })
+        else { throw PullWebError.invalidResponse }
+        return id
+    }
+
+    private static func read<Value: Decodable>(
+        _ credential: PullWebCredential, _ path: [String], query: [URLQueryItem] = []
+    ) async throws -> Value {
+        try await request(origin: credential.origin, path: path, query: query, token: credential.token)
+    }
+
+    private static func request<Value: Decodable>(
+        origin: URL, path: [String], query: [URLQueryItem] = [], token: String? = nil,
+        body: Data? = nil, method: String? = nil, contentType: String = "application/json", settingsErrors: Bool = false, noContent: Value? = nil
+    ) async throws -> Value {
+        let origin = try Self.origin(origin.absoluteString)
+        var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
+        parts.path = "/api/v1/" + path.joined(separator: "/")
+        parts.queryItems = query.isEmpty ? nil : query
+        guard let url = parts.url else { throw PullWebError.origin }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        request.httpMethod = method ?? (body == nil ? "GET" : "POST")
+        if let body {
+            request.httpBody = body
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let response = response as? HTTPURLResponse else { throw PullWebError.invalidResponse }
+        if (300..<400).contains(response.statusCode) { throw PullWebError.rejectedOrigin }
+        guard (200..<300).contains(response.statusCode) else {
+            if settingsErrors, let failure = try? JSONDecoder().decode(WebMachineFailure.self, from: data),
+               failure.error != nil, [400, 409, 502].contains(response.statusCode) { throw failure }
+            throw PullWebError.status(response.statusCode)
+        }
+        if let noContent {
+            guard response.statusCode == 204 else { throw PullWebError.invalidResponse }
+            return noContent
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do { return try decoder.decode(Value.self, from: data) }
+        catch { throw PullWebError.invalidResponse }
+    }
+}
+
+enum PullWebKeychain {
+    private static var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "app.pull.native.pull-web",
+            kSecAttrAccount as String: "device-pairing"
+        ]
+    }
+
+    static func load() throws -> PullWebCredential? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data,
+              let credential = try? JSONDecoder().decode(PullWebCredential.self, from: data)
+        else { throw PullWebError.keychain }
+        return credential
+    }
+
+    static func save(_ credential: PullWebCredential) throws {
+        let data = try JSONEncoder().encode(credential)
+        let update = [kSecValueData as String: data]
+        let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecSuccess { return }
+        guard status == errSecItemNotFound else { throw PullWebError.keychain }
+        var item = query
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw PullWebError.keychain }
+    }
+
+    static func remove() throws {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw PullWebError.keychain }
+    }
+}
+#endif

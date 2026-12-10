@@ -1,0 +1,427 @@
+#if os(iOS)
+import SwiftUI
+
+struct PullMachinesSettings: View {
+    let library: PullWebLibrary
+    let session: UUID
+    @State private var operation = WebSettingsOperation()
+    @State private var machines: [WebMachine]?
+
+    var body: some View {
+        List {
+            WebSettingsFeedback(operation: operation)
+            if let machines {
+                if machines.isEmpty { Text("No machines configured.").foregroundStyle(Palette.muted) }
+                ForEach(machines) { machine in
+                    NavigationLink {
+                        PullMachineSettings(library: library, session: session, machine: machine)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(machine.name)
+                            Text(machine.model).font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .accessibilityIdentifier("machine-" + machine.id)
+                }
+            }
+            if let url = webSettingsURL(library, path: "/settings", fragment: "devices") {
+                Link("Add or remove machines in Pull Web", destination: url)
+            }
+        }
+        .navigationTitle("Machines")
+        .task { await load() }
+        .refreshable { await load() }
+        .toolbar { Button("Refresh") { Task { await load() } }.disabled(operation.busy) }
+    }
+
+    private func load() async {
+        await operation.run(library, session: session) {
+            try await PullWebAPI.settingsValue($0, path: ["machines"])
+        } apply: { machines = $0 }
+    }
+}
+
+private struct PullMachineSettings: View {
+    @Environment(ShotStopperObserver.self) private var observer
+    let library: PullWebLibrary
+    let session: UUID
+    @State var machine: WebMachine
+    @State private var cloud: WebMachine.Cloud?
+    @State private var pre: WebMachine.PreExtraction?
+    @State private var canUseReadback = false
+    @State private var now = Date.now
+    @State private var operation = WebSettingsOperation()
+    @State private var confirmation: Command?
+    @State private var numberEdit: NumberEdit?
+    @State private var scheduling = false
+    @State private var configuring = false
+
+    private struct Command {
+        let title: String
+        let detail: String
+        let method: String
+        let path: [String]
+        let fields: [String: Any]?
+        var notice = "Machine confirmed the change."
+    }
+
+    private struct NumberEdit: Identifiable {
+        let title: String
+        let value: Double
+        let range: ClosedRange<Double>
+        let step: Double
+        let unit: String
+        let commit: (Double) -> Void
+        var id: String { title }
+    }
+
+    private var canChange: Bool {
+        !observer.controlExecution && canUseReadback && cloud?.isCurrent(at: now) == true && !operation.busy
+    }
+
+    var body: some View {
+        Form {
+            cloudStatus
+            if let cloud {
+                machineControls(cloud)
+                scheduleControls(cloud)
+                machineDetails(cloud)
+            }
+            Section("On this device") {
+                NavigationLink("Local Bluetooth") {
+                    PullMicraInspectionView(library: library, session: session, machine: machine)
+                }
+            }
+            preExtraction
+            Section("Care and configuration") {
+                NavigationLink("Care history and reminders") {
+                    PullMachineCare(library: library, session: session, machineID: machine.id)
+                }
+                Button("Edit machine details") { configuring = true }
+                LabeledContent("Local BLE token", value: machine.hasBleToken ? "Configured" : "Not configured")
+                if let url = webSettingsURL(library, path: "/settings/machines/" + machine.id) {
+                    Link("Open machine in Pull Web", destination: url)
+                }
+            }
+            if machine.model.localizedCaseInsensitiveContains("Micra") {
+                NavigationLink {
+                    OwnedPullControls(observer: observer, credential: library.credential, cleaningMachineID: machine.id)
+                        .navigationTitle("Cleaning")
+                } label: { Label("Cleaning", image: "PullCleaning") }
+            }
+        }
+        .navigationTitle(machine.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            cloud = machine.cloud
+            pre = machine.preExtraction
+            if machine.lmUsername != nil { await read() }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                now = .now
+            }
+        }
+        .refreshable { await read() }
+        .confirmationDialog(confirmation?.title ?? "", isPresented: Binding(
+            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
+        ), titleVisibility: .visible, presenting: confirmation) { action in
+            Button(action.title) { issue(action) }
+        } message: { action in
+            Text(action.detail)
+        }
+        .sheet(item: $numberEdit) { edit in
+            MachineNumberForm(title: edit.title, value: edit.value, range: edit.range,
+                              step: edit.step, unit: edit.unit, save: edit.commit)
+        }
+        .sheet(isPresented: $scheduling) {
+            MachineScheduleForm(steamAvailable: cloud?.wakeUps?.steamSupported == true) { fields in
+                issue(Command(title: "Add schedule", detail: "", method: "POST", path: ["wake-ups"], fields: fields))
+            }
+        }
+        .sheet(isPresented: $configuring) {
+            MachineIdentityForm(library: library, session: session, machine: machine) { machine = $0 }
+        }
+    }
+
+    private var cloudStatus: some View {
+        Section("La Marzocco cloud") {
+            WebSettingsFeedback(operation: operation)
+            if machine.lmUsername == nil {
+                Text("Connect a La Marzocco account in Pull Web to use cloud controls.").foregroundStyle(Palette.muted)
+            } else {
+                LabeledContent("Connection", value: connection)
+                if let cloud, cloud.connected, let status = cloud.status?.status {
+                    LabeledContent(canChange ? "Machine status" : "Last reported status", value: machineText(status))
+                }
+                if let at = cloud?.at {
+                    LabeledContent("Last read") { Text(Date(timeIntervalSince1970: at), style: .relative) }
+                }
+                Button("Read again") { Task { await read() } }.disabled(operation.busy)
+            }
+        }
+    }
+
+    private var connection: String {
+        if let message = cloud?.error ?? pre?.error { return WebMachineFailure(error: message).localizedDescription }
+        guard let cloud else { return "No report yet" }
+        if !cloud.connected { return "Offline" }
+        if !canUseReadback || !cloud.isCurrent(at: now) { return "Read required" }
+        return "Connected"
+    }
+
+    @ViewBuilder private func machineControls(_ cloud: WebMachine.Cloud) -> some View {
+        Section("Machine controls") {
+            if let current = cloud.status?.mode { LabeledContent("Power", value: machineText(current)) }
+            if let current = cloud.status?.mode, ["BrewingMode", "StandBy"].contains(current),
+               cloud.status?.modes?.contains(current == "StandBy" ? "BrewingMode" : "StandBy") == true {
+                let on = current == "StandBy"
+                let title = on ? "Switch on" : "Switch to standby"
+                Button(title) {
+                    confirmation = Command(title: title, detail: "Send this command to \(machine.name).",
+                                           method: "PUT", path: ["settings"], fields: ["power": on])
+                }
+                .disabled(!canChange)
+            }
+            if let coffee = cloud.coffeeBoiler, let target = coffee.target {
+                numberRow("Coffee target", value: target, lower: coffee.min, upper: coffee.max,
+                          step: coffee.step, unit: "°C") { set(["coffee_target": $0]) }
+                if canChange, let status = coffee.status {
+                    LabeledContent("Coffee boiler", value: machineText(status))
+                }
+            }
+            if let steam = cloud.steamBoiler {
+                if let enabled = steam.enabled {
+                    LabeledContent("Steam", value: enabled ? "On" : "Off")
+                    if steam.canSwitch == true {
+                        Button(enabled ? "Switch steam off" : "Switch steam on") { set(["steam": !enabled]) }
+                            .disabled(!canChange)
+                    }
+                }
+                if let level = steam.level {
+                    choice("Steam level", value: level, options: steam.levels ?? []) { set(["steam_level": $0]) }
+                }
+            }
+            if let plumb = cloud.plumbIn?.on {
+                LabeledContent("Plumb-in", value: plumb ? "On" : "Off")
+                Button(plumb ? "Disable plumb-in" : "Enable plumb-in") {
+                    confirmation = Command(title: plumb ? "Disable plumb-in" : "Enable plumb-in",
+                                           detail: "Check \(machine.name)’s water supply before changing this setting.",
+                                           method: "PUT", path: ["settings"], fields: ["plumb_in": !plumb])
+                }
+                .disabled(!canChange)
+            }
+            if let cleaning = cloud.backflush, let status = cleaning.status {
+                LabeledContent("Backflush program", value: machineText(status))
+                if cloud.status?.mode == "BrewingMode" {
+                    Button("Request cloud backflush") {
+                        confirmation = Command(title: "Request cloud backflush",
+                                               detail: "At \(machine.name), fit the blind basket, add detergent, and keep the machine clear.",
+                                               method: "POST", path: ["backflush"], fields: nil,
+                                               notice: "La Marzocco accepted the cloud request. Check the machine for progress.")
+                    }
+                    .disabled(!canChange || !canStartBackflush(cloud))
+                }
+            }
+        }
+    }
+
+    private func canStartBackflush(_ cloud: WebMachine.Cloud) -> Bool {
+        guard cloud.status?.status == "PoweredOn", cloud.status?.mode == "BrewingMode",
+              (cloud.status?.brewingSince ?? 0) <= 0,
+              let status = cloud.backflush?.status?.lowercased() else { return false }
+        return ["idle", "ready", "off", "stopped", "completed", "notrunning"].contains(status)
+    }
+
+    @ViewBuilder private func scheduleControls(_ cloud: WebMachine.Cloud) -> some View {
+        if cloud.smartStandby != nil || cloud.earlyStart != nil || cloud.wakeUps != nil {
+            Section("Standby and schedules") {
+                if let standby = cloud.smartStandby {
+                    if let enabled = standby.enabled {
+                        Button(enabled ? "Disable smart standby" : "Enable smart standby") {
+                            set(["smart_standby": ["enabled": !enabled]])
+                        }.disabled(!canChange)
+                    }
+                    if let minutes = standby.minutes {
+                        numberRow("Standby after", value: Double(minutes), lower: standby.min.map(Double.init),
+                                  upper: standby.max.map(Double.init), step: 1, unit: "min") {
+                            set(["smart_standby": ["minutes": Int($0)]])
+                        }
+                    }
+                    if let after = standby.after {
+                        choice("Count from", value: after, options: standby.afters ?? []) {
+                            set(["smart_standby": ["after": $0]])
+                        }
+                    }
+                }
+                if let early = cloud.earlyStart?.enabled {
+                    Button(early ? "Disable early start" : "Enable early start") { set(["early_start": !early]) }
+                        .disabled(!canChange)
+                }
+                if let wakeUps = cloud.wakeUps {
+                    ForEach(wakeUps.schedules) { schedule in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(clock(schedule.onMinute))–\(clock(schedule.offMinute))")
+                            Text((schedule.days ?? []).joined(separator: ", "))
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                            if schedule.enabled == false { Text("Disabled").font(.footnote).foregroundStyle(Palette.muted) }
+                            if schedule.steam == true { Text("Steam on").font(.footnote).foregroundStyle(Palette.muted) }
+                            if validScheduleID(schedule.id) {
+                                Button("Remove schedule", role: .destructive) {
+                                    confirmation = Command(title: "Remove schedule",
+                                                           detail: "Remove \(clock(schedule.onMinute))–\(clock(schedule.offMinute)) from \(machine.name).",
+                                                           method: "DELETE", path: ["wake-ups", schedule.id], fields: nil)
+                                }.disabled(!canChange)
+                            }
+                        }
+                    }
+                    Button("Add wake-up schedule") { scheduling = true }.disabled(!canChange)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var preExtraction: some View {
+        if let pre, let mode = pre.mode {
+            Section("Pre-extraction") {
+                let fresh = pre.error == nil && pre.at.map { abs($0 - now.timeIntervalSince1970) < 300 } == true
+                choice("Mode", value: mode, options: fresh ? pre.modes ?? [] : []) { updatePre(["mode": $0]) }
+                if let step = pre.step, fresh {
+                    if mode == "PreBrewing", let times = pre.prebrew, let limits = pre.limits?.prebrew {
+                        preTime("Water on", value: times.secondsIn, bounds: limits.secondsIn, step: step, group: "prebrew", key: "in")
+                        preTime("Pause", value: times.secondsOut, bounds: limits.secondsOut, step: step, group: "prebrew", key: "out")
+                    } else if mode == "PreInfusion", let times = pre.preinfusion, let limits = pre.limits?.preinfusion {
+                        preTime("Pre-infusion", value: times.secondsOut, bounds: limits.secondsOut, step: step, group: "preinfusion", key: "out")
+                    }
+                }
+                if !fresh { Text("Read again to confirm available modes.").font(.footnote).foregroundStyle(Palette.muted) }
+            }
+        }
+    }
+
+    @ViewBuilder private func preTime(_ title: String, value: Double?, bounds: [Double]?, step: Double,
+                                     group: String, key: String) -> some View {
+        if let value, let bounds, bounds.count == 2 {
+            numberRow(title, value: value, lower: bounds[0], upper: bounds[1], step: step, unit: "s") {
+                updatePre([group: [key: $0]])
+            }
+        }
+    }
+
+    private func machineDetails(_ cloud: WebMachine.Cloud) -> some View {
+        Section("Machine report") {
+            if let rssi = cloud.wifiRssi { LabeledContent("Wi-Fi signal", value: "\(rssi) dBm") }
+            if let auto = cloud.autoUpdate { LabeledContent("Automatic updates", value: auto ? "On" : "Off") }
+            if let count = cloud.counters?.coffees { LabeledContent("Coffees", value: count.formatted()) }
+            if let count = cloud.counters?.flushes { LabeledContent("Flushes", value: count.formatted()) }
+            if let at = cloud.status?.lastCoffeeAt, at > 0 {
+                LabeledContent("Last coffee") { Text(Date(timeIntervalSince1970: at), format: .dateTime.month().day().hour().minute()) }
+            }
+            if let at = cloud.backflush?.lastStartedAt, at > 0 {
+                LabeledContent("Last backflush") { Text(Date(timeIntervalSince1970: at), format: .dateTime.month().day().hour().minute()) }
+            }
+            if let at = cloud.detailsAt { LabeledContent("Details read") { Text(Date(timeIntervalSince1970: at), style: .relative) } }
+            ForEach(Array((cloud.firmware ?? []).enumerated()), id: \.offset) { _, firmware in
+                if let version = firmware.version { LabeledContent(firmware.part ?? "Firmware", value: version) }
+            }
+        }
+    }
+
+    @ViewBuilder private func choice(_ label: String, value: String, options: [String], select: @escaping (String) -> Void) -> some View {
+        if options.isEmpty {
+            LabeledContent(label, value: machineText(value))
+        } else {
+            Menu {
+                ForEach(options, id: \.self) { option in
+                    Button(machineText(option)) { select(option) }.disabled(option == value)
+                }
+            } label: {
+                LabeledContent(label, value: machineText(value))
+            }
+            .disabled(!canChange)
+        }
+    }
+
+    @ViewBuilder private func numberRow(_ title: String, value: Double, lower: Double?, upper: Double?,
+                                        step: Double?, unit: String, save: @escaping (Double) -> Void) -> some View {
+        let display = value.formatted(.number.precision(.fractionLength(0...2))) + " " + unit
+        if let lower, let upper, let step, lower <= value, value <= upper, step > 0, upper > lower {
+            Button {
+                numberEdit = NumberEdit(title: title, value: value, range: lower...upper, step: step, unit: unit, commit: save)
+            } label: { LabeledContent(title, value: display) }
+            .disabled(!canChange)
+        } else {
+            LabeledContent(title, value: display)
+        }
+    }
+
+    private func read() async {
+        guard !operation.busy, machine.lmUsername != nil else { return }
+        canUseReadback = false
+        await operation.run(library, session: session) { credential in
+            let current: WebMachine.Cloud? = try await PullWebAPI.settingsValue(
+                credential, path: try PullWebAPI.machinePath(machine.id, "settings"),
+                query: [.init(name: "fresh", value: "true")])
+            let extraction: WebMachine.PreExtraction? = try await PullWebAPI.settingsValue(
+                credential, path: try PullWebAPI.machinePath(machine.id, "pre-extraction"))
+            return (current, extraction)
+        } apply: { result in
+            cloud = result.0
+            pre = result.1
+            now = .now
+            canUseReadback = true
+        }
+    }
+
+    private func set(_ fields: [String: Any]) {
+        issue(Command(title: "", detail: "", method: "PUT", path: ["settings"], fields: fields))
+    }
+
+    private func issue(_ command: Command) {
+        Task {
+            guard canChange, cloud?.isCurrent(at: .now) == true else { return }
+            if command.path == ["backflush"], let cloud, !canStartBackflush(cloud) { return }
+            canUseReadback = false
+            await operation.run(library, session: session, notice: command.notice) { credential in
+                let base = try PullWebAPI.machinePath(machine.id)
+                let updated: WebMachine.Cloud? = try await PullWebAPI.updateSettings(
+                    credential, path: base + command.path, method: command.method, fields: command.fields)
+                guard let updated else { throw PullWebError.invalidResponse }
+                return updated
+            } apply: { updated in
+                cloud = updated
+                now = .now
+                canUseReadback = command.path != ["backflush"]
+            }
+        }
+    }
+
+    private func updatePre(_ fields: [String: Any]) {
+        Task {
+            guard canChange, cloud?.isCurrent(at: .now) == true,
+                  let extraction = pre, extraction.error == nil,
+                  extraction.at.map({ abs($0 - Date.now.timeIntervalSince1970) < 300 }) == true else { return }
+            canUseReadback = false
+            await operation.run(library, session: session, notice: "Machine confirmed pre-extraction.") { credential in
+                let updated: WebMachine.PreExtraction = try await PullWebAPI.updateSettings(
+                    credential, path: try PullWebAPI.machinePath(machine.id, "pre-extraction"), method: "PUT", fields: fields)
+                return updated
+            } apply: { (updated: WebMachine.PreExtraction) in
+                pre = updated
+                now = .now
+                canUseReadback = true
+            }
+        }
+    }
+
+    private func clock(_ minute: Int?) -> String {
+        guard let minute, (0..<1440).contains(minute) else { return "—" }
+        return String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    private func validScheduleID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 120 && id.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+}
+#endif
