@@ -1181,7 +1181,7 @@ struct OwnedPullControls: View {
         let swipeBeans: ((CGSize) -> Void)? = if command == .start && beans.count > 1 { { swipe($0) } } else { nil }
         return HoldSurface(
             stopping: command == .stop, fullScreen: true, enabled: enabled,
-            action: sendCommand, excludedHoldArea: tapTarget != nil && bag == nil ? targetTapArea : .null,
+            action: sendCommand,
             tapExcludedArea: tapTarget, selectBySwipe: swipeBeans,
             swipeChanged: swipeBeans == nil ? nil : { draggingBeans = $0 },
             tappedArea: tapTarget == nil ? .null : targetTapArea, selectionID: displayedBean

@@ -10,7 +10,6 @@ struct HoldSurface<Label: View>: View {
     let fullScreen: Bool
     let enabled: Bool
     let action: () -> Void
-    var excludedHoldArea: CGRect = .null
     var tapExcludedArea: (() -> Void)? = nil
     var selectBySwipe: ((CGSize) -> Void)? = nil
     #if os(watchOS)
@@ -109,8 +108,7 @@ struct HoldSurface<Label: View>: View {
             }
             .onChanged { value in
                 if contact == nil {
-                    contact = WatchHoldContact(at: value.time,
-                                               allowsHold: !excludedHoldArea.contains(value.startLocation))
+                    contact = WatchHoldContact(at: value.time, allowsHold: true)
                     contactTap = tappedArea.contains(value.startLocation) ? tapExcludedArea : nil
                 }
                 contact?.move(value.translation)
