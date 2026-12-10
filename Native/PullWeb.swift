@@ -40,6 +40,8 @@ struct WebBean: Codable, Identifiable {
     var roastLevel: String?
     var restDays: [Int]?
     var restWindow: [Int]?
+    /// Time in the freezer (Pull Web, 10 Dec 2026): `until` nil while still frozen.
+    var freeze: Freeze?
     var url: String?
     var note: String?
     var shotsLeft: Int?
@@ -48,6 +50,48 @@ struct WebBean: Codable, Identifiable {
     var artwork: Artwork? { cutout ?? cover }
     var subtitle: String {
         [roaster?.name, origin].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    struct Freeze: Codable, Equatable {
+        var from: String
+        var until: String?
+    }
+}
+
+/// Freezer days, as `pull_domain::roast` counts them: with roast day R,
+/// freeze F..U (U = today while still frozen) and today T, the frozen days are
+/// max(0, min(U, T) − max(F, R)). Frozen now: F <= T and no U, or U > T (the
+/// thaw day itself is not frozen). Frozen bags are off the hub.
+extension WebBean {
+    static func day(_ iso: String?) -> Date? {
+        guard let iso else { return nil }
+        let parts = iso.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    private static var today: Date { Calendar.current.startOfDay(for: .now) }
+
+    var frozenNow: Bool {
+        guard let freeze, let from = Self.day(freeze.from), from <= Self.today else { return false }
+        return Self.day(freeze.until).map { $0 > Self.today } ?? true
+    }
+
+    var frozenDays: Int {
+        guard let freeze, let from = Self.day(freeze.from) else { return 0 }
+        let start = max(from, Self.day(roastDate) ?? from)
+        let end = min(Self.day(freeze.until) ?? Self.today, Self.today)
+        return max(0, Calendar.current.dateComponents([.day], from: start, to: end).day ?? 0)
+    }
+
+    /// "· frozen" while in the freezer, "· 9 days frozen" after (Pull Web's list).
+    var freezeNote: String? {
+        if frozenNow { return "frozen" }
+        switch frozenDays {
+        case 0: return nil
+        case 1: return "1 day frozen"
+        case let n: return "\(n) days frozen"
+        }
     }
 }
 

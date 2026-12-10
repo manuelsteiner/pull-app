@@ -77,7 +77,7 @@ struct WebPullView: View {
 
     var body: some View {
         OwnedPullControls(observer: ownedObserver, credential: library.credential,
-                          beans: library.pullBeans, visible: visible)
+                          beans: library.pullBeans.filter { !$0.frozenNow }, visible: visible)
     }
 }
 
@@ -270,8 +270,9 @@ struct WebBeansView: View {
             WebBeanArtwork(library: library, beanID: bean.id, size: 52)
             VStack(alignment: .leading, spacing: 4) {
                 Text(bean.name).font(.body.weight(.medium))
-                if !bean.subtitle.isEmpty {
-                    Text(bean.subtitle).font(.footnote).foregroundStyle(Palette.muted)
+                let line = [bean.subtitle, bean.freezeNote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                if !line.isEmpty {
+                    Text(line).font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
             Spacer(minLength: 4)
@@ -294,7 +295,8 @@ private struct WebBeanPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let beans = library.snapshot?.beans ?? []
+        // Frozen bags are off the hub: Pull Web refuses them as a pick.
+        let beans = (library.snapshot?.beans ?? []).filter { !$0.frozenNow }
         let new = beans.filter { $0.lastPulledAt == nil }.sorted { ($0.createdAt ?? 0) > ($1.createdAt ?? 0) }
         let pulled = beans.filter { $0.lastPulledAt != nil }.sorted { ($0.lastPulledAt ?? 0) > ($1.lastPulledAt ?? 0) }
         let pick = library.hubs?.first { $0.id == hubID }?.pick

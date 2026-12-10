@@ -150,7 +150,7 @@ private struct PullRoot: View {
     #if os(watchOS)
     private var watchScreen: some View {
         OwnedPullControls(observer: ownedObserver, credential: WatchPairingLink.shared.inbox.credential,
-                          beans: watchBeans, visible: !showingWatchSettings && !wakeVisible,
+                          beans: watchBeans.filter { !$0.frozenNow }, visible: !showingWatchSettings && !wakeVisible,
                           openSettings: {
                               if !ownedObserver.controlExecution && !ownedObserver.controlBusy {
                                   showingWatchSettings = true

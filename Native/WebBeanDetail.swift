@@ -93,11 +93,12 @@ struct WebBeanDetail: View {
                     }
                 }
                 if bean.roastLevel != nil || bean.roastDate != nil || bean.bagG != nil ||
-                    bean.restDays?.count == 2 || bean.shotsLeft != nil {
+                    bean.restDays?.count == 2 || bean.shotsLeft != nil || bean.freeze != nil {
                     GroupBox("Bag") {
                         VStack(spacing: 10) {
                             if let level = bean.roastLevel { LabeledContent("Roast", value: level.capitalized) }
                             if let roasted = bean.roastDate { LabeledContent("Roasted", value: roasted) }
+                            if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
                             if let rest = bean.restDays, rest.count == 2 {
                                 LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
                             }
@@ -239,6 +240,21 @@ struct WebBeanDetail: View {
                 Text("Choose a transparent PNG or WebP for the cutout.")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
+        }
+    }
+
+    /// "1 Dec – 8 Dec · 7 days", or "Since 1 Dec · 3 days" while still frozen.
+    private func frozenLabel(_ bean: WebBean) -> String? {
+        guard let freeze = bean.freeze, let from = WebBean.day(freeze.from) else { return nil }
+        let short = { (date: Date) in date.formatted(.dateTime.day().month(.abbreviated)) }
+        let span: String
+        if let until = WebBean.day(freeze.until) { span = "\(short(from)) – \(short(until))" }
+        else if bean.frozenNow { span = "Since \(short(from))" }
+        else { span = "From \(short(from))" }
+        switch bean.frozenDays {
+        case 0: return span
+        case 1: return "\(span) · 1 day"
+        case let n: return "\(span) · \(n) days"
         }
     }
 
@@ -551,6 +567,16 @@ struct WebBeanEditor: View {
                         TextField("Rest to (days)", text: $form.restTo).keyboardType(.numberPad)
                     }
                 }
+                Section {
+                    TextField("Frozen (YYYY-MM-DD)", text: $form.frozenOn)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    TextField("Thawed (YYYY-MM-DD)", text: $form.thawedOn)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                } header: {
+                    Text("Freezer")
+                } footer: {
+                    Text("Days in the freezer don't count towards the resting window. Leave Thawed empty while the bag is still frozen: it stays off the hub until then.")
+                }
                 Section("Notes") {
                     TextField("Shop page", text: $form.url)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -596,6 +622,7 @@ struct WebBeanEditor: View {
 
     private struct Draft: Equatable {
         var name, origin, roaster, dose, target, roastDate, bag, roastLevel, restFrom, restTo, url, note: String
+        var frozenOn, thawedOn: String
         var customRest: Bool
 
         init(_ bean: WebBean?) {
@@ -613,6 +640,8 @@ struct WebBeanEditor: View {
             restTo = window?.last.map(String.init) ?? ""
             url = bean?.url ?? ""
             note = bean?.note ?? ""
+            frozenOn = bean?.freeze?.from ?? ""
+            thawedOn = bean?.freeze?.until ?? ""
         }
 
         func fields(changedFrom previous: Self) throws -> [String: Any] {
@@ -638,6 +667,20 @@ struct WebBeanEditor: View {
                 else if let from = Int(restFrom.trimmed), let to = Int(restTo.trimmed), (0...365).contains(from), (from...365).contains(to) {
                     fields["rest_window"] = [from, to]
                 } else { throw RecipeInputError("Enter an ordered rest window from 0 to 365 days.") }
+            }
+            if frozenOn != previous.frozenOn || thawedOn != previous.thawedOn {
+                let from = frozenOn.trimmed, until = thawedOn.trimmed
+                if from.isEmpty, !until.isEmpty { throw RecipeInputError("Enter the day the bag went into the freezer too.") }
+                if from.isEmpty { fields["freeze"] = NSNull() }
+                else {
+                    guard let fromDay = WebBean.day(from) else { throw RecipeInputError("Enter Frozen as YYYY-MM-DD.") }
+                    if until.isEmpty { fields["freeze"] = ["from": from, "until": NSNull()] }
+                    else {
+                        guard let untilDay = WebBean.day(until) else { throw RecipeInputError("Enter Thawed as YYYY-MM-DD.") }
+                        guard untilDay >= fromDay else { throw RecipeInputError("Thawed can't be before Frozen.") }
+                        fields["freeze"] = ["from": from, "until": until]
+                    }
+                }
             }
             if url != previous.url { fields["url"] = url.trimmed.isEmpty ? NSNull() : url.trimmed as Any }
             if note != previous.note { fields["note"] = note }
