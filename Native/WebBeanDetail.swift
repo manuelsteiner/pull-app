@@ -107,19 +107,15 @@ struct WebBeanDetail: View {
         .toolbar {
             if detail != nil {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    // Edit and New bag side by side, as on Pull Web; archiving is rarer.
+                    // Edit, New bag and Archive, in Pull Web's order.
+                    Button("Edit", systemImage: "pencil") { editing = true }
+                        .disabled(!canChange)
                     Button("New bag", systemImage: "arrow.triangle.2.circlepath") { buyingNewBag = true }
                         .help("A new bag of this coffee")
                         .disabled(!canChange)
-                    Button("Edit", systemImage: "pencil") { editing = true }
-                        .disabled(!canChange)
-                    Menu {
-                        Button(bean.archivedAt == nil ? "Archive bean" : "Unarchive bean",
-                               systemImage: bean.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
-                            confirming = .archive(bean.archivedAt == nil)
-                        }
-                    } label: {
-                        Label("Bean actions", systemImage: "ellipsis")
+                    Button(bean.archivedAt == nil ? "Archive bean" : "Unarchive bean",
+                           systemImage: bean.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
+                        confirming = .archive(bean.archivedAt == nil)
                     }
                     .disabled(!canChange)
                 }
