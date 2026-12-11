@@ -80,41 +80,6 @@ struct PullSection<Content: View>: View {
     }
 }
 
-/// A card of tappable rows (beans, shots), hairlines inset past the artwork.
-struct PullListCard<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Group(subviews: content) { rows in
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { PullHairline().padding(.leading, 78) }
-                    row
-                }
-            }
-        }
-        .background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.cardBorder, lineWidth: 1)
-        }
-        .clipShape(.rect(cornerRadius: 18, style: .continuous))
-    }
-}
-
-/// A row in a list card: highlighted while pressed, or while selected in
-/// the iPad's side-by-side columns.
-struct PullRowButtonStyle: ButtonStyle {
-    var selected = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 14)
-            .contentShape(Rectangle())
-            .background(Palette.text.opacity(configuration.isPressed ? 0.08 : selected ? 0.09 : 0))
-            .hoverEffect(.highlight)
-    }
-}
-
 struct PullHairline: View {
     var body: some View {
         Rectangle().fill(Palette.divider).frame(height: 1).accessibilityHidden(true)
@@ -156,7 +121,21 @@ func displayURL(_ url: URL) -> String {
     return text
 }
 
+extension Palette {
+    /// A selected row in the iPad's side-by-side columns.
+    static var selectedCard: Color { Palette.text.opacity(0.09) }
+}
+
 extension View {
+    /// Beans and shots: the system's inset list on the app background,
+    /// rows on the card colour, so swipe actions and selection are native.
+    func pullList() -> some View {
+        listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Palette.background)
+            .listSectionSpacing(14)
+    }
+
     /// A page of cards on the app background, as wide as reads well.
     func pullDetailPage(maxWidth: CGFloat = 720) -> some View {
         self

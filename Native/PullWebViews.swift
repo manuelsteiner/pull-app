@@ -176,28 +176,31 @@ struct WebBeansView: View {
     @State private var archived: [WebBean]?
     @State private var archiveError: String?
     @State private var archiveAttempt = 0
+    @State private var editingBean: WebBean?
+    @State private var newBagFor: WebBean?
+    @State private var addedBean: (bean: WebBean, from: String)?
+    @State private var addedBeanID: String?
+    @State private var actionError: String?
 
     var body: some View {
         if select != nil {
-            list.sheet(isPresented: $adding) { WebBeanEditor(library: library, bean: nil) { _ in } }
+            list
         } else {
-            NavigationStack {
-                list
-                    .sheet(isPresented: $adding) { WebBeanEditor(library: library, bean: nil) { _ in } }
-            }
-            .id(library.sessionID)
+            NavigationStack { list }
+                .id(library.sessionID)
         }
     }
 
     private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        List {
+            Section {
                 WebLibraryStatus(library: library)
-                if let beans = library.snapshot?.beans { beanList(beans) }
+                if let actionError { Text(actionError).foregroundStyle(Palette.muted) }
             }
-            .pullDetailPage()
+            .listRowBackground(Color.clear)
+            if let beans = library.snapshot?.beans { beanSection(beans) }
         }
-        .background(Palette.background)
+        .pullList()
         .refreshable { await library.refresh() }
         .libraryToolbarTitle("Beans")
         .toolbar {
@@ -216,24 +219,38 @@ struct WebBeansView: View {
                 }
             }
         }
-
+        .sheet(isPresented: $adding) { WebBeanEditor(library: library, bean: nil) { _ in } }
+        .sheet(item: $editingBean) { bean in WebBeanEditor(library: library, bean: bean) { _ in } }
+        .sheet(item: $newBagFor) { bean in
+            WebNewBagSheet(library: library, bean: bean) { added in
+                if let select {
+                    select(added)
+                } else {
+                    addedBean = (added, bean.id)
+                    addedBeanID = added.id
+                }
+            }
+        }
+        .navigationDestination(item: $addedBeanID) { _ in
+            if let addedBean { WebBeanDetail(library: library, summary: addedBean.bean, addedFrom: addedBean.from) }
+        }
     }
 
     private var archiveList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let archiveError {
+        List {
+            if let archiveError {
+                Section {
                     Text(archiveError).foregroundStyle(Palette.muted)
                     Button("Retry") { archiveAttempt += 1 }
-                } else if let archived {
-                    beanList(archived, empty: "No archived beans.")
-                } else {
-                    ProgressView("Loading archived beans…")
                 }
+                .listRowBackground(Color.clear)
+            } else if let archived {
+                beanSection(archived, empty: "No archived beans.")
+            } else {
+                ProgressView("Loading archived beans…").listRowBackground(Color.clear)
             }
-            .pullDetailPage()
         }
-        .background(Palette.background)
+        .pullList()
         .navigationTitle("Archived beans")
         .task(id: library.beanArchiveRevision) { await loadArchive() }
         .task(id: archiveAttempt) { if archiveAttempt > 0 { await loadArchive() } }
@@ -251,28 +268,68 @@ struct WebBeansView: View {
         }
     }
 
-    @ViewBuilder
-    private func beanList(_ beans: [WebBean], empty: String = "No active beans.") -> some View {
-        if beans.isEmpty {
-            Label(empty, image: "BeanBag")
-                .foregroundStyle(Palette.muted).padding(.vertical, 8)
-        } else {
-            PullListCard {
-                ForEach(beans) { bean in
-                    if let select {
-                        Button { select(bean) } label: { beanRow(bean) }
-                            .buttonStyle(PullRowButtonStyle(selected: bean.id == selectedID))
-                            .accessibilityAddTraits(bean.id == selectedID ? .isSelected : [])
-                    } else {
-                        NavigationLink {
-                            WebBeanDetail(library: library, summary: bean)
-                        } label: {
-                            beanRow(bean)
-                        }
-                        .buttonStyle(PullRowButtonStyle())
-                    }
-                }
+    private func beanSection(_ beans: [WebBean], empty: String = "No active beans.") -> some View {
+        Section {
+            if beans.isEmpty {
+                Label(empty, image: "BeanBag").foregroundStyle(Palette.muted)
             }
+            ForEach(beans) { bean in
+                beanLink(bean)
+                    // Swipe right: a new bag. Swipe left: archive, edit.
+                    .swipeActions(edge: .leading) { newBagAction(bean) }
+                    .swipeActions(edge: .trailing) {
+                        archiveAction(bean)
+                        editAction(bean)
+                    }
+                    .contextMenu {
+                        editAction(bean)
+                        newBagAction(bean)
+                        archiveAction(bean)
+                    }
+            }
+        }
+    }
+
+    @ViewBuilder private func beanLink(_ bean: WebBean) -> some View {
+        if let select {
+            Button { select(bean) } label: { beanRow(bean).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .listRowBackground(Palette.card.overlay(bean.id == selectedID ? Palette.selectedCard : .clear))
+                .accessibilityAddTraits(bean.id == selectedID ? .isSelected : [])
+        } else {
+            NavigationLink { WebBeanDetail(library: library, summary: bean) } label: { beanRow(bean) }
+                .listRowBackground(Palette.card)
+        }
+    }
+
+    private func editAction(_ bean: WebBean) -> some View {
+        Button { editingBean = bean } label: { Label("Edit", systemImage: "pencil") }
+            .tint(.gray)
+            .disabled(library.credential == nil)
+    }
+
+    private func newBagAction(_ bean: WebBean) -> some View {
+        Button { newBagFor = bean } label: { Label("New bag", systemImage: "arrow.triangle.2.circlepath") }
+            .tint(Palette.dotGreen)
+            .disabled(library.credential == nil)
+    }
+
+    private func archiveAction(_ bean: WebBean) -> some View {
+        let archive = bean.archivedAt == nil
+        return Button { setArchived(bean, archive) } label: {
+            Label(archive ? "Archive" : "Unarchive", systemImage: archive ? "archivebox" : "arrow.up.bin")
+        }
+        .tint(Palette.crema)
+        .disabled(library.credential == nil)
+    }
+
+    /// Archiving is undone from the archive list, so it needs no confirmation here.
+    private func setArchived(_ bean: WebBean, _ archived: Bool) {
+        let session = library.sessionID
+        actionError = nil
+        Task {
+            do { _ = try await library.setBeanArchived(bean.id, archived: archived, session: session) }
+            catch { if session == library.sessionID { actionError = PullWebError.message(error) } }
         }
     }
 
@@ -298,10 +355,8 @@ struct WebBeansView: View {
             if let target = bean.targetG {
                 Text("\(wholeGrams(target)) g").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.muted)
             }
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim).accessibilityHidden(true)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("web-home-bean-\(bean.id)")
     }
@@ -389,39 +444,50 @@ struct WebShotList: View {
     var select: ((WebShot) -> Void)? = nil
     @State private var adding = false
     @State private var now = Date.now
+    @State private var editingShot: WebShot?
+    @State private var comparing: WebShot?
+    @State private var actionError: String?
 
     private var calendar: Calendar { library.shotCalendar }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+        List {
+            Section {
                 WebLibraryStatus(library: library)
                 WebShotUndo(library: library)
-                if let snapshot = library.snapshot {
-                    if snapshot.shots.isEmpty {
-                        Label("No shots yet.", systemImage: "drop")
-                            .foregroundStyle(Palette.muted).padding(.vertical, 8)
-                    }
-                    ForEach(ShotDay.group(snapshot.shots, calendar: calendar, date: \.date)) { day in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(day.title(calendar: calendar, now: now))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Palette.muted)
-                                .padding(.leading, 4)
-                                .accessibilityAddTraits(.isHeader)
-                            PullListCard {
-                                ForEach(day.shots) { shot in
-                                    shotLink(shot)
+                if let actionError { Text(actionError).foregroundStyle(Palette.muted) }
+                if library.snapshot?.shots.isEmpty == true {
+                    Label("No shots yet.", systemImage: "drop").foregroundStyle(Palette.muted)
+                }
+            }
+            .listRowBackground(Color.clear)
+            if let snapshot = library.snapshot {
+                ForEach(ShotDay.group(snapshot.shots, calendar: calendar, date: \.date)) { day in
+                    Section {
+                        ForEach(day.shots) { shot in
+                            shotLink(shot)
+                                // Swipe right: compare. Swipe left: delete, edit.
+                                .swipeActions(edge: .leading) { compareAction(shot) }
+                                .swipeActions(edge: .trailing) {
+                                    deleteAction(shot)
+                                    editAction(shot)
                                 }
-                            }
+                                .contextMenu {
+                                    compareAction(shot)
+                                    editAction(shot)
+                                    deleteAction(shot)
+                                }
                         }
-                        .padding(.top, 6)
+                    } header: {
+                        Text(day.title(calendar: calendar, now: now))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.muted)
+                            .textCase(nil)
                     }
                 }
             }
-            .pullDetailPage()
         }
-        .background(Palette.background)
+        .pullList()
         .refreshable { await library.refresh() }
         .libraryToolbarTitle("Shots")
         .toolbar {
@@ -433,7 +499,6 @@ struct WebShotList: View {
                 }
             }
         }
-
         .task(id: calendar.timeZone) {
             while !Task.isCancelled {
                 now = .now
@@ -447,20 +512,54 @@ struct WebShotList: View {
                 select?(shot)
             }
         }
+        .sheet(item: $editingShot) { shot in
+            WebShotEditor(library: library, shot: shot, session: library.sessionID) { _ in
+                Task { await library.refresh() }
+            }
+        }
+        .navigationDestination(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
+            if let comparing { WebComparePage(library: library, original: comparing) }
+        }
     }
 
     @ViewBuilder private func shotLink(_ shot: WebShot) -> some View {
         if let select {
-            Button { select(shot) } label: { row(shot) }
-                .buttonStyle(PullRowButtonStyle(selected: shot.id == selectedID))
+            Button { select(shot) } label: { row(shot).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .listRowBackground(Palette.card.overlay(shot.id == selectedID ? Palette.selectedCard : .clear))
                 .accessibilityAddTraits(shot.id == selectedID ? .isSelected : [])
                 .accessibilityIdentifier("web-shot-\(shot.id)")
         } else {
-            NavigationLink {
-                WebShotDetail(library: library, summary: shot)
-            } label: { row(shot) }
-            .buttonStyle(PullRowButtonStyle())
-            .accessibilityIdentifier("web-shot-\(shot.id)")
+            NavigationLink { WebShotDetail(library: library, summary: shot) } label: { row(shot) }
+                .listRowBackground(Palette.card)
+                .accessibilityIdentifier("web-shot-\(shot.id)")
+        }
+    }
+
+    private func compareAction(_ shot: WebShot) -> some View {
+        Button { comparing = shot } label: { Label("Compare", systemImage: "chart.xyaxis.line") }
+            .tint(Palette.crema)
+    }
+
+    private func editAction(_ shot: WebShot) -> some View {
+        Button { editingShot = shot } label: { Label("Edit", systemImage: "pencil") }
+            .tint(.gray)
+            .disabled(library.changingShot || library.credential == nil)
+    }
+
+    /// No confirmation: the latest deletion can be undone from the top of the list.
+    private func deleteAction(_ shot: WebShot) -> some View {
+        Button(role: .destructive) { delete(shot) } label: { Label("Delete", systemImage: "trash") }
+            .disabled(library.changingShot || library.credential == nil)
+    }
+
+    private func delete(_ shot: WebShot) {
+        let session = library.sessionID
+        actionError = nil
+        Task {
+            do { try await library.deleteShot(shot, session: session) }
+            catch is CancellationError {}
+            catch { if session == library.sessionID { actionError = PullWebError.message(error) } }
         }
     }
 
@@ -484,10 +583,8 @@ struct WebShotList: View {
                 Text("\(rating)/5").font(.footnote.monospacedDigit()).foregroundStyle(Palette.crema)
                     .accessibilityLabel("Rating \(rating) of 5")
             }
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim).accessibilityHidden(true)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
