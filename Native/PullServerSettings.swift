@@ -10,12 +10,12 @@ struct PullServerSettings: View {
             NavigationLink {
                 PullMachinesSettings(library: library, session: session)
             } label: {
-                Label("Machines", systemImage: "cup.and.saucer")
+                Label("Machines", image: "PullMachine")
             }
             NavigationLink {
                 PullSettingsInventory(library: library, session: session, kind: .hubs)
             } label: {
-                Label("Hubs", systemImage: "display")
+                Label("Hubs", image: "PullHub")
             }
             NavigationLink {
                 PullSettingsInventory(library: library, session: session, kind: .appleDevices)
