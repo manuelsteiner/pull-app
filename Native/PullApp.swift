@@ -15,7 +15,11 @@ struct PullApp: App {
                 #else
                 .tint(Palette.text)
                 .foregroundStyle(Palette.text)
-                .preferredColorScheme(appearance.colorScheme)
+                // `preferredColorScheme` doesn't undo an override when set
+                // back to nil (System), so set the windows' style directly.
+                .onChange(of: appearance, initial: true) { _, appearance in
+                    appearance.apply()
+                }
                 #endif
         }
     }

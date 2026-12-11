@@ -177,11 +177,18 @@ enum PullAppearance: String, CaseIterable {
     case light = "Light"
     case dark = "Dark"
 
-    var colorScheme: ColorScheme? {
+    var interfaceStyle: UIUserInterfaceStyle {
         switch self {
-        case .system: nil
+        case .system: .unspecified
         case .light: .light
         case .dark: .dark
+        }
+    }
+
+    /// Every window of the app, sheets and full-screen covers included.
+    func apply() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = interfaceStyle }
         }
     }
 }

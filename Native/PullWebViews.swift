@@ -276,11 +276,12 @@ struct WebBeansView: View {
             ForEach(beans) { bean in
                 beanLink(bean)
                     // Swipe right: a new bag. Swipe left: archive, edit.
-                    .swipeActions(edge: .leading) { newBagAction(bean) }
+                    .swipeActions(edge: .leading) { newBagAction(bean, swipe: true) }
                     .swipeActions(edge: .trailing) {
-                        archiveAction(bean)
-                        editAction(bean)
+                        archiveAction(bean, swipe: true)
+                        editAction(bean, swipe: true)
                     }
+                    // Long press: the same actions with plain icons.
                     .contextMenu {
                         editAction(bean)
                         newBagAction(bean)
@@ -302,24 +303,24 @@ struct WebBeansView: View {
         }
     }
 
-    private func editAction(_ bean: WebBean) -> some View {
+    private func editAction(_ bean: WebBean, swipe: Bool = false) -> some View {
         Button { editingBean = bean } label: { Label("Edit", systemImage: "pencil") }
-            .tint(.gray)
+            .tint(swipe ? .gray : nil)
             .disabled(library.credential == nil)
     }
 
-    private func newBagAction(_ bean: WebBean) -> some View {
+    private func newBagAction(_ bean: WebBean, swipe: Bool = false) -> some View {
         Button { newBagFor = bean } label: { Label("New bag", systemImage: "arrow.triangle.2.circlepath") }
-            .tint(Palette.dotGreen)
+            .tint(swipe ? Palette.dotGreen : nil)
             .disabled(library.credential == nil)
     }
 
-    private func archiveAction(_ bean: WebBean) -> some View {
+    private func archiveAction(_ bean: WebBean, swipe: Bool = false) -> some View {
         let archive = bean.archivedAt == nil
         return Button { setArchived(bean, archive) } label: {
             Label(archive ? "Archive" : "Unarchive", systemImage: archive ? "archivebox" : "arrow.up.bin")
         }
-        .tint(Palette.crema)
+        .tint(swipe ? Palette.crema : nil)
         .disabled(library.credential == nil)
     }
 
@@ -467,11 +468,12 @@ struct WebShotList: View {
                         ForEach(day.shots) { shot in
                             shotLink(shot)
                                 // Swipe right: compare. Swipe left: delete, edit.
-                                .swipeActions(edge: .leading) { compareAction(shot) }
+                                .swipeActions(edge: .leading) { compareAction(shot, swipe: true) }
                                 .swipeActions(edge: .trailing) {
-                                    deleteAction(shot)
-                                    editAction(shot)
+                                    deleteAction(shot, swipe: true)
+                                    editAction(shot, swipe: true)
                                 }
+                                // Long press: the same actions with plain icons.
                                 .contextMenu {
                                     compareAction(shot)
                                     editAction(shot)
@@ -536,22 +538,23 @@ struct WebShotList: View {
         }
     }
 
-    private func compareAction(_ shot: WebShot) -> some View {
+    private func compareAction(_ shot: WebShot, swipe: Bool = false) -> some View {
         Button { comparing = shot } label: { Label("Compare", systemImage: "chart.xyaxis.line") }
-            .tint(Palette.crema)
+            .tint(swipe ? Palette.crema : nil)
     }
 
-    private func editAction(_ shot: WebShot) -> some View {
+    private func editAction(_ shot: WebShot, swipe: Bool = false) -> some View {
         Button { editingShot = shot } label: { Label("Edit", systemImage: "pencil") }
-            .tint(.gray)
+            .tint(swipe ? .gray : nil)
             .disabled(library.changingShot || library.credential == nil)
     }
 
     /// No confirmation: the latest deletion can be undone from the top of the list.
-    private func deleteAction(_ shot: WebShot) -> some View {
+    private func deleteAction(_ shot: WebShot, swipe: Bool = false) -> some View {
         Button(role: .destructive) { delete(shot) } label: { Label("Delete", systemImage: "trash") }
-            // The app's tint (Ink) would otherwise override the destructive red.
-            .tint(.red)
+            // The app's tint (Ink) would otherwise override the destructive red;
+            // in the long-press menu the destructive role colours it.
+            .tint(swipe ? .red : nil)
             .disabled(library.changingShot || library.credential == nil)
     }
 
