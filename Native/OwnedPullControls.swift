@@ -34,6 +34,9 @@ struct OwnedPullControls: View {
     @State private var accessibilityTarget: Int?
     @State private var accessibilityCommand: StopperRunState.Command?
     @State private var shotBeanName: String?
+    /// When the done screen appeared: its countdown runs on the wall clock,
+    /// like the drop, so a lowered wrist or a background trip doesn't restart it.
+    @State private var doneShownAt: Date?
     @State private var issueArrivals: [Issue: Date] = [:]
     @State private var previousIssues: Set<Issue>?
     @State private var issuesExpanded = false
@@ -140,6 +143,11 @@ struct OwnedPullControls: View {
         }
 
         var icon: String { "PullProblem" + rawValue.capitalized }
+    }
+
+    private struct DoneCountdown: Equatable {
+        let shownAt: Date?
+        let observing: Bool
     }
 
     private struct Visit: Equatable {
@@ -1097,9 +1105,18 @@ struct OwnedPullControls: View {
         }
         .id(observer.finishedDuration)
         .accessibilityIdentifier("pull-done")
-        .task(id: visit.active) {
-            guard visit.active, observer.capture.phase == .complete, !observer.storageFailed else { return }
-            do { try await Task.sleep(for: .seconds(7.1)) } catch { return }
+        .onAppear { doneShownAt = .now }
+        .onDisappear { doneShownAt = nil }
+        // Back to ready when the drop is empty, as on the hub (it keeps
+        // draining with the wrist down). Waits while the shot is still being
+        // read and saved over Bluetooth, then goes back at once if it's late.
+        .task(id: DoneCountdown(shownAt: doneShownAt, observing: observer.observing)) {
+            guard let shownAt = doneShownAt, !observer.observing,
+                  observer.capture.phase == .complete, !observer.storageFailed else { return }
+            let left = 7.1 - Date.now.timeIntervalSince(shownAt)
+            if left > 0 {
+                do { try await Task.sleep(for: .seconds(left)) } catch { return }
+            }
             if observer.finishedShotSaveStatus != .queued(retryNeeded: true) {
                 observer.acknowledgeResult()
             }

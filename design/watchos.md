@@ -173,17 +173,16 @@ No live curve on the watch.
 | Details "36.2 g, Kiamba Ridge" (15 `Muted`, truncates the bean) | 8 below centre | 22 pt higher |
 | Saved row (14 pt check, 14 pt text) and sub line (12 `Dim`) | under the details | 22 pt higher |
 | Pull curve strip, 166 × 36 | | 10 under the saved block |
-| Rating drops, five, 14 pt, 8 apart | 12 under the saved block | 8 under the strip |
 | Countdown drop, 14 × 16 | 8 above the bottom edge | same |
 
 The pull curve: weight `Crema` 1.5 pt, flow `Muted` 1 pt, a 4 pt head dot,
 the same rules for when it shows ([components.md](components.md#pull-curve-done-screen)).
 
-**Rating with the Crown.** On the done screen the Crown sets the rating: one
-detent per drop, from none to 5. Each change fills the drops, saves the
-rating (held for the hub, as on the phone, when the hub saves the shot) and
-restarts the countdown. A tap on a drop works too. Saved-line strings are
-the phone's, with "this watch" for "this phone".
+No rating on the watch's done screen (dropped 11 Dec 2026): the coffee
+hasn't been tasted yet when it shows. Rate the shot later on the phone.
+When the drop is empty the screen goes back to ready, wrist down or not,
+as on the hub. Saved-line strings are the phone's, with "this watch" for
+"this phone".
 
 ### Target
 
@@ -267,7 +266,7 @@ upload by itself or hands it to the iPhone is in the notes.
 |---|---|---|
 | Ready | steps through the beans, one per detent; the pick is sent 0.8 s after it rests (when the bag morph starts) | one bean |
 | Target | target weight | 1 g |
-| Done | rating, none to 5; restarts the countdown | one drop |
+| Done | nothing | |
 | Machine, Coffee focused | coffee temperature | 0.5 °C |
 | Machine, Standby focused | standby time | one choice |
 | Lists (bean list, Machine, Clean) | scrolls | system |
