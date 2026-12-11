@@ -116,7 +116,7 @@ struct PullRestingWindows: View {
                 .font(.caption)
                 .foregroundStyle(Palette.muted)
                 .accessibilityHidden(true)
-            TextField("Days off roast", text: binding(level, index: index))
+            TextField("Days off roast", text: binding(level, index: index), prompt: Text("Days"))
                 .textFieldStyle(.roundedBorder)
                 .keyboardType(.numberPad)
                 .monospacedDigit()

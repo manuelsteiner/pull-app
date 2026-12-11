@@ -61,22 +61,26 @@ struct PullPairingView: View {
                     }
                 case .manual:
                     Form {
-                        TextField("https://server.example", text: $host)
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityLabel("Server address")
-                            .focused($focus, equals: .server)
-                            .submitLabel(.next)
-                            .onSubmit { focus = .code }
-                        TextField("Pairing code", text: $code)
-                            .textContentType(.oneTimeCode)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .focused($focus, equals: .code)
-                            .submitLabel(.continue)
-                            .onSubmit(review)
+                        Section("Server address") {
+                            TextField("Server address", text: $host, prompt: Text(verbatim: "https://server.example"))
+                                .keyboardType(.URL)
+                                .textContentType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityLabel("Server address")
+                                .focused($focus, equals: .server)
+                                .submitLabel(.next)
+                                .onSubmit { focus = .code }
+                        }
+                        Section("Pairing code") {
+                            TextField("Pairing code", text: $code, prompt: Text("Code"))
+                                .textContentType(.oneTimeCode)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .focused($focus, equals: .code)
+                                .submitLabel(.continue)
+                                .onSubmit(review)
+                        }
                         Button("Review pairing", action: review)
                             .pullProminentGlassButton()
                             .disabled(host.isEmpty || code.isEmpty)

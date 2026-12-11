@@ -50,14 +50,14 @@ struct WebInventoryEditor: View {
         NavigationStack {
             Form {
                 WebSettingsFeedback(operation: operation)
-                TextField("Name", text: $name)
+                PullFieldRow(title: "Name", text: $name, prompt: "Required")
                 if draft.resource == .hub, let hub = draft.entry {
                     NavigationLink("Machine assignment") {
                         PullHubMachineAssignment(library: library, session: session, hubID: hub.id, hubName: hub.name)
                     }
                 }
-                if draft.resource == .prep { TextField("Setting", text: $setting) }
-                if draft.resource != .hub { TextField("Note", text: $note) }
+                if draft.resource == .prep { PullFieldRow(title: "Setting", text: $setting, prompt: "Optional") }
+                if draft.resource != .hub { PullFieldRow(title: "Note", text: $note, prompt: "Optional") }
                 if draft.entry != nil && draft.resource != .hub {
                     Toggle("Archived", isOn: $archived)
                     if draft.resource == .grinder {

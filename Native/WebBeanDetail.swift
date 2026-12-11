@@ -639,13 +639,15 @@ private struct BeanDetailPhoto: View {
 }
 
 /// Full screen, one photo at a time: swipe sideways or use the arrows,
-/// pinch or double-tap to zoom, swipe down to close.
+/// pinch or double-tap to zoom, swipe down to close. As in Photos, it
+/// follows the appearance, and a tap hides the bars on black.
 private struct BeanPhotoViewer: View {
     let origin: URL
     let photos: [WebBean.Artwork]
     let title: String
     @Binding var current: String
     @Environment(\.dismiss) private var dismiss
+    @State private var immersive = false
 
     private var index: Int { photos.firstIndex { $0.id == current } ?? 0 }
 
@@ -653,12 +655,16 @@ private struct BeanPhotoViewer: View {
         NavigationStack {
             TabView(selection: $current) {
                 ForEach(photos) { photo in
-                    LargeBeanPhoto(origin: origin, path: photo.url, label: "\(title) photo")
-                        .tag(photo.id)
+                    LargeBeanPhoto(origin: origin, path: photo.url, label: "\(title) photo") {
+                        withAnimation(.easeInOut(duration: 0.25)) { immersive.toggle() }
+                    }
+                    .tag(photo.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .background(Color.black.ignoresSafeArea())
+            .background((immersive ? Color.black : Palette.background).ignoresSafeArea())
+            .toolbar(immersive ? .hidden : .visible, for: .navigationBar, .bottomBar)
+            .statusBarHidden(immersive)
             .navigationTitle(photos.count > 1 ? "\(index + 1) of \(photos.count)" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -680,7 +686,6 @@ private struct BeanPhotoViewer: View {
                 }
             }
         }
-        .environment(\.colorScheme, .dark)
     }
 
     private func step(_ by: Int) {
@@ -693,6 +698,7 @@ private struct LargeBeanPhoto: View {
     let origin: URL
     let path: String
     let label: String
+    let tap: () -> Void
     @State private var image: UIImage?
     @State private var failed = false
     @State private var zoom: CGFloat = 1
@@ -707,6 +713,7 @@ private struct LargeBeanPhoto: View {
                         .updating($pinch) { value, state, _ in state = value.magnification }
                         .onEnded { value in withAnimation(.snappy) { zoom = min(max(zoom * value.magnification, 1), 4) } })
                     .onTapGesture(count: 2) { withAnimation(.snappy) { zoom = zoom > 1 ? 1 : 2 } }
+                    .onTapGesture(perform: tap)
                     .accessibilityLabel(label)
             } else if failed {
                 Label("Photo unavailable", systemImage: "photo").foregroundStyle(.secondary)
@@ -809,45 +816,51 @@ struct WebBeanEditor: View {
             Form {
                 if let error { Text(error).foregroundStyle(Palette.crema) }
                 Section("Bean") {
-                    TextField("Name", text: $form.name)
-                    TextField("Origin", text: $form.origin)
-                    TextField("Roaster", text: $form.roaster)
+                    PullFieldRow(title: "Name", text: $form.name, prompt: "Required")
+                    PullFieldRow(title: "Origin", text: $form.origin, prompt: "Optional")
+                    PullFieldRow(title: "Roaster", text: $form.roaster, prompt: "Optional")
                 }
                 Section("Recipe") {
-                    TextField("Dose (g)", text: $form.dose).keyboardType(.decimalPad)
-                    LabeledContent("Target (g)") {
-                        TextField(bean == nil ? "Use default" : "Target", text: $form.target)
-                            .keyboardType(.numberPad).accessibilityLabel("Target (g)")
-                    }
+                    PullFieldRow(title: "Dose", text: $form.dose, prompt: "Optional", unit: "g")
+                        .keyboardType(.decimalPad)
+                    PullFieldRow(title: "Target", text: $form.target, prompt: bean == nil ? "Default" : "Required", unit: "g")
+                        .keyboardType(.numberPad)
                 }
                 Section("Bag") {
-                    TextField("Roast date (YYYY-MM-DD)", text: $form.roastDate)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    TextField("Bag size (g)", text: $form.bag).keyboardType(.numberPad)
+                    PullOptionalDayRow(title: "Roast date", day: $form.roastDate, unset: "Unknown")
+                    PullFieldRow(title: "Bag size", text: $form.bag, prompt: "Optional", unit: "g")
+                        .keyboardType(.numberPad)
                     Picker("Roast level", selection: $form.roastLevel) {
                         Text("Unspecified").tag("")
                         ForEach(["light", "medium", "dark"], id: \.self) { Text($0.capitalized).tag($0) }
                     }
                     Toggle("Custom rest window", isOn: $form.customRest)
                     if form.customRest {
-                        TextField("Rest from (days)", text: $form.restFrom).keyboardType(.numberPad)
-                        TextField("Rest to (days)", text: $form.restTo).keyboardType(.numberPad)
+                        PullFieldRow(title: "Rest from", text: $form.restFrom, prompt: "Days", unit: "days off roast")
+                            .keyboardType(.numberPad)
+                        PullFieldRow(title: "Rest to", text: $form.restTo, prompt: "Days", unit: "days off roast")
+                            .keyboardType(.numberPad)
                     }
                 }
                 Section {
-                    TextField("Frozen (YYYY-MM-DD)", text: $form.frozenOn)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    TextField("Thawed (YYYY-MM-DD)", text: $form.thawedOn)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    PullOptionalDayRow(title: "Frozen", day: $form.frozenOn, unset: "Not frozen")
+                    if !form.frozenOn.isEmpty {
+                        PullOptionalDayRow(title: "Thawed", day: $form.thawedOn, unset: "Still frozen")
+                    }
                 } header: {
                     Text("Freezer")
                 } footer: {
-                    Text("Days in the freezer don't count towards the resting window. Leave Thawed empty while the bag is still frozen: it stays off the hub until then.")
+                    Text("Days in the freezer don't count towards the resting window. While a bag is still frozen it stays off the hub.")
+                }
+                .onChange(of: form.frozenOn) { _, from in if from.isEmpty { form.thawedOn = "" } }
+                Section("Shop page") {
+                    TextField("Shop page", text: $form.url, prompt: Text(verbatim: "https://"))
+                        .keyboardType(.URL).textContentType(.URL)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
                 Section("Notes") {
-                    TextField("Shop page", text: $form.url)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Note", text: $form.note, axis: .vertical).lineLimit(3...8)
+                    TextField("Notes", text: $form.note, prompt: Text("Tasting notes, where it's from…"), axis: .vertical)
+                        .lineLimit(3...8)
                 }
             }
             .disabled(saving)

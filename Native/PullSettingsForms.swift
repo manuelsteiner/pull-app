@@ -117,9 +117,9 @@ struct MachineIdentityForm: View {
         NavigationStack {
             Form {
                 WebSettingsFeedback(operation: operation)
-                TextField("Name", text: $name)
-                TextField("Model", text: $model)
-                TextField("Serial number", text: $serial).textInputAutocapitalization(.characters)
+                PullFieldRow(title: "Name", text: $name, prompt: "Required")
+                PullFieldRow(title: "Model", text: $model, prompt: "Optional")
+                PullFieldRow(title: "Serial number", text: $serial, prompt: "Optional").textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
             }
             .disabled(operation.busy)
@@ -182,8 +182,10 @@ struct PullMachineCare: View {
                         Text("Shots").tag("shots")
                         Text("Days").tag("days")
                     }
-                    TextField("Backflush interval", text: $water).keyboardType(.numberPad)
-                    TextField("Detergent interval", text: $detergent).keyboardType(.numberPad)
+                    PullFieldRow(title: "Backflush every", text: $water, prompt: "Off", unit: unit == "days" ? "days" : "shots")
+                        .keyboardType(.numberPad)
+                    PullFieldRow(title: "Detergent every", text: $detergent, prompt: "Off", unit: unit == "days" ? "days" : "shots")
+                        .keyboardType(.numberPad)
                     Text("Leave an interval blank to turn its reminder off.").font(.footnote).foregroundStyle(Palette.muted)
                     Button("Save reminders", action: save).disabled(!validInterval(water) || !validInterval(detergent))
                 }
@@ -215,7 +217,9 @@ struct PullMachineCare: View {
                     Picker("Care completed", selection: $kind) {
                         ForEach(kinds, id: \.self) { Text(machineText($0)).tag($0) }
                     }
-                    TextField("Note", text: $note, axis: .vertical)
+                    Section("Note") {
+                        TextField("Note", text: $note, prompt: Text("Optional"), axis: .vertical)
+                    }
                 }
                 .navigationTitle("Log completed care")
                 .toolbar {

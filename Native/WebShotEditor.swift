@@ -55,16 +55,16 @@ struct WebShotEditor: View {
                         }
                         ForEach(beans) { bean in Text(bean.name).tag(Optional(bean.id)) }
                     }
-                    numericField("Dose (g)", text: $dose, identifier: "shot-edit-dose")
-                    numericField("Yield (g)", text: $yield, identifier: "shot-edit-yield")
-                    TextField("Grind", text: $grind).accessibilityIdentifier("shot-edit-grind")
+                    numericField("Dose", unit: "g", text: $dose, identifier: "shot-edit-dose")
+                    numericField("Yield", unit: "g", text: $yield, identifier: "shot-edit-yield")
+                    PullFieldRow(title: "Grind", text: $grind, prompt: "Not set", identifier: "shot-edit-grind")
                     if shot != nil, beanID != shot?.bean?.id {
                         Text("Changing the bean may update the saved dose and grind.").font(.footnote).foregroundStyle(Palette.muted)
                     }
                 }
                 if shot == nil {
                     Section("Timing") {
-                        numericField("Duration (s)", text: $duration, identifier: "shot-add-duration")
+                        numericField("Duration", unit: "s", text: $duration, identifier: "shot-add-duration")
                         DatePicker("Pulled at", selection: $date, in: ...Date.now)
                     }
                 } else {
@@ -75,7 +75,7 @@ struct WebShotEditor: View {
                         Text("Not rated").tag(nil as Int?)
                         ForEach(1...5, id: \.self) { value in Text("\(value)/5").tag(Optional(value)) }
                     }
-                    TextField("Note", text: $note, axis: .vertical)
+                    TextField("Note", text: $note, prompt: Text("Tasting notes"), axis: .vertical)
                         .lineLimit(3...8).accessibilityIdentifier("shot-edit-note")
                 }
             }
@@ -102,11 +102,9 @@ struct WebShotEditor: View {
         }
     }
 
-    private func numericField(_ title: String, text: Binding<String>, identifier: String) -> some View {
-        LabeledContent(title) {
-            TextField("Not set", text: text)
-                .keyboardType(.decimalPad).accessibilityLabel(title).accessibilityIdentifier(identifier)
-        }
+    private func numericField(_ title: String, unit: String, text: Binding<String>, identifier: String) -> some View {
+        PullFieldRow(title: title, text: text, prompt: "Not set", unit: unit, identifier: identifier)
+            .keyboardType(.decimalPad)
     }
 
     private var equipment: some View {
@@ -120,16 +118,11 @@ struct WebShotEditor: View {
             }
             ForEach(prep, id: \.toolId) { step in
                 if let index = prep.firstIndex(where: { $0.toolId == step.toolId }) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(step.name ?? "Unknown tool")
-                            Spacer()
-                            Button("Remove", systemImage: "minus.circle") { prep.removeAll { $0.toolId == step.toolId } }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
-                                .accessibilityLabel("Remove \(step.name ?? "tool")")
-                        }
-                        TextField("Setting", text: $prep[index].setting)
-                            .accessibilityLabel("Setting for \(step.name ?? "tool")")
+                    HStack(spacing: 10) {
+                        Button("Remove", systemImage: "minus.circle") { prep.removeAll { $0.toolId == step.toolId } }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                            .accessibilityLabel("Remove \(step.name ?? "tool")")
+                        PullFieldRow(title: step.name ?? "Unknown tool", text: $prep[index].setting, prompt: "Setting")
                     }
                     .swipeActions {
                         if index > 0 {
