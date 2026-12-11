@@ -30,37 +30,65 @@ struct PullFinishedShot<Actions: View>: View {
     let metricSize: CGFloat
     /// Counts down to the ready screen (`back` is called by the logic at the end).
     let countsDown: Bool
+    /// When the screen first appeared. The caller owns it, so the animation
+    /// and the countdown that goes back to Pull run on one clock, even when
+    /// the shot time arrives late over Bluetooth (wrist down) and the screen
+    /// redraws with it.
+    let shownAt: Date
+    /// The watch's dimmed (always on) screen: everything stays where it is,
+    /// settled and muted, without the countdown drop, which wouldn't move.
+    var dimmed = false
     let back: () -> Void
     @ViewBuilder let actions: () -> Actions
 
-    @State private var shownAt = Date()
     @State private var settled = false
+    /// Seen dimmed: what drew in stays drawn when the wrist comes up.
+    @State private var wasDimmed = false
     /// The difference, when the previous shot was known before the morph
     /// (the hub has it at once; one arriving later is not slid in).
     @State private var difference: Int?
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: settled)) { timeline in
-            let t = settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt)
-            content(t)
+        Group {
+            if dimmed {
+                // The dimmed screen redraws only when told: once more when the
+                // time turns into the difference (a cut, as it can't fade).
+                TimelineView(.explicit([shownAt, shownAt.addingTimeInterval(Done.morphAt)])) { timeline in
+                    content(Done.end + 1, clock: settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt))
+                }
+            } else {
+                TimelineView(.animation(minimumInterval: nil, paused: settled)) { timeline in
+                    let t = settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt)
+                    content(wasDimmed ? Done.end + 1 : t, clock: t)
+                }
+            }
         }
-        .onAppear { shownAt = .now; settled = false; difference = nil; takePrevious(previous) }
+        .onChange(of: dimmed, initial: true) { _, now in if now { wasDimmed = true } }
+        .onAppear { takePrevious(previous) }
         .onChange(of: previous) { _, previous in takePrevious(previous) }
-        .task {
-            do { try await Task.sleep(for: .seconds(Done.end + 0.2)) } catch { return }
+        .onChange(of: duration) { _, _ in takePrevious(previous) }
+        .task(id: shownAt) {
+            settled = false
+            let left = Done.end + 0.2 - Date.now.timeIntervalSince(shownAt)
+            if left > 0 {
+                do { try await Task.sleep(for: .seconds(left)) } catch { return }
+            }
             settled = true
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func content(_ t: Double) -> some View {
+    /// `t` drives the draw-in (settled once seen dimmed); `clock` is the time
+    /// since the screen appeared, which the drop drains on and the time turns
+    /// into the difference on (on the dimmed screen, the last redraw's time).
+    private func content(_ t: Double, clock: Double) -> some View {
         GeometryReader { geo in
             let mid = geo.size.height / 2
             let up = trend == nil ? 0 : Done.textUp
             let lift = (trend == nil ? Done.lift : Done.liftWithCurve) *
                 (reduceMotion ? 1 : Done.standard.at(t, from: 0.15, over: 0.8))
             ZStack(alignment: .top) {
-                let morph = difference.map { _ in Done.morph(t) }
+                let morph = difference.map { _ in Done.morph(dimmed ? (clock < Done.morphAt ? 0 : Done.end + 1) : clock) }
                 Group {
                     if let difference, let morph, morph.swapped {
                         PullMetric(value: Self.signed(difference), unit: "s", size: metricSize)
@@ -99,7 +127,7 @@ struct PullFinishedShot<Actions: View>: View {
                             .rise(t, at: 0.9, reduceMotion: reduceMotion)
                     }
                     if let trend {
-                        PullDoneCurve(trend: trend, reveal: reduceMotion ? 1 : Done.linear(t, from: 0.7, over: 4.4))
+                        PullDoneCurve(trend: trend, reveal: reduceMotion ? 1 : Done.linear(t, from: 0.7, over: 4.4), dimmed: dimmed)
                             .frame(width: Done.strip.width, height: Done.strip.height)
                             .padding(.top, Done.stripGap)
                             .opacity(reduceMotion ? Done.ease.at(t, from: 0.5, over: 0.6) : 1)
@@ -114,8 +142,8 @@ struct PullFinishedShot<Actions: View>: View {
                     if countsDown {
                         Button(action: back) {
                             PullCountdownDrop(
-                                crema: Done.easeIn.at(t, from: 1.2, over: 1.2),
-                                outline: Done.linear(t, from: 2.4, over: 4.6)
+                                crema: Done.easeIn.at(clock, from: 1.2, over: 1.2),
+                                outline: Done.linear(clock, from: 2.4, over: 4.6)
                             )
                             .frame(width: Done.drop.width, height: Done.drop.height)
                             .padding(8)
@@ -123,7 +151,9 @@ struct PullFinishedShot<Actions: View>: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Back to Pull")
-                        .rise(t, at: 1.1, reduceMotion: reduceMotion)
+                        .rise(clock, at: 1.1, reduceMotion: reduceMotion)
+                        .opacity(dimmed ? 0 : 1)
+                        .disabled(dimmed)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
@@ -197,6 +227,8 @@ struct PullDoneCurve: View {
     let trend: ShotTrend
     /// 0...1 of the way across.
     let reveal: Double
+    /// Muted for the watch's dimmed screen.
+    var dimmed = false
 
     var body: some View {
         Canvas { context, size in
@@ -210,8 +242,9 @@ struct PullDoneCurve: View {
                 clipped.clip(to: Path(CGRect(x: 0, y: 0, width: cut, height: size.height)))
             }
             let style = { (width: CGFloat) in StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
-            clipped.stroke(Path { $0.addLines(flow) }, with: .color(Palette.muted), style: style(Done.flowStroke))
-            clipped.stroke(Path { $0.addLines(weight) }, with: .color(Palette.crema), style: style(Done.weightStroke))
+            clipped.stroke(Path { $0.addLines(flow) }, with: .color(dimmed ? Palette.dim : Palette.muted), style: style(Done.flowStroke))
+            clipped.stroke(Path { $0.addLines(weight) }, with: .color(dimmed ? Palette.muted : Palette.crema),
+                           style: style(Done.weightStroke))
             if reveal > 0, reveal < 1, let head = Self.head(weight, at: cut) {
                 context.fill(Path(ellipseIn: CGRect(x: head.x - inset, y: head.y - inset, width: Done.head, height: Done.head)),
                              with: .color(Palette.crema))

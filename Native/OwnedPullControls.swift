@@ -1085,12 +1085,14 @@ struct OwnedPullControls: View {
             details.append(shotTime(Double(weight) / 10) + " g")
         }
         if observer.captureOrigin == .local, let shotBeanName { details.append(shotBeanName) }
-        let trend = showCurve && !dimmed ? duration.flatMap { observer.capture.doneTrend(duration: $0) } : nil
+        let trend = showCurve ? duration.flatMap { observer.capture.doneTrend(duration: $0) } : nil
         let retryNeeded = observer.finishedShotSaveStatus == .queued(retryNeeded: true)
         return PullFinishedShot(duration: duration, details: details.joined(separator: ", "),
                                 status: finishedShotStatus, trend: trend, previous: comparedDuration,
                                 metricSize: metricSize,
                                 countsDown: !observer.storageFailed && !retryNeeded,
+                                shownAt: doneShownAt ?? .now,
+                                dimmed: dimmed,
                                 back: observer.acknowledgeResult) {
             if observer.storageFailed {
                 Button("Retry saving", action: observer.savePendingCapture)
@@ -1103,7 +1105,6 @@ struct OwnedPullControls: View {
                     .pullGlassButton()
             }
         }
-        .id(observer.finishedDuration)
         .accessibilityIdentifier("pull-done")
         .onAppear { doneShownAt = .now }
         .onDisappear { doneShownAt = nil }
