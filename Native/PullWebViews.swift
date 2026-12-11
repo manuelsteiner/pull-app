@@ -198,7 +198,7 @@ struct WebBeansView: View {
                 if let actionError { Text(actionError).foregroundStyle(Palette.muted) }
             }
             .listRowBackground(Color.clear)
-            if let beans = library.snapshot?.beans { beanSection(beans) }
+            if let beans = library.snapshot?.beans { beanSection(WebBean.lineup(beans)) }
         }
         .pullList()
         .refreshable { await library.refresh() }
@@ -372,9 +372,8 @@ private struct WebBeanPicker: View {
 
     var body: some View {
         // Frozen bags are off the hub: Pull Web refuses them as a pick.
-        let beans = (library.snapshot?.beans ?? []).filter { !$0.frozenNow }
-        let new = beans.filter { $0.lastPulledAt == nil }.sorted { ($0.createdAt ?? 0) > ($1.createdAt ?? 0) }
-        let pulled = beans.filter { $0.lastPulledAt != nil }.sorted { ($0.lastPulledAt ?? 0) > ($1.lastPulledAt ?? 0) }
+        // Pull Web's Next bean list: the Beans list's order, in one list.
+        let beans = WebBean.lineup((library.snapshot?.beans ?? []).filter { !$0.frozenNow })
         let pick = library.hubs?.first { $0.id == hubID }?.pick
         NavigationStack {
             List {
@@ -385,8 +384,7 @@ private struct WebBeanPicker: View {
                 if library.hubError != nil {
                     Button("Refresh hubs") { Task { await library.refreshHubs() } }
                 }
-                if !new.isEmpty { section("New bags", beans: new, selected: pick?.beanId) }
-                if !pulled.isEmpty { section("Pulled", beans: pulled, selected: pick?.beanId) }
+                if !beans.isEmpty { section(beans: beans, selected: pick?.beanId) }
             }
             .scrollContentBackground(.hidden)
             .background(Palette.background)
@@ -402,8 +400,8 @@ private struct WebBeanPicker: View {
         .interactiveDismissDisabled(library.pendingBeanID != nil)
     }
 
-    private func section(_ title: String, beans: [WebBean], selected: String?) -> some View {
-        Section(title) {
+    private func section(beans: [WebBean], selected: String?) -> some View {
+        Section {
             ForEach(beans) { bean in
                 Button {
                     Task {

@@ -130,6 +130,47 @@ extension WebBean {
     }
 }
 
+/// The Beans list's order, as Pull Web's `pull_domain::lineup`: bags with a
+/// shot first, the one pulled last on top; then bags without one, the
+/// readiest first (in their window by days left, resting by days to go,
+/// frozen, past their best, then undated, added last first). Ties: roast
+/// date (older first, none last), then name.
+extension WebBean {
+    static func lineup(_ beans: [WebBean]) -> [WebBean] {
+        beans.sorted { a, b in
+            let (ka, kb) = (a.lineupKey, b.lineupKey)
+            if ka.open != kb.open { return ka.open }
+            if ka.rank != kb.rank { return ka.rank < kb.rank }
+            if ka.value != kb.value { return ka.value < kb.value }
+            switch (a.roastDate, b.roastDate) {
+            case let (x?, y?) where x != y: return x < y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return a.name.lowercased() < b.name.lowercased()
+            }
+        }
+    }
+
+    /// Open bags rank by last pull (newest first); the rest by readiness.
+    private var lineupKey: (open: Bool, rank: Int, value: Int) {
+        if let lastPulledAt { return (true, 0, -lastPulledAt) }
+        switch rest {
+        case .window(let left): return (false, 0, left)
+        case .resting(let readyIn): return (false, 1, readyIn)
+        case .frozen: return (false, 2, 0)
+        case .past: return (false, 3, pastDays)
+        case nil: return (false, 4, -(createdAt ?? 0))
+        }
+    }
+
+    /// Days past the window's end (only meaningful for `.past`).
+    private var pastDays: Int {
+        guard let window = restDays, window.count == 2, let roast = Self.day(roastDate),
+              let off = Calendar.current.dateComponents([.day], from: roast, to: Self.today).day else { return 0 }
+        return off - frozenDays - window[1]
+    }
+}
+
 #if os(iOS)
 struct WebHub: Decodable, Identifiable {
     struct Pick: Decodable {
