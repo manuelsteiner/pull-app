@@ -4,6 +4,7 @@ import SwiftUI
 struct PullApp: App {
     #if os(iOS)
     @AppStorage("pullAppearance") private var appearance = PullAppearance.system
+    @Environment(\.scenePhase) private var scenePhase
     #endif
 
     var body: some Scene {
@@ -16,9 +17,14 @@ struct PullApp: App {
                 .tint(Palette.text)
                 .foregroundStyle(Palette.text)
                 // `preferredColorScheme` doesn't undo an override when set
-                // back to nil (System), so set the windows' style directly.
+                // back to nil (System), so the windows' style is set directly.
                 .onChange(of: appearance, initial: true) { _, appearance in
                     appearance.apply()
+                }
+                // System follows the phone: changed from Control Center or
+                // Settings, it is picked up when the app is active again.
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { appearance.apply() }
                 }
                 #endif
         }

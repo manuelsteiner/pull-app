@@ -186,9 +186,16 @@ enum PullAppearance: String, CaseIterable {
     }
 
     /// Every window of the app, sheets and full-screen covers included.
+    /// Always an explicit light or dark: going back to `.unspecified` did
+    /// not bring the system appearance back. For System, the screen's own
+    /// style is the phone's setting (window overrides don't touch it).
     func apply() {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            for window in scene.windows { window.overrideUserInterfaceStyle = interfaceStyle }
+            let system = scene.screen.traitCollection.userInterfaceStyle
+            let style = self == .system ? (system == .light ? .light : .dark) : interfaceStyle
+            for window in scene.windows where window.overrideUserInterfaceStyle != style {
+                window.overrideUserInterfaceStyle = style
+            }
         }
     }
 }
