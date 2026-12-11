@@ -550,6 +550,8 @@ struct WebShotList: View {
     /// No confirmation: the latest deletion can be undone from the top of the list.
     private func deleteAction(_ shot: WebShot) -> some View {
         Button(role: .destructive) { delete(shot) } label: { Label("Delete", systemImage: "trash") }
+            // The app's tint (Ink) would otherwise override the destructive red.
+            .tint(.red)
             .disabled(library.changingShot || library.credential == nil)
     }
 
