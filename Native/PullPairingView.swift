@@ -187,15 +187,31 @@ enum PullAppearance: String, CaseIterable {
 
     /// Every window of the app, sheets and full-screen covers included.
     /// Always an explicit light or dark: going back to `.unspecified` did
-    /// not bring the system appearance back. For System, the screen's own
-    /// style is the phone's setting (window overrides don't touch it).
-    func apply() {
+    /// not bring the system appearance back. For System, the scene's own
+    /// style is the phone's setting (window overrides sit below it).
+    @MainActor func apply() {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            let system = scene.screen.traitCollection.userInterfaceStyle
+            PullAppearance.observe(scene)
+            let system = scene.traitCollection.userInterfaceStyle
             let style = self == .system ? (system == .light ? .light : .dark) : interfaceStyle
             for window in scene.windows where window.overrideUserInterfaceStyle != style {
                 window.overrideUserInterfaceStyle = style
             }
+        }
+    }
+
+    static var stored: PullAppearance {
+        UserDefaults.standard.string(forKey: "pullAppearance").flatMap(PullAppearance.init) ?? .system
+    }
+
+    @MainActor private static var observed = Set<ObjectIdentifier>()
+
+    /// Follows the phone switching light and dark (Control Center, automatic
+    /// at sunset) while the app is open or in the background.
+    @MainActor private static func observe(_ scene: UIWindowScene) {
+        guard observed.insert(ObjectIdentifier(scene)).inserted else { return }
+        scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (_: UIWindowScene, _: UITraitCollection) in
+            if stored == .system { stored.apply() }
         }
     }
 }
