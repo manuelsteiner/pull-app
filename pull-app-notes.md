@@ -11,6 +11,11 @@ the bag morph and slot morph (`ready.rs`), the cycle drops and the clean done
 screen (`clean.rs`), the wake (`wake.rs`), and the status row (`status.rs`).
 Only sizes are scaled to the phone.
 
+## Native app testing
+
+Both Xcode configurations use normal pairing and the live Pull screens.
+The HTML prototypes are separate design references.
+
 ## Screens
 
 Two tabs, **Pull** and **Shots**. Everything else is a sheet over them. When a
@@ -114,8 +119,8 @@ screen changes without a haptic reason, and no sound.
 
 Every shot has a curve, manual ones too: `GET /api/v1/shots/{id}/curve`
 gives `samples [[t_ds, w_dg], …]` (every scale reading, about 10 Hz),
-`samples_total` and derived values. The hub records it from the ShotStopper
-(FF1A) and uploads it with the shot. Trends matter more than absolute
+`samples_total` and derived values. The owning device records it from the
+ShotStopper (FF1A) and uploads it with the shot. Trends matter more than absolute
 values, so the views are, in build order:
 
 1. **Shot detail, "This shot".** Weight (`Text`, 2) over time, flow in g/s
@@ -270,10 +275,8 @@ it yet.
     shot ended", not for 10 Hz weight.
   - Always On without a session: the screen updates about once a minute,
     so the wrist-down screen uses a system timer text (whole seconds).
-  - **Design consequence:** nothing may depend on the watch staying awake
-    through a shot. The ShotStopper stops on weight by itself, and the hub
-    (always connected) sees the whole run including FF1A. The watch still owns the shots it starts; how it saves them while
-    asleep is under "A watch-started shot while the watch sleeps".
+  - For watch-owned shots, continuous recording through final yield is
+    required. See "Recording a watch-started shot".
 - **Live Activities on the watch:** since watchOS 11 the iPhone's Live
   Activities show in the watch's Smart Stack without a watch app; with
   `supplementalActivityFamilies([.small])` we get our own small layout.
@@ -302,8 +305,8 @@ The hub plus one Apple device. Two ways to share the one Apple slot:
 **A. The app in front holds the slot (recommended).**
 - An app connects to the ShotStopper when it comes to the front and lets
   go when it goes to the background, except while a shot it is following
-  runs (iPhone and iPad can stay connected in the background; the watch
-  can't count on it; see "A watch-started shot while the watch sleeps").
+  runs. An owner keeps the connection through final yield. See
+  "Recording a watch-started shot" for the watch.
 - When a newcomer finds the slot taken (the ShotStopper stops advertising
   at two clients), it asks the holder to let go:
   - watch ↔ iPhone over WatchConnectivity (no server, instant). The watch
@@ -331,52 +334,25 @@ The hub plus one Apple device. Two ways to share the one Apple slot:
   a hub firmware change and a live channel in pull-web.
 
 **Recommendation: A.** Saving stays as decided on 26 Nov: whoever starts
-the shot owns it and saves it (a hub-saves-everything proposal was
-rejected on 30 Nov). See "A watch-started shot while the watch sleeps".
+the shot owns it and saves it with its curve.
 
-## A watch-started shot while the watch sleeps (decided 30 Nov 2026)
+## Recording a watch-started shot
 
-The watch starts a shot, the wrist drops, the app is suspended. The watch
-still owns the shot. What it needs: the start (it has it), bean, target
-and source (it has them), the time (FF13), the yield (FF14, +3 s), the end
-(auto/manual) and the curve (FF1A, 10 Hz, missed while suspended). FF13
-and FF14 keep their values until the next shot.
+The watch keeps its app executing and holds its ShotStopper connection
+from before start through the final yield. Wrist down changes the display
+only. Subscribe to FF1A before sending the start command, collect samples
+through FF12 status 4, and read FF13 and FF14 for duration and yield.
+Persist and upload the record and curve together through the shot API.
+The ShotStopper handles automatic stopping independently.
 
-1. **Background Bluetooth wake (watchOS 9+, Series 6+).** The system keeps
-   the connection and wakes the app on FF12 status 4; it reads FF13 and
-   FF14 and saves. Good for the record, but it has a daily budget and only
-   gets the record, not the curve: waking at 10 Hz for FF1A would use the
-   budget up.
-2. **The hub supplies the curve.** The hub is connected for the whole run
-   and already records FF1A. For a run it didn't start, it uploads the
-   samples on their own (no record), and pull-web attaches them to the
-   owner's record with the matching it already has for ratings (identical
-   time, start within 5 s; held until the record appears). The owner
-   stays the owner; the hub is only a sensor here. It also covers a
-   killed iPhone app.
-3. **Hand ownership to the iPhone.** The watch asks the iPhone to start
-   it; the iPhone holds the slot, gets the whole curve in the background,
-   and saves. That's reliable, but it needs the iPhone nearby and
-   reachable, it blurs "whoever starts", and the watch is then only a
-   remote.
+Each device captures and uploads the curve for the shots it owns. The hub
+owns paddle and hub starts. An Apple device owns its own starts. If capture
+is interrupted, save the shot with the samples the owner actually captured
+when the final result is available. The done strip follows the shared
+sample requirements.
 
-**Decision: 1 + 2, not 3.**
-- The watch saves its own record as soon as it can:
-  - the background wake on status 4 (1);
-  - otherwise the wrist raise (the app is still frontmost for 2 min);
-  - otherwise the next time the app opens. It keeps the pending start
-    until then.
-- If FF13 is already gone (another shot ran), the duration comes from the
-  hub's curve.
-- The curve: the watch sends its own samples when it stayed awake.
-  Otherwise the hub's samples are attached (2). When both exist, pull-web
-  keeps the set with fewer lost samples.
-- Done screen: when the watch slept through part of the shot, the strip is
-  left out (decided once when the screen shows, as on the hub). The saved
-  line is the owner's ("Saving" → "Saved", or "Saved on this watch").
-  The shot detail shows the hub's curve once it is attached.
-- The mockup shows both cases (wrist down during a watch start, then
-  raise: no strip).
+Verify continuous capture on a physical watch with the wrist down through
+the final yield before enabling watch starts.
 
 ## watchOS (mocked up 30 Nov 2026: `pull-watch-prototype.html`)
 
@@ -403,8 +379,7 @@ only.
   big warm paddle and no live curve on the watch.
 - **Done:** the time lifts, then "36.2 g, Kiamba Ridge", the saved line
   ("Saving" → green "Saved" for the watch's own shots; "The hub saves it"
-  for hub and paddle shots), the pull curve strip (left out if the watch
-  slept during the shot), five rating drops the Crown fills (or tap), and
+  for hub and paddle shots), the pull curve strip when enough samples were captured, five rating drops the Crown fills (or tap), and
   the countdown drop. A rating restarts the countdown. On its own shot it
   is part of the watch's record; on a hub shot it is matched to the hub's
   record like the phone's.
@@ -461,12 +436,8 @@ The iPhone's features, laid out wider. Same tokens and type scale.
 
 ## pull-web: what the watch and iPad would need (30 Nov 2026)
 
-- **Curves for runs the hub didn't start:** the hub uploads FF1A samples
-  for every run it sees. For runs it doesn't own, the upload has no record
-  (start time, duration, samples), and pull-web attaches it to the owner's
-  record by the rating matching. When the owner also sent samples, it
-  keeps the more complete set. This needs a hub firmware change: today it
-  uploads curves only with its own shots.
+- **Owner uploads:** the watch and iPad upload FF1A samples with their own
+  shot records through `POST /api/v1/shots`.
 - **A device per watch and iPad:** each with its own token and a
   `devices` row, so `source` and the pick's "last change wins" know who
   changed what. This ties into open question 5 (phone auth).

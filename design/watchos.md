@@ -2,7 +2,7 @@
 
 The watch is closer to the hub than the iPhone is: you start a shot on the
 wrist, follow it to "Saved", rate it, and change the machine. It has no
-history, no bean management and no settings of its own. Everything below
+history or bean management. Everything below
 builds on [tokens.md](tokens.md), [type.md](type.md), [motion.md](motion.md),
 [components.md](components.md) and [haptics.md](haptics.md); this file only
 says what changes on the wrist.
@@ -40,6 +40,12 @@ On a small OLED screen the rules matter more:
 - **Crema stays small:** the running drop, the cycle drops, the curve.
 - **Amber only for problems.** On the wrist an amber mark is read as "look
   at this", so the status row stays empty whenever things work.
+
+### Recording a watch-started shot
+
+Keep the app executing and the ShotStopper connected through final yield.
+Subscribe to FF1A before starting and persist the watch's samples with its
+shot record. Wrist down reduces the display without interrupting capture.
 
 ### Always-On and wrist down
 
@@ -98,8 +104,11 @@ vertical paging: the Digital Crown belongs to the bean on the ready screen.
 - Tap the bean name: the bean list. Tap the target: the Target screen.
 - The running shot, done, flush and the cleaning screens take over the
   whole screen, from anywhere in the app, as on the phone.
-- No Info page and no settings. The status row says what's wrong; details
-  live on the phone. The pull curve follows the iPhone's setting.
+- From idle, open **Settings** for **Machine settings**, **Info**, pairing, and
+  the local **Show pull curve** toggle. Info shows the installed version, build,
+  and available connection state. The finished ShotStopper capture shows weight
+  from received samples, with gaps left open. Machine controls are labelled
+  **Pull Web cloud** and require a paired Watch and a fresh idle-machine read.
 - No launch animation. A watch app is opened for seconds at a time, and
   2.8 s of logo would be most of that.
 
