@@ -172,6 +172,59 @@ extension WebBean {
 }
 
 #if os(iOS)
+/// `GET /stats`, as `pull_service::Overview` (pull-http `manage.rs`).
+struct WebStats: Decodable {
+    struct Summary: Decodable {
+        let shots: Int
+        let timeS: Double?
+        let ratio: Double?
+        let rating: Double?
+        let rated: Int
+    }
+    struct Flow: Decodable {
+        let curves: Int
+        let firstDropsS: Double?
+        let dropsToStopS: Double?
+        let meanFlow: Double?
+        let peakFlow: Double?
+    }
+    struct Period: Decodable {
+        let start: String
+        let shots: Int
+    }
+    struct Age: Decodable {
+        let from: Int
+        /// Inclusive; nil for the last, open group.
+        let to: Int?
+        let summary: Summary
+        let flow: Flow
+        var label: String { to.map { "\(from)–\($0)" } ?? "\(from)+" }
+    }
+    struct BeanLine: Decodable {
+        let beanId: String?
+        let name: String
+        let lastAt: Int
+        let summary: Summary
+    }
+
+    let from: String
+    let to: String
+    let summary: Summary
+    let flow: Flow
+    let coffeeG: Double
+    let daysWithShots: Int
+    /// "week" or "month".
+    let period: String
+    let periods: [Period]
+    /// Shots by local hour, 24 of them.
+    let hours: [Int]
+    let daysOffRoast: [Age]
+    /// Most shots first.
+    let beans: [BeanLine]
+}
+#endif
+
+#if os(iOS)
 struct WebHub: Decodable, Identifiable {
     struct Pick: Decodable {
         let beanId: String
@@ -553,6 +606,11 @@ struct PullWebAPI {
         if let before { query.append(.init(name: "before", value: before)) }
         let reply: Shots = try await read(credential, ["shots"], query: query)
         return (Array(reply.shots.prefix(limit)), reply.next)
+    }
+
+    /// Pull Web's Stats page (`GET /stats?days=`): the last `days` days, or everything.
+    static func stats(_ credential: PullWebCredential, days: Int?) async throws -> WebStats {
+        try await read(credential, ["stats"], query: days.map { [.init(name: "days", value: String($0))] } ?? [])
     }
 
     static func beanShots(_ credential: PullWebCredential, id: String) async throws -> [WebShot] {

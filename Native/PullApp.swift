@@ -59,8 +59,8 @@ private struct PullRoot: View {
     @FocusState private var padFocus: PadFocus?
     @State private var pairing: PullPairingPresentation?
 
-    private enum PullTab: Hashable { case pull, beans, shots, settings }
-    private enum PadTab: Hashable { case shots, beans, settings }
+    private enum PullTab: Hashable { case pull, beans, shots, stats, settings }
+    private enum PadTab: Hashable { case shots, beans, stats, settings }
     private enum PadFocus: Hashable { case pull, shots }
     #endif
 
@@ -220,11 +220,21 @@ private struct PullRoot: View {
 
     private var compactTabs: some View {
         TabView(selection: $tab) {
-            Tab("Pull", image: "PullTabMark", value: PullTab.pull) { pullContent(visible: tab == .pull) }
-            Tab("Beans", image: "BeanBag", value: PullTab.beans) { beansContent }
-            Tab("Shots", systemImage: "drop", value: PullTab.shots) { historyContent }
-            Tab("Settings", systemImage: "slider.horizontal.3", value: PullTab.settings) { settingsContent }
+            // Outline icons, filled when selected (the sliders fill their knobs).
+            Tab("Pull", image: tab == .pull ? "PullTabMarkFill" : "PullTabMark", value: PullTab.pull) { pullContent(visible: tab == .pull) }
+            Tab("Beans", image: tab == .beans ? "BeanBagFill" : "BeanBag", value: PullTab.beans) { beansContent }
+            Tab(value: PullTab.shots) { historyContent } label: { shotsTabLabel(selected: tab == .shots) }
+            Tab("Stats", image: tab == .stats ? "StatsBarsFill" : "StatsBars", value: PullTab.stats) { statsContent }
+            Tab("Settings", image: tab == .settings ? "SettingsSlidersFill" : "SettingsSliders", value: PullTab.settings) { settingsContent }
         }
+        .sensoryFeedback(.selection, trigger: tab)
+    }
+
+    /// The tab bar fills SF Symbols by itself, which kept the drop filled
+    /// when not selected; the outline is asked for explicitly here.
+    private func shotsTabLabel(selected: Bool) -> some View {
+        Label("Shots", systemImage: selected ? "drop.fill" : "drop")
+            .environment(\.symbolVariants, .none)
     }
 
     private var settingsContent: some View {
@@ -244,6 +254,13 @@ private struct PullRoot: View {
         WebBeansView(library: library)
     }
 
+    private var statsContent: some View {
+        NavigationStack {
+            WebStatsView(library: library)
+        }
+        .id(library.sessionID)
+    }
+
     private var historyContent: some View {
         NavigationStack {
             WebShotList(library: library)
@@ -256,7 +273,7 @@ private struct PullRoot: View {
     }
 
     /// The Pull column stays on the left in every tab (design/ipados.md);
-    /// Shots, Beans and Settings share the rest under the system tab bar.
+    /// Shots, Beans, Stats and Settings share the rest under the system tab bar.
     private func padLayout(wide: Bool) -> some View {
         HStack(spacing: 0) {
             pullContent(visible: true).frame(width: 375)
@@ -265,17 +282,19 @@ private struct PullRoot: View {
                 .focused($padFocus, equals: .pull)
             Palette.line.frame(width: 1).ignoresSafeArea()
             TabView(selection: $padTab) {
-                Tab("Shots", systemImage: "drop", value: PadTab.shots) { padShotsArea(wide: wide) }
-                Tab("Beans", image: "BeanBag", value: PadTab.beans) { padBeansArea(wide: wide) }
-                Tab("Settings", systemImage: "slider.horizontal.3", value: PadTab.settings) { settingsContent }
+                Tab(value: PadTab.shots) { padShotsArea(wide: wide) } label: { shotsTabLabel(selected: padTab == .shots) }
+                Tab("Beans", image: padTab == .beans ? "BeanBagFill" : "BeanBag", value: PadTab.beans) { padBeansArea(wide: wide) }
+                Tab("Stats", image: padTab == .stats ? "StatsBarsFill" : "StatsBars", value: PadTab.stats) { statsContent }
+                Tab("Settings", image: padTab == .settings ? "SettingsSlidersFill" : "SettingsSliders", value: PadTab.settings) { settingsContent }
             }
         }
         .background {
-            // Keyboard: ⌘1 the Pull column, ⌘2 Shots, ⌘3 Beans, ⌘, Settings.
+            // Keyboard: ⌘1 the Pull column, ⌘2 Shots, ⌘3 Beans, ⌘4 Stats, ⌘, Settings.
             Group {
                 Button("Pull") { padFocus = .pull }.keyboardShortcut("1", modifiers: .command)
                 Button("Shots") { padTab = .shots; padFocus = .shots }.keyboardShortcut("2", modifiers: .command)
                 Button("Beans") { padTab = .beans }.keyboardShortcut("3", modifiers: .command)
+                Button("Stats") { padTab = .stats }.keyboardShortcut("4", modifiers: .command)
                 Button("Settings") { padTab = .settings }.keyboardShortcut(",", modifiers: .command)
             }
             .opacity(0)

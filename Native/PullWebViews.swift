@@ -2,7 +2,7 @@
 import Charts
 import SwiftUI
 
-private extension View {
+extension View {
     @ViewBuilder func libraryToolbarTitle(_ title: LocalizedStringKey) -> some View {
         if #available(iOS 27.2, *) {
             navigationTitle(Text(title))
@@ -245,7 +245,7 @@ struct WebBeansView: View {
                 }
                 .listRowBackground(Color.clear)
             } else if let archived {
-                beanSection(archived, empty: "No archived beans.")
+                beanSection(archived, archive: true)
             } else {
                 ProgressView("Loading archived beans…").listRowBackground(Color.clear)
             }
@@ -268,10 +268,12 @@ struct WebBeansView: View {
         }
     }
 
-    private func beanSection(_ beans: [WebBean], empty: String = "No active beans.") -> some View {
+    private func beanSection(_ beans: [WebBean], archive: Bool = false) -> some View {
         Section {
             if beans.isEmpty {
-                Label(empty, image: "BeanBag").foregroundStyle(Palette.muted)
+                PullEmptyState(kind: .bag, title: archive ? "No archived beans" : "No beans yet",
+                               message: archive ? "Finished bags land here when you archive them." : "Add your first bag with +.")
+                    .listRowBackground(Color.clear)
             }
             ForEach(beans) { bean in
                 beanLink(bean)
@@ -456,7 +458,8 @@ struct WebShotList: View {
                 WebShotUndo(library: library)
                 if let actionError { Text(actionError).foregroundStyle(Palette.muted) }
                 if library.snapshot?.shots.isEmpty == true {
-                    Label("No shots yet.", systemImage: "drop").foregroundStyle(Palette.muted)
+                    PullEmptyState(kind: .cup, title: "No shots yet",
+                                   message: "Pull one on the machine, or log it with +.")
                 }
             }
             .listRowBackground(Color.clear)
@@ -713,13 +716,14 @@ struct WebShotDetail: View {
         .task(id: LoadID(session: library.sessionID, shot: summary.id, attempt: attempt)) { await load() }
     }
 
-    /// The bean and when, then the shot's time and yield large (Pull Web's shot head).
+    /// The bean, then the shot's numbers as labelled columns (the Fitness
+    /// summary's pattern): time, yield and ratio, each with its context line.
     private func header(_ detail: WebShot) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             beanCard(detail)
-            HStack(alignment: .firstTextBaseline, spacing: 22) {
-                if let duration = detail.durationDs { PullMetric(value: tenths(duration), unit: "s", size: 44) }
-                if let yield = detail.yieldDg { PullMetric(value: tenths(yield), unit: "g", size: 44) }
+            shotStats(detail)
+            HStack(spacing: 8) {
+                Text(library.shotDate(detail.date)).font(.footnote).foregroundStyle(Palette.muted)
                 Spacer(minLength: 0)
                 if let rating = detail.rating {
                     Text(String(repeating: "●", count: rating) + String(repeating: "○", count: max(0, 5 - rating)))
@@ -727,13 +731,37 @@ struct WebShotDetail: View {
                         .accessibilityLabel("Rating \(rating) of 5")
                 }
             }
-            if let target = detail.targetG {
-                Text("Goal \(wholeGrams(target)) g · \(library.shotDate(detail.date))")
-                    .font(.footnote).foregroundStyle(Palette.muted)
-            } else {
-                Text(library.shotDate(detail.date)).font(.footnote).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func shotStats(_ detail: WebShot) -> some View {
+        var stats: [PullStat] = []
+        if let duration = detail.durationDs {
+            stats.append(PullStat(title: "Time", value: Double(duration) / 10, unit: "s",
+                                  note: detail.preBrew.map { "pre-brew \(shotTime($0.in + $0.out)) s" },
+                                  spoken: "seconds"))
+        }
+        if let yield = detail.yieldDg {
+            stats.append(PullStat(title: "Yield", value: Double(yield) / 10, unit: "g",
+                                  note: detail.targetG.map { "goal \(wholeGrams($0)) g" }, spoken: "grams"))
+        }
+        let ratio = detail.ratio ?? {
+            guard let yield = detail.yieldDg, let dose = detail.doseDg, dose > 0 else { return nil }
+            return Double(yield) / Double(dose)
+        }()
+        if let ratio {
+            stats.append(PullStat(title: "Ratio", value: ratio, lead: "1:",
+                                  note: detail.doseDg.map { "\(tenths($0)) g in" }, spoken: "ratio 1 to"))
+        }
+        return HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(stats.enumerated()), id: \.offset) { index, stat in
+                if index > 0 {
+                    Palette.line.frame(width: 1).padding(.vertical, 2).padding(.trailing, 14)
+                }
+                stat.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func beanCard(_ detail: WebShot) -> some View {
