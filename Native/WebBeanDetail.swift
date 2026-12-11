@@ -28,6 +28,9 @@ struct WebBeanDetail: View {
     @State private var newBag: WebBean?
     @State private var newBagID: String?
     @State private var viewing: PhotoStart?
+    /// The photo on screen in the viewer, so closing zooms back into its tile.
+    @State private var shownPhoto = ""
+    @Namespace private var photoZoom
 
     private struct PhotoStart: Identifiable { let id: String }
 
@@ -84,36 +87,8 @@ struct WebBeanDetail: View {
                         if needsReadback { Button("Refresh bean") { reload += 1 } }
                     }
                 }
-                if bean.doseDg != nil || bean.targetG != nil || bean.lastGrind?.isEmpty == false {
-                    PullSection("Recipe") {
-                        if let dose = bean.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
-                        if let target = bean.targetG { LabeledContent("Target", value: "\(wholeGrams(target)) g") }
-                        if let ratio = ratio(bean) { LabeledContent("Ratio", value: ratio) }
-                        if let grind = bean.lastGrind, !grind.isEmpty { LabeledContent("Last grind", value: grind) }
-                    }
-                }
-                if hasBag(bean) {
-                    PullSection("Bag") {
-                        if let roasted = roastedLabel(bean) { LabeledContent("Roasted", value: roasted) }
-                        if bean.roastLevel != nil || bean.rest != nil {
-                            LabeledContent("Roast") { roastValue(bean) }
-                        }
-                        if let rest = bean.restDays, rest.count == 2 {
-                            LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
-                        }
-                        if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
-                        if let bag = bean.bagG { LabeledContent("Bag size", value: "\(bag) g") }
-                        if let left = bean.shotsLeft { LabeledContent("Shots left", value: "About \(left)") }
-                        if let url = shopURL(bean) {
-                            LabeledContent("Shop") {
-                                Link(destination: url) {
-                                    Text(displayURL(url)).lineLimit(1).truncationMode(.middle)
-                                }
-                                .foregroundStyle(Palette.crema)
-                            }
-                        }
-                    }
-                }
+                recipe(bean)
+                bag(bean)
                 if let note = bean.note, !note.isEmpty {
                     GroupBox("Note") { Text(note).frame(maxWidth: .infinity, alignment: .leading) }
                         .groupBoxStyle(PullCardStyle())
@@ -179,7 +154,10 @@ struct WebBeanDetail: View {
         }
         .fullScreenCover(item: $viewing) { start in
             if let origin = library.credential?.origin {
-                BeanPhotoViewer(origin: origin, photos: bean.photos ?? [], start: start.id, title: bean.name)
+                // The system zoom: out of the tapped tile, and back into the
+                // shown photo's tile on a swipe down or pinch, as in Photos.
+                BeanPhotoViewer(origin: origin, photos: bean.photos ?? [], title: bean.name, current: $shownPhoto)
+                    .navigationTransition(.zoom(sourceID: shownPhoto, in: photoZoom))
             }
         }
         .navigationDestination(item: $newBagID) { _ in
@@ -197,6 +175,42 @@ struct WebBeanDetail: View {
         }
         .task(id: reload) {
             await load()
+        }
+    }
+
+    @ViewBuilder private func recipe(_ bean: WebBean) -> some View {
+        if bean.doseDg != nil || bean.targetG != nil || bean.lastGrind?.isEmpty == false {
+            PullSection("Recipe") {
+                if let dose = bean.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
+                if let target = bean.targetG { LabeledContent("Target", value: "\(wholeGrams(target)) g") }
+                if let ratio = ratio(bean) { LabeledContent("Ratio", value: ratio) }
+                if let grind = bean.lastGrind, !grind.isEmpty { LabeledContent("Last grind", value: grind) }
+            }
+        }
+    }
+
+    @ViewBuilder private func bag(_ bean: WebBean) -> some View {
+        if hasBag(bean) {
+            PullSection("Bag") {
+                if let roasted = roastedLabel(bean) { LabeledContent("Roasted", value: roasted) }
+                if bean.roastLevel != nil || bean.rest != nil {
+                    LabeledContent("Roast") { roastValue(bean) }
+                }
+                if let rest = bean.restDays, rest.count == 2 {
+                    LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
+                }
+                if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
+                if let bag = bean.bagG { LabeledContent("Bag size", value: "\(bag) g") }
+                if let left = bean.shotsLeft { LabeledContent("Shots left", value: "About \(left)") }
+                if let url = shopURL(bean) {
+                    LabeledContent("Shop") {
+                        Link(destination: url) {
+                            Text(displayURL(url)).lineLimit(1).truncationMode(.middle)
+                        }
+                        .foregroundStyle(Palette.crema)
+                    }
+                }
+            }
         }
     }
 
@@ -272,8 +286,14 @@ struct WebBeanDetail: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 160), spacing: 8)], spacing: 8) {
                     ForEach(photos) { photo in
                         let isCover = photo.recordID.map { $0 == bean.cover?.recordID } ?? false
-                        Button { viewing = PhotoStart(id: photo.id) } label: {
+                        Button {
+                            shownPhoto = photo.id
+                            viewing = PhotoStart(id: photo.id)
+                        } label: {
                             BeanDetailPhoto(origin: origin, path: photo.url, label: isCover ? "Cover photo" : "Bean photo")
+                                .matchedTransitionSource(id: photo.id, in: photoZoom) { source in
+                                    source.clipShape(.rect(cornerRadius: 12, style: .continuous))
+                                }
                                 .overlay(alignment: .bottomLeading) {
                                     if isCover {
                                         Text("Cover").font(.caption2.weight(.semibold))
@@ -591,20 +611,14 @@ private struct BeanDetailPhoto: View {
     }
 }
 
-/// Full screen, one photo at a time: swipe or use the arrows; pinch to zoom.
+/// Full screen, one photo at a time: swipe sideways or use the arrows,
+/// pinch or double-tap to zoom, swipe down to close.
 private struct BeanPhotoViewer: View {
     let origin: URL
     let photos: [WebBean.Artwork]
     let title: String
-    @State private var current: String
+    @Binding var current: String
     @Environment(\.dismiss) private var dismiss
-
-    init(origin: URL, photos: [WebBean.Artwork], start: String, title: String) {
-        self.origin = origin
-        self.photos = photos
-        self.title = title
-        _current = State(initialValue: start)
-    }
 
     private var index: Int { photos.firstIndex { $0.id == current } ?? 0 }
 
