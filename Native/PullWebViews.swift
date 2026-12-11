@@ -716,11 +716,10 @@ struct WebShotDetail: View {
         .task(id: LoadID(session: library.sessionID, shot: summary.id, attempt: attempt)) { await load() }
     }
 
-    /// The bean, then the shot's numbers as labelled columns (the Fitness
-    /// summary's pattern): time, yield and ratio, each with its context line.
+    /// The shot's numbers first, as labelled columns (the Fitness summary's
+    /// pattern), then when and the rating, then the bean as a link (Pull Web's order).
     private func header(_ detail: WebShot) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            beanCard(detail)
             shotStats(detail)
             HStack(spacing: 8) {
                 Text(library.shotDate(detail.date)).font(.footnote).foregroundStyle(Palette.muted)
@@ -731,6 +730,7 @@ struct WebShotDetail: View {
                         .accessibilityLabel("Rating \(rating) of 5")
                 }
             }
+            beanCard(detail)
         }
     }
 
