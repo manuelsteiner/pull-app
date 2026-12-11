@@ -28,6 +28,15 @@ enum Palette {
     static let track = srgb(dark: 0x1F1E1D, light: 0xE6E1D7)
     /// Problems only (design/tokens.md).
     static let amber = srgb(dark: 0xE3A65B, light: 0xA85F16)
+    /// Raised surfaces: the cards on detail pages (design/tokens.md, Pull Web `--card`).
+    static let card = srgb(dark: 0x141413, light: 0xFFFDF8)
+    static let cardBorder = srgb(dark: 0x2A2927, light: 0xE3DDD2)
+    /// Between rows inside a card (Pull Web `--divider`).
+    static let divider = srgb(dark: 0x24231F, light: 0xECE7DE)
+    /// A bag in its espresso window (Pull Web `--dot-green`).
+    static let dotGreen = srgb(dark: 0x4FA846, light: 0x2F6B28)
+    /// A bag in the freezer: an empty dot (Pull Web `--dot-inactive`).
+    static let dotInactive = srgb(dark: 0x3A3936, light: 0xD2CCC1)
 
     private static func srgb(_ hex: Int) -> Color {
         Color(

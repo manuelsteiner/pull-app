@@ -86,6 +86,39 @@ extension WebBean {
         return max(0, Calendar.current.dateComponents([.day], from: start, to: end).day ?? 0)
     }
 
+    /// Where the bag is in its espresso window today, as `pull_domain::roast::Rest`.
+    enum Rest: Equatable {
+        case resting(readyIn: Int)
+        case window(daysLeft: Int)
+        case past
+        case frozen
+
+        /// "Resting, ready in 3 days", "In its window, 5 days left", "Past its best".
+        var label: String {
+            let days = { (n: Int) in n == 1 ? "1 day" : "\(n) days" }
+            switch self {
+            case .resting(let n): return "Resting, ready in \(days(n))"
+            case .window(0): return "In its window, last day"
+            case .window(let n): return "In its window, \(days(n)) left"
+            case .past: return "Past its best"
+            case .frozen: return "Frozen"
+            }
+        }
+    }
+
+    /// Needs a roast date on or before today and a window (its own, else its
+    /// degree's); days in the freezer don't count (`rest_today`).
+    var rest: Rest? {
+        guard let window = restDays, window.count == 2, let roast = Self.day(roastDate),
+              let off = Calendar.current.dateComponents([.day], from: roast, to: Self.today).day,
+              off >= 0 else { return nil }
+        if frozenNow { return .frozen }
+        let age = off - frozenDays
+        if age < window[0] { return .resting(readyIn: window[0] - age) }
+        if age <= window[1] { return .window(daysLeft: window[1] - age) }
+        return .past
+    }
+
     /// "· frozen" while in the freezer, "· 9 days frozen" after (Pull Web's list).
     var freezeNote: String? {
         if frozenNow { return "frozen" }
@@ -249,7 +282,7 @@ enum PullWebError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .origin: "Enter the server’s HTTP or HTTPS address, without a path or query."
-        case .code: "Enter the eight-character code from pull-web."
+        case .code: "Enter the eight-character code from Pull Web."
         case .rejectedOrigin: "The server redirected the request. Use its final address."
         case .invalidResponse: "The server returned an unexpected response."
         case .keychain: "Pull could not access its saved pairing in Keychain."
@@ -266,7 +299,7 @@ enum PullWebError: LocalizedError {
         if (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection {
             return "This server needs HTTPS. Unencrypted HTTP is allowed for local network addresses."
         }
-        return "Could not reach pull-web or read its response. Check the connection and try again."
+        return "Could not reach Pull Web or read its response. Check the connection and try again."
     }
 }
 
@@ -514,6 +547,10 @@ struct PullWebAPI {
     }()
 
     private static func thumbnailURL(origin: URL, path: String, cutout: Bool) throws -> URL? {
+        try fileURL(origin: origin, path: path, variant: cutout ? "hub" : "thumb")
+    }
+
+    private static func fileURL(origin: URL, path: String, variant: String) throws -> URL? {
         guard var parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil,
               parts.user == nil, parts.password == nil, parts.fragment == nil else { return nil }
         let segments = parts.path.split(separator: "/", omittingEmptySubsequences: false)
@@ -522,7 +559,7 @@ struct PullWebAPI {
               parts.queryItems?.allSatisfy({ $0.name == "v" }) != false,
               (parts.queryItems?.count ?? 0) <= 1 else { return nil }
 
-        parts.queryItems = (parts.queryItems ?? []) + [.init(name: "variant", value: cutout ? "hub" : "thumb")]
+        parts.queryItems = (parts.queryItems ?? []) + [.init(name: "variant", value: variant)]
         let base = try Self.origin(origin.absoluteString)
         return parts.url(relativeTo: base)?.absoluteURL
     }
@@ -539,22 +576,30 @@ struct PullWebAPI {
         if let hit = thumbnails.object(forKey: url as NSURL) { return hit }
 
         if let request = thumbnailRequests[url] { return try await request.value }
-        let request = Task { try await downloadThumbnail(url) }
+        let request = Task { try await downloadThumbnail(url, maximumPixelSize: thumbnailPixels, limit: 4 * 1024 * 1024) }
         thumbnailRequests[url] = request
         defer { thumbnailRequests[url] = nil }
         return try await request.value
     }
 
-    private static func downloadThumbnail(_ url: URL) async throws -> UIImage? {
+    #if os(watchOS)
+    private static let thumbnailPixels = 128
+    #else
+    private static let thumbnailPixels = 320
+    #endif
+
+    /// A bean photo at full-screen size (the `large` variant), for the photo viewer.
+    @MainActor static func largePhoto(origin: URL, path: String) async throws -> UIImage? {
+        guard let url = try fileURL(origin: origin, path: path, variant: "large") else { return nil }
+        if let hit = thumbnails.object(forKey: url as NSURL) { return hit }
+        return try await downloadThumbnail(url, maximumPixelSize: 2400, limit: 16 * 1024 * 1024)
+    }
+
+    private static func downloadThumbnail(_ url: URL, maximumPixelSize: Int, limit: Int) async throws -> UIImage? {
         // /files is public. Reuse the redirect-rejecting session without a bearer.
         let (data, response) = try await session.data(from: url)
-        #if os(watchOS)
-        let maximumPixelSize = 128
-        #else
-        let maximumPixelSize = 320
-        #endif
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              http.mimeType?.hasPrefix("image/") == true, data.count <= 4 * 1024 * 1024,
+              http.mimeType?.hasPrefix("image/") == true, data.count <= limit,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

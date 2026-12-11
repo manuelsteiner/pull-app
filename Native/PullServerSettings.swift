@@ -6,49 +6,11 @@ struct PullServerSettings: View {
     let session: UUID
 
     var body: some View {
-        Section("Pull Web settings") {
-            NavigationLink {
-                PullDevicesSettings(library: library, session: session)
-            } label: {
-                Label("Devices", systemImage: "display.2")
-            }
-        }
-        Section("Beans and puck prep") {
-            NavigationLink("Resting windows") {
-                PullRestingWindows(library: library, session: session)
-            }
-            NavigationLink("Grinders") {
-                PullSettingsInventory(library: library, session: session, kind: .grinders)
-            }
-            NavigationLink("Prep tools") {
-                PullSettingsInventory(library: library, session: session, kind: .prep)
-            }
-        }
-        Section("Manage in browser") {
-            browser("Web notifications", "/settings", "notifications")
-            browser("API keys and connections", "/settings", "keys")
-            browser("Firmware and maintenance", "/settings/firmware")
-            browser("All Pull Web settings", "/settings")
-        }
-    }
-
-    @ViewBuilder private func browser(_ title: String, _ path: String, _ fragment: String? = nil) -> some View {
-        if let url = webSettingsURL(library, path: path, fragment: fragment) {
-            Link(destination: url) { Label(title, systemImage: "arrow.up.right.square") }
-        }
-    }
-}
-
-private struct PullDevicesSettings: View {
-    let library: PullWebLibrary
-    let session: UUID
-
-    var body: some View {
-        List {
+        Section("Devices") {
             NavigationLink {
                 PullMachinesSettings(library: library, session: session)
             } label: {
-                Label("Machines", systemImage: "switch.2")
+                Label("Machines", systemImage: "cup.and.saucer")
             }
             NavigationLink {
                 PullSettingsInventory(library: library, session: session, kind: .hubs)
@@ -58,10 +20,52 @@ private struct PullDevicesSettings: View {
             NavigationLink {
                 PullSettingsInventory(library: library, session: session, kind: .appleDevices)
             } label: {
-                Label("Apple devices", systemImage: "iphone")
+                Label("Apple devices", systemImage: "ipad.and.iphone")
             }
         }
-        .navigationTitle("Devices")
+        Section("Beans and puck prep") {
+            NavigationLink {
+                PullRestingWindows(library: library, session: session)
+            } label: {
+                Label("Resting windows", systemImage: "calendar.badge.clock")
+            }
+            NavigationLink {
+                PullSettingsInventory(library: library, session: session, kind: .grinders)
+            } label: {
+                Label("Grinders", systemImage: "dial.medium")
+            }
+            NavigationLink {
+                PullSettingsInventory(library: library, session: session, kind: .prep)
+            } label: {
+                Label("Prep tools", systemImage: "wrench.and.screwdriver")
+            }
+        }
+        Section {
+            browser("Notifications", "/settings", "notifications", icon: "bell")
+            browser("API keys and connections", "/settings", "keys", icon: "key")
+            browser("Firmware and maintenance", "/settings/firmware", icon: "cpu")
+            browser("All settings", "/settings", icon: "gearshape")
+        } header: {
+            Text("In Pull Web")
+        } footer: {
+            Text("These open in your browser.")
+        }
+    }
+
+    @ViewBuilder private func browser(_ title: String, _ path: String, _ fragment: String? = nil, icon: String) -> some View {
+        if let url = webSettingsURL(library, path: path, fragment: fragment) {
+            Link(destination: url) {
+                HStack {
+                    Label(title, systemImage: icon)
+                    Spacer()
+                    Image(systemName: "arrow.up.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.dim)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityHint("Opens in your browser")
+        }
     }
 }
 

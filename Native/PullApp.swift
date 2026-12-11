@@ -41,7 +41,8 @@ private struct PullRoot: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var library = PullWebLibrary()
     @State private var tab = PullTab.pull
-    @State private var padDestination = PadDestination.library
+    @State private var padTab = PadTab.shots
+    @State private var selectedBean: WebBean?
     @State private var selectedWebShot: String?
     @State private var padShotPath: [String] = []
     @State private var wideHistory = false
@@ -49,7 +50,7 @@ private struct PullRoot: View {
     @State private var pairing: PullPairingPresentation?
 
     private enum PullTab: Hashable { case pull, beans, shots, settings }
-    private enum PadDestination: Hashable { case library, beans, settings }
+    private enum PadTab: Hashable { case shots, beans, settings }
     private enum PadFocus: Hashable { case pull, shots }
     #endif
 
@@ -121,7 +122,7 @@ private struct PullRoot: View {
         .sheet(item: $pairing) { presentation in
             PullPairingView(library: library, step: presentation.step) {
                 tab = .pull
-                padDestination = .library
+                padTab = .shots
             }
         }
         .onOpenURL { url in
@@ -134,7 +135,8 @@ private struct PullRoot: View {
             selectedWebShot = nil
             padShotPath = []
             tab = .pull
-            padDestination = .library
+            padTab = .shots
+            selectedBean = nil
         }
         .task(id: library.sessionID) {
             await library.refresh()
@@ -243,21 +245,31 @@ private struct PullRoot: View {
         pairing = PullPairingPresentation(step: step)
     }
 
+    /// The Pull column stays on the left in every tab (design/ipados.md);
+    /// Shots, Beans and Settings share the rest under the system tab bar.
     private func padLayout(wide: Bool) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                padNavigation("Pull", destination: .library, focus: .pull)
-                    .keyboardShortcut("1", modifiers: .command)
-                padNavigation("Shots", destination: .library, focus: .shots)
-                    .keyboardShortcut("2", modifiers: .command)
-                padNavigation("Beans", destination: .beans)
-                    .keyboardShortcut("3", modifiers: .command)
-                padNavigation("Settings", destination: .settings)
-                    .disabled(padDestination != .settings && ownedObserver.controlExecution)
+        HStack(spacing: 0) {
+            pullContent(visible: true).frame(width: 375)
+                .focusable()
+                .focusEffectDisabled()
+                .focused($padFocus, equals: .pull)
+            Palette.line.frame(width: 1).ignoresSafeArea()
+            TabView(selection: $padTab) {
+                Tab("Shots", systemImage: "drop", value: PadTab.shots) { padShotsArea(wide: wide) }
+                Tab("Beans", image: "BeanBag", value: PadTab.beans) { padBeansArea(wide: wide) }
+                Tab("Settings", systemImage: "slider.horizontal.3", value: PadTab.settings) { settingsContent }
             }
-            .padding(12)
-            if padDestination == .settings { settingsContent }
-            else { columns(wide: wide) }
+        }
+        .background {
+            // Keyboard: ⌘1 the Pull column, ⌘2 Shots, ⌘3 Beans, ⌘, Settings.
+            Group {
+                Button("Pull") { padFocus = .pull }.keyboardShortcut("1", modifiers: .command)
+                Button("Shots") { padTab = .shots; padFocus = .shots }.keyboardShortcut("2", modifiers: .command)
+                Button("Beans") { padTab = .beans }.keyboardShortcut("3", modifiers: .command)
+                Button("Settings") { padTab = .settings }.keyboardShortcut(",", modifiers: .command)
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
         }
         .onChange(of: library.snapshot?.shots.first?.id, initial: true) { _, _ in
             keepVisibleShot(wide: wide)
@@ -268,59 +280,59 @@ private struct PullRoot: View {
             }
             padShotPath.removeAll(where: deleted.contains)
         }
-    }
-
-    private func padNavigation(_ title: String, destination: PadDestination, focus: PadFocus? = nil) -> some View {
-        let active = padDestination == destination && (focus == nil || focus == padFocus)
-        return Button {
-            padDestination = destination
-            if focus == .shots, !wideHistory { padShotPath.removeAll() }
-            padFocus = focus
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(active ? .semibold : .regular))
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(active ? Palette.line.opacity(0.55) : .clear, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func columns(wide: Bool) -> some View {
-        HStack(spacing: 0) {
-            pullContent(visible: true).frame(width: 375)
-                .focusable()
-                .focusEffectDisabled()
-                .focused($padFocus, equals: .pull)
-            Palette.line.frame(width: 1)
-            if padDestination == .beans {
-                beansContent
-            } else if wide {
-                NavigationStack { padShots(wide: true) }
-                    .frame(width: 320)
-                    .id(library.sessionID)
-                Palette.line.frame(width: 1)
-                NavigationStack { webDetail }
-                    .id(selectedWebShot ?? library.snapshot?.shots.first?.id)
-                    .id(library.sessionID)
-            } else {
-                NavigationStack(path: $padShotPath) {
-                    padShots(wide: false)
-                        .navigationDestination(for: String.self) { id in
-                            if let shot = library.snapshot?.shots.first(where: { $0.id == id }) {
-                                WebShotDetail(library: library, summary: shot, embedded: true).id(shot.id)
-                            } else {
-                                emptyDetail
-                            }
-                        }
-                }
-                .id(library.sessionID)
-            }
-        }
         .onChange(of: wide, initial: true) { _, wide in
             wideHistory = wide
             keepVisibleShot(wide: wide)
+        }
+    }
+
+    @ViewBuilder private func padShotsArea(wide: Bool) -> some View {
+        if wide {
+            HStack(spacing: 0) {
+                NavigationStack { padShots(wide: true) }
+                    .frame(width: 340)
+                    .id(library.sessionID)
+                Palette.line.frame(width: 1).ignoresSafeArea()
+                NavigationStack { webDetail }
+                    .id(selectedWebShot ?? library.snapshot?.shots.first?.id)
+                    .id(library.sessionID)
+            }
+        } else {
+            NavigationStack(path: $padShotPath) {
+                padShots(wide: false)
+                    .navigationDestination(for: String.self) { id in
+                        if let shot = library.snapshot?.shots.first(where: { $0.id == id }) {
+                            WebShotDetail(library: library, summary: shot, embedded: true).id(shot.id)
+                        } else {
+                            emptyDetail("Select a shot")
+                        }
+                    }
+            }
+            .id(library.sessionID)
+        }
+    }
+
+    @ViewBuilder private func padBeansArea(wide: Bool) -> some View {
+        if wide {
+            HStack(spacing: 0) {
+                NavigationStack {
+                    WebBeansView(library: library, selectedID: selectedBean?.id) { selectedBean = $0 }
+                }
+                .frame(width: 340)
+                .id(library.sessionID)
+                Palette.line.frame(width: 1).ignoresSafeArea()
+                NavigationStack {
+                    if let bean = selectedBean {
+                        WebBeanDetail(library: library, summary: bean)
+                    } else {
+                        emptyDetail("Select a bean")
+                    }
+                }
+                .id(selectedBean?.id)
+                .id(library.sessionID)
+            }
+        } else {
+            beansContent
         }
     }
 
@@ -359,12 +371,13 @@ private struct PullRoot: View {
         if let shots = library.snapshot?.shots,
            let shot = shots.first(where: { $0.id == selectedWebShot }) ?? shots.first {
             WebShotDetail(library: library, summary: shot, embedded: true).id(shot.id)
-        } else { emptyDetail }
+        } else { emptyDetail("Select a shot") }
     }
 
-    private var emptyDetail: some View {
-        Text("Select a shot").foregroundStyle(Palette.muted)
+    private func emptyDetail(_ text: String) -> some View {
+        Text(text).foregroundStyle(Palette.muted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.background)
     }
     #endif
 }

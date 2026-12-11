@@ -66,7 +66,7 @@ struct PullQRScanner: View {
         case .invalidOrigin:
             feedback = "This QR code doesn’t have a valid server address. Enter the address and code manually."
         case .unsupported:
-            feedback = "This isn’t a valid pull-web pairing code. In pull-web, open Settings → Pair a phone."
+            feedback = "This isn’t a valid Pull Web pairing code. In Pull Web, open Settings → Pair a phone."
         }
     }
 }

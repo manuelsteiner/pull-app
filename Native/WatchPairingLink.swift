@@ -17,7 +17,7 @@ enum WatchPairingState: Codable, Equatable, Sendable {
         case .notReady: "Open PULL Settings on your Apple Watch and keep it awake."
         case .busy: "The Watch is working on a pairing request. Check again in a moment."
         case .expired: "The pairing code expired or was used. Check the Watch, then try again."
-        case .failed: "The Watch could not complete pairing. Check its connection to pull-web."
+        case .failed: "The Watch could not complete pairing. Check its connection to Pull Web."
         case .storageError: "The Watch could not access its saved pairing in Keychain."
         case let .paired(origin): "Apple Watch is paired with \(origin)."
         }

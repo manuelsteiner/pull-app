@@ -28,7 +28,7 @@ private extension View {
     }
 }
 
-private struct WebBeanArtwork: View {
+struct WebBeanArtwork: View {
     let library: PullWebLibrary
     let beanID: String?
     let size: CGFloat
@@ -168,6 +168,9 @@ struct WebHubNextBean: View {
 
 struct WebBeansView: View {
     let library: PullWebLibrary
+    /// On the iPad, beans open in the column beside the list.
+    var selectedID: String? = nil
+    var select: ((WebBean) -> Void)? = nil
 
     @State private var adding = false
     @State private var archived: [WebBean]?
@@ -175,11 +178,15 @@ struct WebBeansView: View {
     @State private var archiveAttempt = 0
 
     var body: some View {
-        NavigationStack {
-            list
-                .sheet(isPresented: $adding) { WebBeanEditor(library: library, bean: nil) { _ in } }
+        if select != nil {
+            list.sheet(isPresented: $adding) { WebBeanEditor(library: library, bean: nil) { _ in } }
+        } else {
+            NavigationStack {
+                list
+                    .sheet(isPresented: $adding) { WebBeanEditor(library: library, bean: nil) { _ in } }
+            }
+            .id(library.sessionID)
         }
-        .id(library.sessionID)
     }
 
     private var list: some View {
@@ -188,8 +195,7 @@ struct WebBeansView: View {
                 WebLibraryStatus(library: library)
                 if let beans = library.snapshot?.beans { beanList(beans) }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .pullDetailPage()
         }
         .background(Palette.background)
         .refreshable { await library.refresh() }
@@ -225,8 +231,7 @@ struct WebBeansView: View {
                     ProgressView("Loading archived beans…")
                 }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .pullDetailPage()
         }
         .background(Palette.background)
         .navigationTitle("Archived beans")
@@ -246,21 +251,27 @@ struct WebBeansView: View {
         }
     }
 
+    @ViewBuilder
     private func beanList(_ beans: [WebBean], empty: String = "No active beans.") -> some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            if beans.isEmpty {
-                Label(empty, image: "BeanBag")
-                    .foregroundStyle(Palette.muted).padding(.vertical, 8)
-            }
-            ForEach(beans) { bean in
-                NavigationLink {
-                    WebBeanDetail(library: library, summary: bean)
-                } label: {
-                    beanRow(bean)
+        if beans.isEmpty {
+            Label(empty, image: "BeanBag")
+                .foregroundStyle(Palette.muted).padding(.vertical, 8)
+        } else {
+            PullListCard {
+                ForEach(beans) { bean in
+                    if let select {
+                        Button { select(bean) } label: { beanRow(bean) }
+                            .buttonStyle(PullRowButtonStyle(selected: bean.id == selectedID))
+                            .accessibilityAddTraits(bean.id == selectedID ? .isSelected : [])
+                    } else {
+                        NavigationLink {
+                            WebBeanDetail(library: library, summary: bean)
+                        } label: {
+                            beanRow(bean)
+                        }
+                        .buttonStyle(PullRowButtonStyle())
+                    }
                 }
-                .buttonStyle(.plain)
-                .hoverEffect(.highlight)
-                Divider().padding(.leading, 64)
             }
         }
     }
@@ -268,20 +279,29 @@ struct WebBeansView: View {
     private func beanRow(_ bean: WebBean) -> some View {
         HStack(spacing: 12) {
             WebBeanArtwork(library: library, beanID: bean.id, size: 52)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(bean.name).font(.body.weight(.medium))
-                let line = [bean.subtitle, bean.freezeNote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                if !line.isEmpty {
-                    Text(line).font(.footnote).foregroundStyle(Palette.muted)
+                if !bean.subtitle.isEmpty {
+                    Text(bean.subtitle).font(.footnote).foregroundStyle(Palette.muted)
+                }
+                if let rest = bean.rest {
+                    HStack(spacing: 6) {
+                        PullRestDot(rest: rest)
+                        Text(rest.label)
+                    }
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                } else if let note = bean.freezeNote {
+                    Text(note.prefix(1).capitalized + note.dropFirst()).font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
             Spacer(minLength: 4)
             if let target = bean.targetG {
-                Text("\(target) g").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.muted)
+                Text("\(wholeGrams(target)) g").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.muted)
             }
-            Image(systemName: "chevron.forward").font(.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim).accessibilityHidden(true)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("web-home-bean-\(bean.id)")
     }
@@ -383,22 +403,23 @@ struct WebShotList: View {
                             .foregroundStyle(Palette.muted).padding(.vertical, 8)
                     }
                     ForEach(ShotDay.group(snapshot.shots, calendar: calendar, date: \.date)) { day in
-                        Section {
-                            ForEach(day.shots) { shot in
-                                shotLink(shot)
-                            }
-                        } header: {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(day.title(calendar: calendar, now: now))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Palette.muted)
-                                .padding(.top, 8)
+                                .padding(.leading, 4)
                                 .accessibilityAddTraits(.isHeader)
+                            PullListCard {
+                                ForEach(day.shots) { shot in
+                                    shotLink(shot)
+                                }
+                            }
                         }
+                        .padding(.top, 6)
                     }
                 }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .pullDetailPage()
         }
         .background(Palette.background)
         .refreshable { await library.refresh() }
@@ -431,46 +452,43 @@ struct WebShotList: View {
     @ViewBuilder private func shotLink(_ shot: WebShot) -> some View {
         if let select {
             Button { select(shot) } label: { row(shot) }
-                .buttonStyle(.plain)
-                .hoverEffect(.highlight)
+                .buttonStyle(PullRowButtonStyle(selected: shot.id == selectedID))
                 .accessibilityAddTraits(shot.id == selectedID ? .isSelected : [])
                 .accessibilityIdentifier("web-shot-\(shot.id)")
         } else {
             NavigationLink {
                 WebShotDetail(library: library, summary: shot)
             } label: { row(shot) }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
+            .buttonStyle(PullRowButtonStyle())
             .accessibilityIdentifier("web-shot-\(shot.id)")
         }
     }
 
     private func row(_ shot: WebShot) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                WebBeanArtwork(library: library, beanID: shot.bean?.id, size: 52)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(shot.name).font(.body.weight(.medium))
-                    Text(library.shotDate(shot.date, includeDay: false))
-                        .font(.footnote).foregroundStyle(Palette.muted)
-                        .accessibilityLabel(library.shotDate(shot.date))
-                    let duration = shot.durationDs.map { "\(tenths($0)) s" }
-                    let yield = shot.yieldDg.map { "\(tenths($0)) g" }
-                    let rating = shot.rating.map { "Rating \($0)/5" }
-                    let details = [duration, yield, rating].compactMap { $0 }.joined(separator: " · ")
-                    if !details.isEmpty {
-                        Text(details).font(.footnote).foregroundStyle(Palette.muted)
-                    }
+        HStack(spacing: 12) {
+            WebBeanArtwork(library: library, beanID: shot.bean?.id, size: 52)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(shot.name).font(.body.weight(.medium))
+                Text(library.shotDate(shot.date, includeDay: false))
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityLabel(library.shotDate(shot.date))
+                let duration = shot.durationDs.map { "\(tenths($0)) s" }
+                let yield = shot.yieldDg.map { "\(tenths($0)) g" }
+                let details = [duration, yield].compactMap { $0 }.joined(separator: " · ")
+                if !details.isEmpty {
+                    Text(details).font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted)
                 }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
-            Divider().padding(.leading, 64)
+            Spacer(minLength: 4)
+            if let rating = shot.rating {
+                Text("\(rating)/5").font(.footnote.monospacedDigit()).foregroundStyle(Palette.crema)
+                    .accessibilityLabel("Rating \(rating) of 5")
+            }
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim).accessibilityHidden(true)
         }
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shot.id == selectedID ? Palette.line.opacity(0.35) : .clear)
-        .contentShape(Rectangle())
     }
 }
 
@@ -513,7 +531,7 @@ private struct WebLibraryStatus: View {
             }
         }
         if library.isLoading && library.snapshot == nil {
-            ProgressView("Loading from pull-web…")
+            ProgressView("Loading from Pull Web…")
         }
     }
 }
@@ -533,6 +551,7 @@ struct WebShotDetail: View {
     @State private var loading = true
     @State private var attempt = 0
     @State private var editing: EditPresentation?
+    @State private var inspected: Double?
 
     private struct EditPresentation: Identifiable {
         let id = UUID()
@@ -542,37 +561,19 @@ struct WebShotDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 if library.credential != nil {
                     let detail = shot ?? summary
-                    HStack(alignment: .top, spacing: 14) {
-                        WebBeanArtwork(library: library, beanID: detail.bean?.id, size: 72)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(detail.name).font(.title2.weight(.medium))
-                            if let roaster = detail.bean?.roaster, !roaster.isEmpty {
-                                Text(roaster).font(.subheadline).foregroundStyle(Palette.muted)
-                            }
-                            Text(library.shotDate(detail.date))
-                                .font(.footnote).foregroundStyle(Palette.muted)
-                        }
-                        Spacer(minLength: 4)
-                    }
+                    header(detail)
                     if let deleteError { Text(deleteError).foregroundStyle(Palette.muted) }
-                    if deleting {
-                        ProgressView("Deleting shot…")
-                    }
-                    if let duration = detail.durationDs { LabeledContent("Duration", value: "\(tenths(duration)) s") }
-                    if let yield = detail.yieldDg { LabeledContent("Yield", value: "\(tenths(yield)) g") }
-                    Divider()
-                    thisShotChart(title: "Shot curve")
-                    Divider()
+                    if deleting { ProgressView("Deleting shot…") }
+                    curveCard(detail)
                     metrics(detail)
                 } else {
                     Text("Pair again to view shots.").foregroundStyle(Palette.muted)
                 }
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .pullDetailPage(maxWidth: 820)
         }
         .background(Palette.background)
         .navigationTitle("Shot")
@@ -612,20 +613,77 @@ struct WebShotDetail: View {
         .task(id: LoadID(session: library.sessionID, shot: summary.id, attempt: attempt)) { await load() }
     }
 
-    private func thisShotChart(title: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
-            if loading {
-                ProgressView("Loading shot detail…")
-            } else if let error {
-                Text(error).foregroundStyle(Palette.muted)
-                Button("Retry") { attempt += 1 }
-            } else if let curve {
-                curveSection(curve)
+    /// The bean and when, then the shot's time and yield large (Pull Web's shot head).
+    private func header(_ detail: WebShot) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            beanCard(detail)
+            HStack(alignment: .firstTextBaseline, spacing: 22) {
+                if let duration = detail.durationDs { PullMetric(value: tenths(duration), unit: "s", size: 44) }
+                if let yield = detail.yieldDg { PullMetric(value: tenths(yield), unit: "g", size: 44) }
+                Spacer(minLength: 0)
+                if let rating = detail.rating {
+                    Text(String(repeating: "●", count: rating) + String(repeating: "○", count: max(0, 5 - rating)))
+                        .font(.footnote).tracking(2).foregroundStyle(Palette.crema)
+                        .accessibilityLabel("Rating \(rating) of 5")
+                }
+            }
+            if let target = detail.targetG {
+                Text("Goal \(wholeGrams(target)) g · \(library.shotDate(detail.date))")
+                    .font(.footnote).foregroundStyle(Palette.muted)
             } else {
-                Text("No curve for this shot.").foregroundStyle(Palette.muted)
+                Text(library.shotDate(detail.date)).font(.footnote).foregroundStyle(Palette.muted)
             }
         }
+    }
+
+    @ViewBuilder private func beanCard(_ detail: WebShot) -> some View {
+        let row = HStack(spacing: 14) {
+            WebBeanArtwork(library: library, beanID: detail.bean?.id, size: 56)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(detail.name).font(.headline)
+                if let roaster = detail.bean?.roaster, !roaster.isEmpty {
+                    Text(roaster).font(.subheadline).foregroundStyle(Palette.muted)
+                }
+            }
+            Spacer(minLength: 4)
+        }
+        if let bean = library.snapshot?.beans.first(where: { $0.id == detail.bean?.id }) {
+            NavigationLink { WebBeanDetail(library: library, summary: bean) } label: {
+                HStack {
+                    row
+                    Image(systemName: "chevron.forward")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim)
+                        .accessibilityHidden(true)
+                }
+                .padding(12)
+                .background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.cardBorder) }
+                .contentShape(.rect(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+        } else {
+            row
+        }
+    }
+
+    private func curveCard(_ detail: WebShot) -> some View {
+        GroupBox("Shot curve") {
+            VStack(alignment: .leading, spacing: 12) {
+                if loading {
+                    ProgressView("Loading shot detail…").padding(.vertical, 6)
+                } else if let error {
+                    Text(error).foregroundStyle(Palette.muted)
+                    Button("Retry") { attempt += 1 }
+                } else if let curve {
+                    curveSection(curve)
+                } else {
+                    Text("No curve for this shot.").foregroundStyle(Palette.muted)
+                }
+            }
+            .padding(.top, 4)
+        }
+        .groupBoxStyle(PullCardStyle())
     }
 
     private func editAction(_ shot: WebShot) -> some View {
@@ -655,72 +713,121 @@ struct WebShotDetail: View {
     }
 
     private func metrics(_ shot: WebShot) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             if shot.targetG != nil || shot.doseDg != nil || shot.ratio != nil || shot.grinder?.name != nil ||
                 shot.grind?.isEmpty == false || shot.prep?.isEmpty == false || shot.preBrew != nil ||
                 shot.boiler?.current != nil || shot.boiler?.target != nil || shot.source != nil || shot.ended != nil {
-                GroupBox("Recipe") {
-                    VStack(spacing: 8) {
-                        if let target = shot.targetG { LabeledContent("Target", value: "\(target) g") }
-                        if let dose = shot.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
-                        if let ratio = shot.ratio { LabeledContent("Ratio", value: "1 : " + ratio.formatted(.number.precision(.fractionLength(0...2)))) }
-                        if let grinder = shot.grinder?.name { LabeledContent("Grinder", value: grinder) }
-                        if let grind = shot.grind, !grind.isEmpty { LabeledContent("Grind", value: grind) }
-                        if let prep = shot.prep, !prep.isEmpty {
-                            LabeledContent("Prep", value: prep.map { [$0.name ?? "Unknown tool", $0.setting].filter { !$0.isEmpty }.joined(separator: " ") }.joined(separator: " → "))
+                PullSection("Recipe") {
+                    if let dose = shot.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
+                    if let target = shot.targetG { LabeledContent("Goal", value: "\(wholeGrams(target)) g") }
+                    if let ratio = shot.ratio { LabeledContent("Ratio", value: "1 : " + ratio.formatted(.number.precision(.fractionLength(0...1)))) }
+                    if let grind = shot.grind, !grind.isEmpty {
+                        LabeledContent("Grind") {
+                            Text("\(grind)\(Text(shot.grinder?.name.map { " · \($0)" } ?? "").foregroundStyle(Palette.muted))")
                         }
-                        if let pre = shot.preBrew { LabeledContent("Pre-brew", value: "\(shotTime(pre.in)) + \(shotTime(pre.out)) s") }
-                        if let current = shot.boiler?.current { LabeledContent("Boiler", value: "\(shotTime(current)) °C") }
-                        if let target = shot.boiler?.target { LabeledContent("Boiler target", value: "\(shotTime(target)) °C") }
-                        if let source = shot.source { LabeledContent("Source", value: source.capitalized) }
-                        if let ended = shot.ended { LabeledContent("Stopped", value: ended.capitalized) }
+                    } else if let grinder = shot.grinder?.name {
+                        LabeledContent("Grinder", value: grinder)
                     }
+                    if let prep = shot.prep, !prep.isEmpty {
+                        LabeledContent("Puck prep") {
+                            VStack(alignment: .trailing, spacing: 3) {
+                                ForEach(Array(prep.enumerated()), id: \.offset) { _, step in
+                                    Text("\(step.name ?? "Unknown tool")\(Text(step.setting.isEmpty ? "" : " \(step.setting)").foregroundStyle(Palette.muted))")
+                                }
+                            }
+                        }
+                    }
+                    if let pre = shot.preBrew { LabeledContent("Pre-brew", value: "\(shotTime(pre.in)) + \(shotTime(pre.out)) s") }
+                    if let current = shot.boiler?.current {
+                        LabeledContent("Boiler") {
+                            Text("\(shotTime(current)) °C\(Text(shot.boiler?.target.map { " (target \(shotTime($0)))" } ?? "").foregroundStyle(Palette.muted))")
+                        }
+                    } else if let target = shot.boiler?.target {
+                        LabeledContent("Boiler target", value: "\(shotTime(target)) °C")
+                    }
+                    if let source = shot.source { LabeledContent("Source", value: source.capitalized) }
+                    if let ended = shot.ended { LabeledContent("Stopped", value: ended.capitalized) }
                 }
             }
-            if shot.rating != nil || shot.note?.isEmpty == false {
-                GroupBox("Tasting") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let rating = shot.rating { LabeledContent("Rating", value: "\(rating)/5") }
-                        if let note = shot.note, !note.isEmpty { Text(note) }
-                    }
-                }
+            if let note = shot.note, !note.isEmpty {
+                GroupBox("Note") { Text(note).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2) }
+                    .groupBoxStyle(PullCardStyle())
             }
         }
-        .monospacedDigit()
     }
 
     @ViewBuilder
     private func curveSection(_ curve: WebCurve) -> some View {
         let weight = curve.points
-        let flow = curve.flowPoints
+        let flow = curve.flowPoints.map { ShotSample(seconds: $0.seconds, grams: $0.gramsPerSecond) }
         let hasWeight = (weight.first?.seconds ?? 0) < (weight.last?.seconds ?? 0)
         let hasFlow = (flow.first?.seconds ?? 0) < (flow.last?.seconds ?? 0)
+        let end = max(weight.last?.seconds ?? 0, flow.last?.seconds ?? 0, 1)
+        let domain = 0...end
+        let markers = curveMarkers(curve, end: end)
 
         if hasWeight || hasFlow {
-            WebShotCurveChart(weight: hasWeight ? weight : [], flow: hasFlow ? flow : [],
-                              firstDrops: curve.firstDropsSeconds,
-                              stop: shot?.durationDs.flatMap { $0 > 0 ? Double($0) / 10 : nil },
-                              goal: hasWeight ? curve.goalSeconds(shot?.targetG) : nil,
-                              goalLabel: shot?.targetG.map { "Goal \($0) g" } ?? "Goal")
-            if !hasFlow { Text("Flow curve unavailable.").font(.footnote).foregroundStyle(Palette.muted) }
+            if hasWeight {
+                PullCurvePlot(title: "Weight", unit: "g", lines: [PullCurveLine(id: "weight", label: "Weight", samples: weight)],
+                              markers: markers, domain: domain, selection: $inspected)
+                    .accessibilityIdentifier("web-shot-curve")
+            }
+            if hasFlow {
+                PullCurvePlot(title: "Flow", unit: "g/s", lines: [PullCurveLine(id: "flow", label: "Flow", samples: flow)],
+                              markers: markers, domain: domain, selection: $inspected, height: 150)
+            } else {
+                Text("Flow curve unavailable.").font(.footnote).foregroundStyle(Palette.muted)
+            }
+            Text(readout(weight: hasWeight ? weight : [], flow: hasFlow ? flow : []) ?? "Tap or drag across a chart to inspect")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("web-curve-inspection")
         } else {
             Text("Too few samples to draw a curve.").foregroundStyle(Palette.muted)
         }
 
-        if let firstDrops = curve.firstDropsDs {
-            LabeledContent("First drops", value: "\(tenths(firstDrops)) s")
+        PullRows {
+            if let firstDrops = curve.firstDropsDs {
+                LabeledContent("First drops", value: "\(tenths(firstDrops)) s")
+            }
+            flowMetric("Mean flow", curve.meanFlow)
+            flowMetric("Peak flow", curve.peakFlow)
+            flowMetric("Flow at the end", curve.endFlow)
         }
-        flowMetric("Mean flow", curve.meanFlow)
-        flowMetric("Peak flow", curve.peakFlow)
-        flowMetric("Flow at the end", curve.endFlow)
 
         let received = curve.samplesReceived ?? weight.count
-        if let total = curve.samplesTotal, total >= received {
-            Text(total > received ? "\(received) of \(total) samples · Partial capture" : "\(received) of \(total) samples")
-                .font(.footnote).foregroundStyle(Palette.muted)
-        } else {
-            Text("\(received) samples").font(.footnote).foregroundStyle(Palette.muted)
+        Group {
+            if let total = curve.samplesTotal, total >= received {
+                Text(total > received ? "\(received) of \(total) samples · Partial capture" : "\(received) samples")
+            } else {
+                Text("\(received) samples")
+            }
         }
+        .font(.footnote).foregroundStyle(Palette.muted)
+    }
+
+    /// First drops and the stop, as Pull Web marks them, and where the goal was reached.
+    private func curveMarkers(_ curve: WebCurve, end: Double) -> [PullCurveMarker] {
+        var markers: [PullCurveMarker] = []
+        if let drops = curve.firstDropsSeconds, let ds = curve.firstDropsDs {
+            markers.append(PullCurveMarker(time: drops, label: "First drops \(tenths(ds)) s"))
+        }
+        if let ds = shot?.durationDs, ds > 0, Double(ds) / 10 < end - 0.5 {
+            markers.append(PullCurveMarker(time: Double(ds) / 10, label: "Stop \(tenths(ds)) s"))
+        }
+        if let goal = curve.goalSeconds(shot?.targetG), let target = shot?.targetG,
+           markers.allSatisfy({ abs($0.time - goal) > 0.3 }) {
+            markers.append(PullCurveMarker(time: goal, label: "\(target) g"))
+        }
+        return markers
+    }
+
+    private func readout(weight: [ShotSample], flow: [ShotSample]) -> String? {
+        guard let time = inspected else { return nil }
+        var parts = ["\(time.formatted(.number.precision(.fractionLength(1)))) s"]
+        if let grams = pullCurveValue(weight, at: time) { parts.append("\(grams.formatted(.number.precision(.fractionLength(1)))) g") }
+        if let rate = pullCurveValue(flow, at: time) { parts.append("\(rate.formatted(.number.precision(.fractionLength(1)))) g/s") }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -754,199 +861,6 @@ struct WebShotDetail: View {
                 self.error = PullWebError.message(error)
             }
         }
-    }
-}
-
-private struct WebShotCurveChart: View {
-    let weight: [ShotSample]
-    let flow: [WebCurve.FlowPoint]
-    let firstDrops: Double?
-    let stop: Double?
-    let goal: Double?
-    let goalLabel: String
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var selectedTime: Double?
-    @State private var hoverTime: Double?
-
-    var body: some View {
-        let times = Set(weight.map(\.seconds) + flow.map(\.seconds)).sorted()
-        let bottom = min(0, weight.map(\.grams).min() ?? 0)
-        let top = max(1, weight.map(\.grams).max() ?? 0)
-        let lowFlow = min(0, flow.map(\.gramsPerSecond).min() ?? 0)
-        let highFlow = max(0, flow.map(\.gramsPerSecond).max() ?? 0)
-        let flowStep = max(0.25, ((highFlow - lowFlow) / 2).rounded(.up) / 2)
-        let flowBottom = (lowFlow / flowStep).rounded(.down) * flowStep
-        let flowTop = max(flowStep, (highFlow / flowStep).rounded(.up) * flowStep)
-        let flowTicks = Array(stride(from: flowBottom, through: flowTop, by: flowStep))
-        let timeEnd = times.last ?? 1
-        // Only the plotted position is converted to the weight axis. Flow
-        // labels and the inspection readout retain the original units.
-        let plotFlow: (Double) -> Double = { bottom + (($0 - flowBottom) / (flowTop - flowBottom)) * (top - bottom) }
-        let inspectionTime = hoverTime ?? selectedTime
-        let selectedWeight = weight.last { $0.seconds == inspectionTime }?.grams
-        let selectedFlow = flow.last { $0.seconds == inspectionTime }?.gramsPerSecond
-        let readout = inspectionTime.map { description(at: $0, weight: selectedWeight, flow: selectedFlow) }
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                if !weight.isEmpty { Text("Weight (g)").foregroundStyle(Palette.text) }
-                Spacer()
-                if !flow.isEmpty { Text("Flow (g/s)").foregroundStyle(Palette.muted) }
-            }
-            .font(.caption)
-
-            Chart {
-                ForEach(Array(chartSegments(weight, time: \.seconds).enumerated()), id: \.offset) { index, segment in
-                    ForEach(Array(segment.enumerated()), id: \.offset) { _, point in
-                        LineMark(x: .value("Time (s)", point.seconds),
-                                 y: .value("Weight (g)", point.grams), series: .value("Series", "Weight \(index)"))
-                            .interpolationMethod(.catmullRom)
-                            .lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                            .foregroundStyle(Palette.text)
-                            .accessibilityLabel("Weight at \(point.seconds.formatted()) seconds")
-                            .accessibilityValue("\(point.grams.formatted()) grams")
-                    }
-                }
-                ForEach(Array(chartSegments(flow, time: \.seconds).enumerated()), id: \.offset) { index, segment in
-                    ForEach(Array(segment.enumerated()), id: \.offset) { _, point in
-                        LineMark(x: .value("Time (s)", point.seconds),
-                                 y: .value("Flow plot position", plotFlow(point.gramsPerSecond)),
-                                 series: .value("Series", "Flow \(index)"))
-                            .lineStyle(.init(lineWidth: 1.5, lineCap: .round, lineJoin: .round, dash: [4, 3]))
-                            .foregroundStyle(Palette.muted)
-                            .accessibilityLabel("Flow at \(point.seconds.formatted()) seconds")
-                            .accessibilityValue("\(point.gramsPerSecond.formatted()) grams per second")
-                    }
-                }
-                if let firstDrops, (0...timeEnd).contains(firstDrops) {
-                    RuleMark(x: .value("First drops", firstDrops))
-                        .lineStyle(.init(lineWidth: 1, dash: [2, 3]))
-                        .foregroundStyle(Palette.muted)
-                        .accessibilityHidden(true)
-                }
-                if let stop, (0...timeEnd).contains(stop) {
-                    RuleMark(x: .value("Stop", stop))
-                        .lineStyle(.init(lineWidth: 1, dash: [4, 3]))
-                        .foregroundStyle(Palette.muted)
-                        .annotation(position: .top, alignment: .trailing, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            Text("Stop").font(.caption2).foregroundStyle(Palette.muted)
-                        }
-                }
-                if let goal, (0...timeEnd).contains(goal) {
-                    RuleMark(x: .value(goalLabel, goal))
-                        .lineStyle(.init(lineWidth: 1.5, dash: [1, 3]))
-                        .foregroundStyle(Palette.text)
-                        .annotation(position: .bottom, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            Text(goalLabel).font(.caption2)
-                        }
-                }
-                if let inspectionTime {
-                    RuleMark(x: .value("Selected time", inspectionTime))
-                        .foregroundStyle(Palette.muted)
-                        .accessibilityHidden(true)
-                    if let selectedWeight {
-                        PointMark(x: .value("Selected time", inspectionTime), y: .value("Weight", selectedWeight))
-                            .foregroundStyle(Palette.text)
-                            .accessibilityHidden(true)
-                    }
-                    if let selectedFlow {
-                        PointMark(x: .value("Selected time", inspectionTime), y: .value("Flow plot position", plotFlow(selectedFlow)))
-                            .foregroundStyle(Palette.muted)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            .chartXScale(domain: 0...timeEnd)
-            .chartYScale(domain: bottom...top)
-            .chartXAxisLabel("Time (s)")
-            .chartYAxis {
-                if !weight.isEmpty {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) {
-                        AxisGridLine().foregroundStyle(Palette.line)
-                        AxisValueLabel().foregroundStyle(Palette.muted)
-                    }
-                }
-                if !flow.isEmpty {
-                    AxisMarks(position: .trailing, values: flowTicks.map(plotFlow)) { tick in
-                        AxisValueLabel {
-                            Text(flowTicks[tick.index].formatted(.number.precision(.fractionLength(0...2))))
-                                .foregroundStyle(Palette.muted)
-                        }
-                    }
-                }
-            }
-            .chartOverlay { proxy in
-                GeometryReader { geometry in
-                    Rectangle()
-                        .fill(.clear)
-                        .contentShape(Rectangle())
-                        .gesture(SpatialTapGesture().onEnded { tap in
-                            inspect(tap.location, from: tap.location, proxy: proxy, geometry: geometry, times: times)
-                        })
-                        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
-                            guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                            inspect(drag.location, from: drag.startLocation, proxy: proxy, geometry: geometry, times: times)
-                        })
-                        .onContinuousHover { phase in
-                            switch phase {
-                            case .active(let location): hoverTime = sample(at: location, proxy: proxy, geometry: geometry, times: times)
-                            case .ended: hoverTime = nil
-                            }
-                        }
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(height: sizeClass == .regular ? 260 : 210)
-            .accessibilityLabel(flow.isEmpty ? "Shot weight curve" : weight.isEmpty ? "Shot flow curve" : "Shot weight and flow curves")
-            .accessibilityIdentifier("web-shot-curve")
-
-            Text(readout ?? "Tap or drag across the chart to inspect")
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(Palette.muted)
-                .accessibilityLabel("Inspect shot curve")
-                .accessibilityValue(readout ?? "No sample selected")
-                .accessibilityIdentifier("web-curve-inspection")
-                .accessibilityAdjustableAction { direction in
-                    let index = selectedTime.flatMap { times.firstIndex(of: $0) }
-                    switch direction {
-                    case .increment:
-                        selectedTime = times[min((index ?? -1) + 1, times.count - 1)]
-                    case .decrement:
-                        selectedTime = times[max((index ?? times.count) - 1, 0)]
-                    @unknown default:
-                        break
-                    }
-                }
-        }
-    }
-
-    private func inspect(_ location: CGPoint, from start: CGPoint, proxy: ChartProxy,
-                         geometry: GeometryProxy, times: [Double]) {
-        guard let frame = proxy.plotFrame else { return }
-        let plot = geometry[frame]
-        guard plot.contains(start) else { return }
-        selectedTime = sample(at: location, proxy: proxy, geometry: geometry, times: times, clamp: true)
-    }
-
-    private func sample(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy,
-                        times: [Double], clamp: Bool = false) -> Double? {
-        guard let frame = proxy.plotFrame else { return nil }
-        let plot = geometry[frame]
-        guard clamp || plot.contains(location) else { return nil }
-        let x = min(max(location.x - plot.minX, 0), plot.width)
-        guard let time: Double = proxy.value(atX: x) else { return nil }
-        return times.min { abs($0 - time) < abs($1 - time) }
-    }
-
-    private func description(at time: Double, weight grams: Double?, flow rate: Double?) -> String {
-        var parts = ["\(time.formatted(.number.precision(.fractionLength(1)))) s"]
-        if !weight.isEmpty {
-            parts.append(grams.map { "\($0.formatted(.number.precision(.fractionLength(1)))) g" } ?? "No weight sample")
-        }
-        if !flow.isEmpty {
-            parts.append(rate.map { "\($0.formatted(.number.precision(.fractionLength(1...2)))) g/s" } ?? "No flow sample")
-        }
-        return parts.joined(separator: " · ")
     }
 }
 

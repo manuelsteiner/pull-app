@@ -29,7 +29,7 @@ struct PhoneWatchPairingSection: View {
     }
 
     private var availability: String {
-        if library.credential == nil { return "Pair this iPhone with pull-web first." }
+        if library.credential == nil { return "Pair this iPhone with Pull Web first." }
         if !link.supported { return "Watch Connectivity is unavailable on this device." }
         if !link.activated { return "Waiting for Watch Connectivity…" }
         if !link.hasWatch { return "Set up an Apple Watch with this iPhone first." }
@@ -124,7 +124,7 @@ struct WatchServerSettings: View {
                 Section("Pull Web") {
                     if let credential = link.inbox.credential {
                         VStack(alignment: .leading) {
-                            Text("Paired with pull-web")
+                            Text("Paired with Pull Web")
                             Text(credential.origin.absoluteString).font(.footnote).foregroundStyle(Palette.muted)
                         }
                         Button("Check pairing") { Task { await check() } }
@@ -140,12 +140,12 @@ struct WatchServerSettings: View {
                 }
             }
             .navigationTitle("Settings")
-            .confirmationDialog("Forget pull-web pairing?", isPresented: $confirmingForget) {
+            .confirmationDialog("Forget Pull Web pairing?", isPresented: $confirmingForget) {
                 Button("Forget pairing", role: .destructive) {
                     if link.inbox.forget() { link.publishState() }
                 }
             } message: {
-                Text("Revoke the old Watch entry in pull-web if you no longer need it.")
+                Text("Revoke the old Watch entry in Pull Web if you no longer need it.")
             }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

@@ -408,7 +408,7 @@ final class PullWebLibrary {
         guard case PullWebError.status(401) = error, self.credential == credential else { return false }
         do {
             try forget()
-            self.error = "Pairing expired or was revoked. Pair again in pull-web."
+            self.error = "Pairing expired or was revoked. Pair again in Pull Web."
         } catch {
             self.credential = nil
             clearData()

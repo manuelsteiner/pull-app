@@ -12,6 +12,7 @@ struct WebComparePage: View {
     @State private var noPrevious = false
     @State private var attempt = 0
     @State private var prefersDrops = true
+    @State private var inspected: Double?
 
     private struct Request: Equatable {
         let session: UUID
@@ -35,9 +36,7 @@ struct WebComparePage: View {
                     ProgressView("Loading comparison…")
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 1050, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .pullDetailPage(maxWidth: 1050)
         }
         .background(Palette.background)
         .navigationTitle("Compare")
@@ -68,44 +67,85 @@ struct WebComparePage: View {
         let times = series.flatMap { $0.weight.map(\.seconds) + $0.flow.map(\.seconds) }
         let domain = min(0, times.min() ?? 0)...max(1, times.max() ?? 1)
         return VStack(alignment: .leading, spacing: 16) {
-            ForEach(series) { shot in
-                HStack {
-                    LineSwatch(other: shot.other)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(shot.label) · \(shot.record.name)").font(.subheadline.weight(.semibold))
-                        Text(library.shotDate(shot.record.date))
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(series) { shot in
+                    HStack(spacing: 12) {
+                        LineSwatch(other: shot.other)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(shot.label) · \(shot.record.name)").font(.subheadline.weight(.semibold))
+                            Text([library.shotDate(shot.record.date), shot.record.durationDs.map { "\(tenths($0)) s" }]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                                .font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 14) {
+                    Picker("Align curves", selection: Binding(
+                        get: { atDrops }, set: { prefersDrops = $0 }
+                    )) {
+                        Text("At first drops").tag(true)
+                        Text("At start").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(!canAlignDrops)
+                    if !canAlignDrops {
+                        Text("One of the shots has no first drops, so both start at 0.")
                             .font(.footnote).foregroundStyle(Palette.muted)
                     }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 20) {
+                            plot(series, domain: domain, atDrops: atDrops, flow: false).frame(minWidth: 320)
+                            plot(series, domain: domain, atDrops: atDrops, flow: true).frame(minWidth: 320)
+                        }
+                        VStack(alignment: .leading, spacing: 18) {
+                            plot(series, domain: domain, atDrops: atDrops, flow: false)
+                            plot(series, domain: domain, atDrops: atDrops, flow: true)
+                        }
+                    }
+                    Text(readout(series) ?? "Tap or drag across a chart to inspect")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted)
                 }
-                .accessibilityElement(children: .combine)
+                .padding(.vertical, 4)
             }
-            Picker("Align curves", selection: Binding(
-                get: { atDrops }, set: { prefersDrops = $0 }
-            )) {
-                Text("At first drops").tag(true).disabled(!canAlignDrops)
-                Text("At start").tag(false)
-            }
-            .pickerStyle(.segmented)
-            .disabled(!canAlignDrops)
-            if !canAlignDrops {
-                Text("First drops are unavailable for one or both shots. Both are aligned at the start.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 20) {
-                    ComparisonPlot(series: series, domain: domain, atDrops: atDrops, showFlow: false)
-                        .frame(minWidth: 320)
-                    ComparisonPlot(series: series, domain: domain, atDrops: atDrops, showFlow: true)
-                        .frame(minWidth: 320)
-                }
-                VStack(alignment: .leading, spacing: 18) {
-                    ComparisonPlot(series: series, domain: domain, atDrops: atDrops, showFlow: false)
-                    ComparisonPlot(series: series, domain: domain, atDrops: atDrops, showFlow: true)
-                }
-            }
-            .id(atDrops)
+            .groupBoxStyle(PullCardStyle())
+            .onChange(of: atDrops) { inspected = nil }
             ComparisonMetrics(first: pair[0], second: pair[1])
         }
+    }
+
+    @ViewBuilder
+    private func plot(_ series: [AlignedShot], domain: ClosedRange<Double>, atDrops: Bool, flow: Bool) -> some View {
+        let lines = series.map { PullCurveLine(id: $0.id, label: $0.label, samples: flow ? $0.flow : $0.weight, other: $0.other) }
+        let title = flow ? "Flow" : "Weight"
+        if lines.contains(where: { !$0.samples.isEmpty }) {
+            VStack(alignment: .leading, spacing: 6) {
+                PullCurvePlot(title: title, unit: flow ? "g/s" : "g", lines: lines,
+                              markers: series.flatMap(\.markers), domain: domain,
+                              zeroLabel: atDrops ? "drops" : nil, selection: $inspected, height: flow ? 160 : 190)
+                    .accessibilityIdentifier(flow ? "compare-flow" : "compare-weight")
+                ForEach(lines.filter(\.samples.isEmpty)) { line in
+                    Text("\(line.label) has no usable \(flow ? "flow samples" : "weight curve").")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+        } else {
+            Text(flow ? "Neither shot has usable flow samples." : "Neither shot has a usable weight curve.")
+                .foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func readout(_ series: [AlignedShot]) -> String? {
+        guard let time = inspected else { return nil }
+        let values = series.compactMap { shot -> String? in
+            let weight = pullCurveValue(shot.weight, at: time).map { "\($0.formatted(.number.precision(.fractionLength(1)))) g" }
+            let flow = pullCurveValue(shot.flow, at: time).map { "\($0.formatted(.number.precision(.fractionLength(1)))) g/s" }
+            let parts = [weight, flow].compactMap { $0 }
+            return parts.isEmpty ? nil : "\(shot.other ? "Other" : "This") \(parts.joined(separator: ", "))"
+        }
+        return (["\(time.formatted(.number.precision(.fractionLength(1)))) s"] + values).joined(separator: " · ")
     }
 
     private func load(_ request: Request, choice: WebShot?) async {
@@ -173,6 +213,15 @@ private struct AlignedShot: Identifiable {
     var other: Bool { source.other }
     var label: String { other ? "Other shot" : "This shot" }
 
+    /// Pull Web's compare chart: this shot's markers labelled in crema, the
+    /// other shot's muted and dotted without labels.
+    var markers: [PullCurveMarker] {
+        var markers: [PullCurveMarker] = []
+        if let firstDrops { markers.append(PullCurveMarker(time: firstDrops, label: other ? nil : "First drops", other: other)) }
+        if let stop { markers.append(PullCurveMarker(time: stop, label: other ? nil : "Stop", other: other)) }
+        return markers
+    }
+
     init(_ source: ComparedShot, atDrops: Bool) {
         self.source = source
         let offset = atDrops ? source.curve?.firstDropsSeconds ?? 0 : 0
@@ -193,164 +242,164 @@ private struct LineSwatch: View {
     var body: some View {
         Path { path in
             path.move(to: CGPoint(x: 0, y: 7))
-            path.addLine(to: CGPoint(x: 26, y: 7))
+            path.addLine(to: CGPoint(x: 22, y: 7))
         }
         .stroke(other ? Palette.muted : Palette.text, style: .init(lineWidth: 2, dash: other ? [5, 3] : []))
-        .frame(width: 26, height: 14)
+        .frame(width: 22, height: 14)
         .accessibilityHidden(true)
     }
 }
 
-private struct ComparisonPlot: View {
-    let series: [AlignedShot]
-    let domain: ClosedRange<Double>
-    let atDrops: Bool
-    let showFlow: Bool
-    @State private var selection: Double?
-    @State private var hover: Double?
-
-    private var title: String { showFlow ? "Flow (g/s)" : "Weight (g)" }
-    private func samples(_ shot: AlignedShot) -> [ShotSample] { showFlow ? shot.flow : shot.weight }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            if series.contains(where: { !samples($0).isEmpty }) {
-                plot
-                if let time = hover ?? selection {
-                    Text(readout(time)).font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted)
-                }
-            } else {
-                Text(showFlow ? "Neither shot has usable flow samples." : "Neither shot has a usable weight curve.")
-                    .foregroundStyle(Palette.muted)
-            }
-            ForEach(series.filter { samples($0).isEmpty }) { shot in
-                if series.contains(where: { !samples($0).isEmpty }) {
-                    Text("\(shot.label) has no usable \(showFlow ? "flow samples" : "weight curve").")
-                        .font(.footnote).foregroundStyle(Palette.muted)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var plot: some View {
-        Chart {
-            ForEach(Array(series.reversed())) { shot in
-                ForEach(Array(chartSegments(samples(shot), time: \.seconds).enumerated()), id: \.offset) { index, segment in
-                    ForEach(Array(segment.enumerated()), id: \.offset) { _, sample in
-                        LineMark(x: .value("Time", sample.seconds), y: .value(title, sample.grams),
-                                 series: .value("Shot", "\(shot.id)-\(index)"))
-                            .lineStyle(.init(lineWidth: 2, dash: shot.other ? [5, 3] : []))
-                            .foregroundStyle(shot.other ? Palette.muted : Palette.text)
-                            .accessibilityLabel(shot.label)
-                    }
-                }
-                if let first = shot.firstDrops, domain.contains(first) {
-                    marker(first, "First drops", shot: shot)
-                }
-                if let stop = shot.stop, domain.contains(stop) {
-                    marker(stop, "Stop", shot: shot)
-                }
-                if let goal = shot.goal, domain.contains(goal), let target = shot.record.targetG {
-                    marker(goal, "Goal \(target) g", shot: shot)
-                }
-            }
-            if atDrops {
-                RuleMark(x: .value("First drops", 0))
-                    .foregroundStyle(Palette.muted)
-                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        Text("First drops").font(.caption2)
-                    }
-            }
-            if let time = hover ?? selection {
-                RuleMark(x: .value("Inspection", time)).foregroundStyle(Palette.line)
-            }
-        }
-        .chartXScale(domain: domain)
-        .chartXAxisLabel(atDrops ? "Seconds from first drops" : "Seconds from start")
-        .chartXSelection(value: $selection)
-        .chartOverlay { proxy in
-            GeometryReader { geometry in
-                Color.clear.onContinuousHover { phase in
-                    switch phase {
-                    case .active(let point):
-                        guard let frame = proxy.plotFrame else { return }
-                        let bounds = geometry[frame]
-                        hover = bounds.contains(point) ? proxy.value(atX: point.x - bounds.minX) : nil
-                    case .ended: hover = nil
-                    }
-                }
-            }
-        }
-        .frame(height: 220)
-        .accessibilityIdentifier(showFlow ? "compare-flow" : "compare-weight")
-    }
-
-    private func marker(_ time: Double, _ title: String, shot: AlignedShot) -> some ChartContent {
-        RuleMark(x: .value("\(shot.label) \(title)", time))
-            .lineStyle(.init(lineWidth: 1, dash: shot.other ? [4, 3] : [1, 2]))
-            .foregroundStyle(shot.other ? Palette.muted : Palette.text)
-            .annotation(position: shot.other ? .bottom : .top,
-                        overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                Text(title)
-                    .font(.caption2)
-                    .foregroundStyle(shot.other ? Palette.muted : Palette.text)
-                    .offset(y: shot.other ? -18 : 0)
-                    .accessibilityLabel("\(shot.label) \(title)")
-            }
-    }
-
-    private func readout(_ time: Double) -> String {
-        let elapsed = time.formatted(.number.precision(.fractionLength(1)))
-        let values = series.compactMap { shot -> String? in
-            let segments = chartSegments(samples(shot), time: \.seconds)
-            guard let points = segments.first(where: { segment in
-                guard let first = segment.first, let last = segment.last else { return false }
-                return (first.seconds...last.seconds).contains(time)
-            }), let point = points.min(by: { abs($0.seconds - time) < abs($1.seconds - time) }) else { return nil }
-            let value = point.grams.formatted(.number.precision(.fractionLength(1)))
-            return "\(shot.label) \(value) \(showFlow ? "g/s" : "g")"
-        }
-        return (["\(elapsed) s"] + values).joined(separator: " · ")
-    }
-}
-
+/// Pull Web's compare table: the numbers with the difference from this
+/// shot to the other, then the setup in words.
 private struct ComparisonMetrics: View {
     let first: ComparedShot
     let second: ComparedShot
 
+    private struct Row: Identifiable {
+        let label: String
+        let this: String
+        let other: String
+        let change: String
+        var id: String { label }
+    }
+
+    private struct Setup: Identifiable {
+        let label: String
+        let this: [String]
+        let other: [String]
+        var id: String { label }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Shot numbers").font(.headline)
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                GridRow {
-                    Text("Measure")
-                    Text("This shot")
-                    Text("Other shot")
-                    Text("Change")
+        VStack(alignment: .leading, spacing: 16) {
+            GroupBox("Shot numbers") {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
+                    GridRow {
+                        Text("").gridColumnAlignment(.leading)
+                        header("This", other: false)
+                        header("Other", other: true)
+                        Text("Change")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.bottom, 8)
+                    ForEach(rows) { row in
+                        Divider().overlay(Palette.divider).gridCellUnsizedAxes(.horizontal)
+                        GridRow {
+                            Text(row.label).foregroundStyle(Palette.muted).gridColumnAlignment(.leading)
+                            Text(row.this)
+                            Text(row.other)
+                            Text(row.change).foregroundStyle(Palette.muted)
+                        }
+                        .padding(.vertical, 9)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(row.label)
+                        .accessibilityValue("This shot \(row.this), other shot \(row.other)\(row.change.isEmpty ? "" : ", change \(row.change)")")
+                    }
                 }
-                .fontWeight(.semibold)
-                number("Time", seconds(first.record.durationDs), seconds(second.record.durationDs), "s")
-                number("First drops", first.curve?.firstDropsSeconds, second.curve?.firstDropsSeconds, "s")
-                number("Drops to stop", dropsToStop(first), dropsToStop(second), "s")
-                number("Goal reached", first.curve?.goalSeconds(first.record.targetG),
-                       second.curve?.goalSeconds(second.record.targetG), "s")
-                number("Dose", seconds(first.record.doseDg), seconds(second.record.doseDg), "g")
-                number("Yield", seconds(first.record.yieldDg), seconds(second.record.yieldDg), "g")
-                number("Mean flow", first.curve?.meanFlow, second.curve?.meanFlow, "g/s")
-                number("Peak flow", first.curve?.peakFlow, second.curve?.peakFlow, "g/s")
-                number("Flow at end", first.curve?.endFlow, second.curve?.endFlow, "g/s")
-                number("Boiler", first.record.boiler?.current, second.record.boiler?.current, "°C")
-                number("Boiler target", first.record.boiler?.target, second.record.boiler?.target, "°C")
-                words("Grinder", first.record.grinder?.name, second.record.grinder?.name)
-                words("Grind", first.record.grind, second.record.grind)
-                words("Pre-brew", preBrew(first.record), preBrew(second.record))
-                words("Puck prep", prep(first.record), prep(second.record))
+                .font(.subheadline.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 6)
             }
-            .font(.footnote.monospacedDigit())
+            .groupBoxStyle(PullCardStyle())
+            if !setup.isEmpty {
+                PullSection("Setup") {
+                    ForEach(setup) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.label).foregroundStyle(Palette.muted)
+                            if item.this == item.other {
+                                HStack(alignment: .firstTextBaseline) {
+                                    steps(item.this)
+                                    Spacer()
+                                    Text("same").font(.footnote).foregroundStyle(Palette.muted)
+                                }
+                            } else {
+                                side(item.this, other: false)
+                                side(item.other, other: true)
+                            }
+                        }
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
         }
     }
+
+    private func header(_ title: String, other: Bool) -> some View {
+        HStack(spacing: 6) {
+            LineSwatch(other: other)
+            Text(title)
+        }
+    }
+
+    private func side(_ values: [String], other: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            LineSwatch(other: other)
+            steps(values)
+        }
+    }
+
+    private func steps(_ values: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if values.isEmpty { Text("–") }
+            ForEach(Array(values.enumerated()), id: \.offset) { _, value in Text(value) }
+        }
+    }
+
+    private var rows: [Row] {
+        let a = first.record, b = second.record
+        var rows: [Row] = []
+        func number(_ label: String, _ x: Double?, _ y: Double?, _ unit: String, digits: Int = 1) {
+            guard x != nil || y != nil else { return }
+            let format = { (v: Double) in "\(v.formatted(.number.precision(.fractionLength(digits)))) \(unit)" }
+            rows.append(Row(label: label, this: x.map(format) ?? "–", other: y.map(format) ?? "–",
+                            change: x.flatMap { x in y.map { difference(x, $0, unit, digits) } } ?? ""))
+        }
+        number("Time", seconds(a.durationDs), seconds(b.durationDs), "s")
+        number("First drops", first.curve?.firstDropsSeconds, second.curve?.firstDropsSeconds, "s")
+        number("Drops to stop", dropsToStop(first), dropsToStop(second), "s")
+        number("Goal reached", first.curve?.goalSeconds(a.targetG), second.curve?.goalSeconds(b.targetG), "s")
+        number("Dose", seconds(a.doseDg), seconds(b.doseDg), "g")
+        number("Yield", seconds(a.yieldDg), seconds(b.yieldDg), "g")
+        if a.grind?.isEmpty == false || b.grind?.isEmpty == false {
+            let x = a.grind.flatMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
+            let y = b.grind.flatMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
+            let sameGrinder = a.grinder?.id == b.grinder?.id
+            let change = sameGrinder ? x.flatMap { x in y.map { difference(x, $0, "", 1) } } ?? "" : ""
+            rows.append(Row(label: "Grind", this: nonEmpty(a.grind) ?? "–", other: nonEmpty(b.grind) ?? "–",
+                            change: change.trimmingCharacters(in: .whitespaces)))
+        }
+        number("Mean flow", first.curve?.meanFlow, second.curve?.meanFlow, "g/s", digits: 2)
+        number("Peak flow", first.curve?.peakFlow, second.curve?.peakFlow, "g/s", digits: 2)
+        number("Flow at end", first.curve?.endFlow, second.curve?.endFlow, "g/s", digits: 2)
+        number("Boiler", a.boiler?.current, b.boiler?.current, "°C")
+        number("Boiler target", a.boiler?.target, b.boiler?.target, "°C")
+        return rows
+    }
+
+    private var setup: [Setup] {
+        let a = first.record, b = second.record
+        return [
+            Setup(label: "Puck prep", this: prep(a), other: prep(b)),
+            Setup(label: "Grinder", this: [a.grinder?.name].compactMap(nonEmpty), other: [b.grinder?.name].compactMap(nonEmpty)),
+            Setup(label: "Pre-brew", this: [preBrew(a)].compactMap { $0 }, other: [preBrew(b)].compactMap { $0 }),
+            Setup(label: "Bean", this: [a.bean?.name].compactMap(nonEmpty), other: [b.bean?.name].compactMap(nonEmpty))
+        ]
+        .filter { !$0.this.isEmpty || !$0.other.isEmpty }
+    }
+
+    /// From this shot to the other (other − this), as Pull Web: "+2.5 g", "same".
+    private func difference(_ this: Double, _ other: Double, _ unit: String, _ digits: Int) -> String {
+        let change = other - this
+        guard abs(change) >= 0.5 * pow(10, Double(-digits)) else { return "same" }
+        let value = abs(change).formatted(.number.precision(.fractionLength(digits)))
+        return "\(change > 0 ? "+" : "−")\(value)\(unit.isEmpty ? "" : " \(unit)")"
+    }
+
+    private func nonEmpty(_ text: String?) -> String? { text.flatMap { $0.isEmpty ? nil : $0 } }
 
     private func seconds(_ tenths: Int?) -> Double? { tenths.map { Double($0) / 10 } }
 
@@ -360,40 +409,12 @@ private struct ComparisonMetrics: View {
         return stop - drops
     }
 
-    private func prep(_ shot: WebShot) -> String? {
-        shot.prep?.map { [$0.name, $0.setting].compactMap { $0 }.joined(separator: " ") }
-            .joined(separator: " → ")
+    private func prep(_ shot: WebShot) -> [String] {
+        (shot.prep ?? []).map { [$0.name, $0.setting].compactMap(nonEmpty).joined(separator: " ") }
     }
 
     private func preBrew(_ shot: WebShot) -> String? {
         shot.preBrew.map { "\(shotTime($0.in)) + \(shotTime($0.out)) s" }
-    }
-
-    @ViewBuilder private func number(_ label: String, _ a: Double?, _ b: Double?, _ unit: String) -> some View {
-        if a != nil || b != nil {
-            let digits = unit == "g/s" ? 2 : 1
-            let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(digits))
-            GridRow {
-                Text(label)
-                Text(a.map { "\($0.formatted(format)) \(unit)" } ?? "—")
-                Text(b.map { "\($0.formatted(format)) \(unit)" } ?? "—")
-                if let a, let b {
-                    Text((b - a).formatted(format.sign(strategy: .always(includingZero: false))))
-                        .foregroundStyle(Palette.muted)
-                } else { Text("—").foregroundStyle(Palette.muted) }
-            }
-        }
-    }
-
-    @ViewBuilder private func words(_ label: String, _ a: String?, _ b: String?) -> some View {
-        if a?.isEmpty == false || b?.isEmpty == false {
-            GridRow {
-                Text(label)
-                Text(a.flatMap { $0.isEmpty ? nil : $0 } ?? "—")
-                Text(b.flatMap { $0.isEmpty ? nil : $0 } ?? "—")
-                Text("")
-            }
-        }
     }
 }
 

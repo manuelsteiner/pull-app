@@ -27,6 +27,9 @@ struct WebBeanDetail: View {
     @State private var buyingNewBag = false
     @State private var newBag: WebBean?
     @State private var newBagID: String?
+    @State private var viewing: PhotoStart?
+
+    private struct PhotoStart: Identifiable { let id: String }
 
     private enum Change {
         case archive(Bool)
@@ -66,84 +69,82 @@ struct WebBeanDetail: View {
     var body: some View {
         let bean = detail ?? summary
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(alignment: .center, spacing: 18) {
-                    if let origin = library.credential?.origin {
-                        PullCarouselArtwork(bean: bean, origin: origin, size: 96)
-                    }
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(bean.name).font(.largeTitle.weight(.medium)).accessibilityAddTraits(.isHeader)
-                        if !bean.subtitle.isEmpty { Text(bean.subtitle).foregroundStyle(Palette.muted) }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 16) {
+                header(bean)
                 if let detailError {
                     Text(detailError).foregroundStyle(Palette.muted)
                     Button("Retry") { reload += 1 }
                 } else if detail == nil {
                     ProgressView("Loading bean…")
                 }
-                if bean.doseDg != nil || bean.targetG != nil || bean.lastGrind?.isEmpty == false {
-                    GroupBox("Recipe") {
-                        VStack(spacing: 10) {
-                            if let dose = bean.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
-                            if let target = bean.targetG { LabeledContent("Target", value: "\(target) g") }
-                            if let grind = bean.lastGrind, !grind.isEmpty { LabeledContent("Last grind", value: grind) }
-                        }
-                        .monospacedDigit()
-                    }
-                }
-                if bean.roastLevel != nil || bean.roastDate != nil || bean.bagG != nil ||
-                    bean.restDays?.count == 2 || bean.shotsLeft != nil || bean.freeze != nil {
-                    GroupBox("Bag") {
-                        VStack(spacing: 10) {
-                            if let level = bean.roastLevel { LabeledContent("Roast", value: level.capitalized) }
-                            if let roasted = bean.roastDate { LabeledContent("Roasted", value: roasted) }
-                            if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
-                            if let rest = bean.restDays, rest.count == 2 {
-                                LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
-                            }
-                            if let bag = bean.bagG { LabeledContent("Bag size", value: "\(bag) g") }
-                            if let left = bean.shotsLeft { LabeledContent("Estimated shots left", value: String(left)) }
-                        }
-                    }
-                }
-                if let note = bean.note, !note.isEmpty { Text(note) }
-                if let raw = bean.url, let url = URL(string: raw), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
-                    Link("Shop page", destination: url)
-                }
-                if let origin = library.credential?.origin, detail != nil {
-                    media(bean, origin: origin)
-                    if let working { ProgressView(working) }
-                    if let changeError {
+                if let working { ProgressView(working).frame(maxWidth: .infinity) }
+                if let changeError {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(changeError).foregroundStyle(Palette.muted)
                         if needsReadback { Button("Refresh bean") { reload += 1 } }
                     }
-                    HStack(spacing: 10) {
+                }
+                if bean.doseDg != nil || bean.targetG != nil || bean.lastGrind?.isEmpty == false {
+                    PullSection("Recipe") {
+                        if let dose = bean.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
+                        if let target = bean.targetG { LabeledContent("Target", value: "\(wholeGrams(target)) g") }
+                        if let ratio = ratio(bean) { LabeledContent("Ratio", value: ratio) }
+                        if let grind = bean.lastGrind, !grind.isEmpty { LabeledContent("Last grind", value: grind) }
+                    }
+                }
+                if hasBag(bean) {
+                    PullSection("Bag") {
+                        if let roasted = roastedLabel(bean) { LabeledContent("Roasted", value: roasted) }
+                        if bean.roastLevel != nil || bean.rest != nil {
+                            LabeledContent("Roast") { roastValue(bean) }
+                        }
+                        if let rest = bean.restDays, rest.count == 2 {
+                            LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
+                        }
+                        if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
+                        if let bag = bean.bagG { LabeledContent("Bag size", value: "\(bag) g") }
+                        if let left = bean.shotsLeft { LabeledContent("Shots left", value: "About \(left)") }
+                        if let url = shopURL(bean) {
+                            LabeledContent("Shop") {
+                                Link(destination: url) {
+                                    Text(displayURL(url)).lineLimit(1).truncationMode(.middle)
+                                }
+                                .foregroundStyle(Palette.crema)
+                            }
+                        }
+                    }
+                }
+                if let note = bean.note, !note.isEmpty {
+                    GroupBox("Note") { Text(note).frame(maxWidth: .infinity, alignment: .leading) }
+                        .groupBoxStyle(PullCardStyle())
+                }
+                if let origin = library.credential?.origin, detail != nil {
+                    photos(bean, origin: origin)
+                    cutout(bean, origin: origin)
+                }
+                shotHistory
+            }
+            .pullDetailPage()
+        }
+        .background(Palette.background)
+        .navigationTitle("Bean")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if detail != nil {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Edit", systemImage: "pencil") { editing = true }
+                        .disabled(!canChange)
+                    Menu {
                         Button("New bag", systemImage: "arrow.triangle.2.circlepath") { buyingNewBag = true }
-                            .pullGlassButton()
-                            .disabled(!canChange)
                         Button(bean.archivedAt == nil ? "Archive bean" : "Unarchive bean",
                                systemImage: bean.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
                             confirming = .archive(bean.archivedAt == nil)
                         }
-                        .pullGlassButton()
-                        .disabled(!canChange)
+                    } label: {
+                        Label("Bean actions", systemImage: "ellipsis")
                     }
-                }
-                Divider()
-                shotHistory
-            }
-            .groupBoxStyle(BeanDetailSectionStyle())
-            .padding(22)
-            .frame(maxWidth: 700, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .background(Palette.background)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if detail != nil {
-                Button("Edit", systemImage: "pencil") { editing = true }
                     .disabled(!canChange)
+                }
             }
         }
         .confirmationDialog(confirming?.title ?? "", isPresented: Binding(
@@ -176,6 +177,11 @@ struct WebBeanDetail: View {
                 newBagID = added.id
             }
         }
+        .fullScreenCover(item: $viewing) { start in
+            if let origin = library.credential?.origin {
+                BeanPhotoViewer(origin: origin, photos: bean.photos ?? [], start: start.id, title: bean.name)
+            }
+        }
         .navigationDestination(item: $newBagID) { _ in
             if let newBag { WebBeanDetail(library: library, summary: newBag, addedFrom: summary.id) }
         }
@@ -194,52 +200,163 @@ struct WebBeanDetail: View {
         }
     }
 
-    private func media(_ bean: WebBean, origin: URL) -> some View {
-        GroupBox("Photos") {
-            VStack(alignment: .leading, spacing: 12) {
-                if let photos = bean.photos, !photos.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(photos) { photo in
-                                let isCover = photo.recordID.map { $0 == bean.cover?.recordID } ?? false
-                                VStack(spacing: 4) {
-                                    BeanDetailPhoto(origin: origin, path: photo.url, label: isCover ? "Cover photo" : "Bean photo")
-                                    if let id = photo.recordID {
-                                        Menu {
-                                            if !isCover {
-                                                Button("Set as cover") {
-                                                    perform("Setting cover…") {
-                                                        try await PullWebAPI.makeBeanCover($0, beanID: bean.id, photoID: id)
-                                                        return nil
-                                                    }
-                                                }
-                                            }
-                                            Button("Remove photo", role: .destructive) { confirming = .removePhoto(id) }
-                                        } label: {
-                                            Label(isCover ? "Cover" : "Photo options", systemImage: "ellipsis.circle")
-                                                .font(.footnote)
-                                        }
-                                        .disabled(!canChange)
+    private func header(_ bean: WebBean) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            if let origin = library.credential?.origin {
+                PullCarouselArtwork(bean: bean, origin: origin, size: 88)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                if bean.archivedAt != nil {
+                    Text("Archived").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Palette.card, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Palette.cardBorder) }
+                }
+                Text(bean.name).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                if !bean.subtitle.isEmpty { Text(bean.subtitle).foregroundStyle(Palette.muted) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func hasBag(_ bean: WebBean) -> Bool {
+        bean.roastLevel != nil || bean.roastDate != nil || bean.bagG != nil || bean.restDays?.count == 2 ||
+            bean.shotsLeft != nil || bean.freeze != nil || shopURL(bean) != nil
+    }
+
+    private func shopURL(_ bean: WebBean) -> URL? {
+        guard let raw = bean.url, let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else { return nil }
+        return url
+    }
+
+    /// "1 : 2", "1 : 2.2", from the bean's dose and target.
+    private func ratio(_ bean: WebBean) -> String? {
+        guard let dose = bean.doseDg, dose > 0, let target = bean.targetG else { return nil }
+        return "1 : " + (Double(target * 10) / Double(dose)).formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    /// "16 Nov · 25 days ago", as Pull Web's bean page.
+    private func roastedLabel(_ bean: WebBean) -> String? {
+        guard let raw = bean.roastDate else { return nil }
+        guard let roasted = WebBean.day(raw) else { return raw }
+        let day = roasted.formatted(.dateTime.day().month(.abbreviated))
+        let today = Calendar.current.startOfDay(for: .now)
+        switch Calendar.current.dateComponents([.day], from: roasted, to: today).day {
+        case 0: return "\(day) · today"
+        case 1: return "\(day) · 1 day ago"
+        case let n? where n > 1: return "\(day) · \(n) days ago"
+        default: return day
+        }
+    }
+
+    /// "Light · ● In its window, 5 days left".
+    private func roastValue(_ bean: WebBean) -> some View {
+        HStack(spacing: 6) {
+            if let level = bean.roastLevel { Text(level.capitalized) }
+            if let rest = bean.rest {
+                if bean.roastLevel != nil { Text("·").foregroundStyle(Palette.muted) }
+                PullRestDot(rest: rest)
+                Text(rest.label)
+            }
+        }
+    }
+
+    private func photos(_ bean: WebBean, origin: URL) -> some View {
+        let photos = bean.photos ?? []
+        return GroupBox {
+            if photos.isEmpty {
+                Text("No photos yet.").foregroundStyle(Palette.muted).padding(.vertical, 6)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 160), spacing: 8)], spacing: 8) {
+                    ForEach(photos) { photo in
+                        let isCover = photo.recordID.map { $0 == bean.cover?.recordID } ?? false
+                        Button { viewing = PhotoStart(id: photo.id) } label: {
+                            BeanDetailPhoto(origin: origin, path: photo.url, label: isCover ? "Cover photo" : "Bean photo")
+                                .overlay(alignment: .bottomLeading) {
+                                    if isCover {
+                                        Text("Cover").font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 7).padding(.vertical, 3)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .padding(6)
                                     }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            if let id = photo.recordID, canChange {
+                                if !isCover {
+                                    Button("Set as cover", systemImage: "star") {
+                                        perform("Setting cover…") {
+                                            try await PullWebAPI.makeBeanCover($0, beanID: bean.id, photoID: id)
+                                            return nil
+                                        }
+                                    }
+                                }
+                                Button("Remove photo", systemImage: "trash", role: .destructive) {
+                                    confirming = .removePhoto(id)
                                 }
                             }
                         }
+                        .accessibilityHint("Opens the photo. Touch and hold for options.")
                     }
                 }
+                .padding(.vertical, 6)
+            }
+        } label: {
+            cardHeader("Photos") {
                 PhotosPicker(selection: $photoItem, matching: .images, preferredItemEncoding: .current) {
-                    Label("Add photo", systemImage: "photo.badge.plus")
+                    Label("Add photo", systemImage: "plus")
                 }
                 .disabled(!canChange)
+            }
+        }
+        .groupBoxStyle(PullCardStyle())
+    }
+
+    private func cutout(_ bean: WebBean, origin: URL) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
                 if let cutout = bean.cutout {
                     BeanDetailPhoto(origin: origin, path: cutout.url, label: "Bag cutout", cutout: true)
-                    Button("Remove cutout") { confirming = .removeCutout }
-                        .disabled(!canChange)
+                        .frame(maxWidth: 140)
+                        .contextMenu {
+                            if canChange {
+                                Button("Replace cutout", systemImage: "arrow.triangle.2.circlepath") { importingCutout = true }
+                                Button("Remove cutout", systemImage: "trash", role: .destructive) { confirming = .removeCutout }
+                            }
+                        }
+                        .accessibilityHint("Touch and hold for options.")
                 }
-                Button(bean.cutout == nil ? "Add cutout" : "Replace cutout") { importingCutout = true }
-                    .disabled(!canChange)
-                Text("Choose a transparent PNG or WebP for the cutout.")
+                Text(bean.cutout == nil
+                     ? "The bag on Ready and the hub. Add a transparent PNG or WebP."
+                     : "The bag on Ready and the hub. Touch and hold to replace or remove it.")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
+            .padding(.vertical, 6)
+        } label: {
+            cardHeader("Cutout") {
+                if bean.cutout == nil {
+                    Button("Add cutout", systemImage: "plus") { importingCutout = true }
+                        .disabled(!canChange)
+                }
+            }
+        }
+        .groupBoxStyle(PullCardStyle())
+    }
+
+    /// A card title with an action at the trailing edge, as Pull Web's `.section-head`.
+    private func cardHeader<Accessory: View>(_ title: String, @ViewBuilder accessory: () -> Accessory) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+            Spacer()
+            accessory()
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Palette.crema)
+                .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                .accessibilityRemoveTraits(.isHeader)
         }
     }
 
@@ -349,38 +466,49 @@ struct WebBeanDetail: View {
     }
 
     private var shotHistory: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recent shots").font(.headline).accessibilityAddTraits(.isHeader)
+        GroupBox("Recent shots") {
             if let historyError {
-                Text(historyError).foregroundStyle(Palette.muted)
-                Button("Retry history") { reload += 1 }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(historyError).foregroundStyle(Palette.muted)
+                    Button("Retry") { reload += 1 }
+                }
+                .padding(.vertical, 6)
             } else if let shots {
                 let visible = library.restoredShots.values.filter { $0.bean?.id == summary.id }
                     .reduce(shots.filter { !library.deletedShotIDs.contains($0.id) }) {
                         library.recentShots($0, inserting: $1, limit: 30)
                     }
                 WebShotUndo(library: library, beanID: summary.id)
-                if visible.isEmpty { Text("No shots for this bean yet.").foregroundStyle(Palette.muted) }
-                ForEach(visible) { shot in
-                    NavigationLink {
-                        WebShotDetail(library: library, summary: shot)
-                    } label: {
-                        HStack {
-                            Text(library.shotDate(shot.date))
-                            Spacer()
-                            if let duration = shot.durationDs { Text("\(tenths(duration)) s") }
-                            if let yield = shot.yieldDg { Text("\(tenths(yield)) g") }
-                            Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+                if visible.isEmpty {
+                    Text("No shots for this bean yet.").foregroundStyle(Palette.muted).padding(.vertical, 6)
+                }
+                PullRows {
+                    ForEach(visible) { shot in
+                        NavigationLink {
+                            WebShotDetail(library: library, summary: shot)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text(library.shotDate(shot.date))
+                                Spacer(minLength: 8)
+                                Text([shot.durationDs.map { "\(tenths($0)) s" }, shot.yieldDg.map { "\(tenths($0)) g" }]
+                                        .compactMap { $0 }.joined(separator: " · "))
+                                    .foregroundStyle(Palette.muted)
+                                Image(systemName: "chevron.forward")
+                                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim)
+                                    .accessibilityHidden(true)
+                            }
+                            .monospacedDigit()
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        .font(.subheadline.monospacedDigit())
-                        .padding(.vertical, 4)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             } else {
-                ProgressView("Loading shots…")
+                ProgressView("Loading shots…").padding(.vertical, 6)
             }
         }
+        .groupBoxStyle(PullCardStyle())
     }
 
     private func load() async {
@@ -417,20 +545,6 @@ struct WebBeanDetail: View {
     }
 }
 
-private struct BeanDetailSectionStyle: GroupBoxStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Rectangle().fill(Palette.line).frame(height: 1).accessibilityHidden(true)
-            configuration.label
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            configuration.content
-        }
-        .foregroundStyle(Palette.text)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 private struct BeanDetailPhoto: View {
     let origin: URL
     let path: String
@@ -441,20 +555,132 @@ private struct BeanDetailPhoto: View {
 
     var body: some View {
         Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(label)
-            } else if failed {
-                Label("Photo unavailable", systemImage: "photo").font(.caption)
+            if cutout {
+                tile.aspectRatio(1, contentMode: .fit)
             } else {
-                ProgressView().accessibilityLabel("Loading bag photo")
+                // A square tile, the photo filling it (Pull Web's gallery).
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay { tile }
+                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
             }
         }
-        .frame(width: 132, height: 132)
         .task(id: path) {
             let result = try? await PullWebAPI.thumbnail(origin: origin, path: path, cutout: cutout)
             guard !Task.isCancelled else { return }
             image = result
             failed = result == nil
+        }
+    }
+
+    @ViewBuilder private var tile: some View {
+        if let image {
+            Image(uiImage: image).resizable()
+                .aspectRatio(contentMode: cutout ? .fit : .fill)
+                .accessibilityLabel(label)
+        } else {
+            ZStack {
+                Palette.track
+                if failed {
+                    Image(systemName: "photo").foregroundStyle(Palette.muted).accessibilityLabel("Photo unavailable")
+                } else {
+                    ProgressView().accessibilityLabel("Loading bag photo")
+                }
+            }
+        }
+    }
+}
+
+/// Full screen, one photo at a time: swipe or use the arrows; pinch to zoom.
+private struct BeanPhotoViewer: View {
+    let origin: URL
+    let photos: [WebBean.Artwork]
+    let title: String
+    @State private var current: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(origin: URL, photos: [WebBean.Artwork], start: String, title: String) {
+        self.origin = origin
+        self.photos = photos
+        self.title = title
+        _current = State(initialValue: start)
+    }
+
+    private var index: Int { photos.firstIndex { $0.id == current } ?? 0 }
+
+    var body: some View {
+        NavigationStack {
+            TabView(selection: $current) {
+                ForEach(photos) { photo in
+                    LargeBeanPhoto(origin: origin, path: photo.url, label: "\(title) photo")
+                        .tag(photo.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle(photos.count > 1 ? "\(index + 1) of \(photos.count)" : "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
+                if photos.count > 1 {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button("Previous photo", systemImage: "chevron.backward") { step(-1) }
+                            .disabled(index == 0)
+                            .keyboardShortcut(.leftArrow, modifiers: [])
+                        Spacer()
+                        Button("Next photo", systemImage: "chevron.forward") { step(1) }
+                            .disabled(index == photos.count - 1)
+                            .keyboardShortcut(.rightArrow, modifiers: [])
+                    }
+                }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func step(_ by: Int) {
+        let next = min(max(index + by, 0), photos.count - 1)
+        withAnimation { current = photos[next].id }
+    }
+}
+
+private struct LargeBeanPhoto: View {
+    let origin: URL
+    let path: String
+    let label: String
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .scaleEffect(min(max(zoom * pinch, 1), 4))
+                    .gesture(MagnifyGesture()
+                        .updating($pinch) { value, state, _ in state = value.magnification }
+                        .onEnded { value in withAnimation(.snappy) { zoom = min(max(zoom * value.magnification, 1), 4) } })
+                    .onTapGesture(count: 2) { withAnimation(.snappy) { zoom = zoom > 1 ? 1 : 2 } }
+                    .accessibilityLabel(label)
+            } else if failed {
+                Label("Photo unavailable", systemImage: "photo").foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: path) {
+            // The thumbnail first, then the large variant over it.
+            if image == nil { image = try? await PullWebAPI.thumbnail(origin: origin, path: path, cutout: false) }
+            let large = try? await PullWebAPI.largePhoto(origin: origin, path: path)
+            guard !Task.isCancelled else { return }
+            if let large { image = large }
+            failed = image == nil
         }
     }
 }

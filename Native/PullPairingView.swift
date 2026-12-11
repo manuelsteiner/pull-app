@@ -15,7 +15,7 @@ struct PullPairingChoices: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("In pull-web, open Settings → Pair a phone")
+            Text("In Pull Web, open Settings → Pair a phone")
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
             Button("Scan pairing QR", systemImage: "qrcode.viewfinder") { select(.scan) }
@@ -86,11 +86,11 @@ struct PullPairingView: View {
                     confirmation(request)
                 }
             }
-            .navigationTitle("Pair with pull-web")
+            .navigationTitle("Pair with Pull Web")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $reviewed) { request in
                 confirmation(request)
-                    .navigationTitle("Pair with pull-web")
+                    .navigationTitle("Pair with Pull Web")
                     .navigationBarTitleDisplayMode(.inline)
                     .navigationBarBackButtonHidden(task != nil)
             }
@@ -164,7 +164,7 @@ struct PullPairingView: View {
                 didPair()
                 dismiss()
             } catch is PairingCodeRejected {
-                message = "That code is wrong, used, or expired. Make a new one in pull-web."
+                message = "That code is wrong, used, or expired. Make a new one in Pull Web."
             } catch {
                 if !Task.isCancelled { message = PullWebError.message(error) }
             }
@@ -196,23 +196,45 @@ struct PullSettingsView: View {
     var body: some View {
         Form {
             Section("General") {
-                Picker("Appearance", selection: $appearance) {
+                Picker(selection: $appearance) {
                     ForEach(PullAppearance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                } label: {
+                    Label("Appearance", systemImage: "circle.lefthalf.filled")
                 }
                 .pickerStyle(.navigationLink)
                 if library.credential != nil {
-                    NavigationLink("Time zone") {
+                    NavigationLink {
                         PullTimeZoneSettings(library: library, session: library.sessionID)
+                    } label: {
+                        Label("Time zone", systemImage: "globe")
                     }
                 }
             }
-            Section("pull-web") {
+            Section {
                 if let credential = library.credential {
-                    LabeledContent("Paired server", value: credential.origin.absoluteString)
-                    Button("Forget pairing on this device", role: .destructive) { confirmForget = true }
+                    LabeledContent {
+                        Text(displayURL(credential.origin)).lineLimit(1).truncationMode(.middle)
+                    } label: {
+                        Label("Server", systemImage: "server.rack")
+                    }
                 }
-                PullPairingChoices(select: select).frame(maxWidth: .infinity)
+                Button { select(.scan) } label: {
+                    Label(library.credential == nil ? "Scan pairing QR" : "Pair again with a QR code", systemImage: "qrcode.viewfinder")
+                }
+                Button { select(.manual) } label: {
+                    Label("Enter pairing code", systemImage: "keyboard")
+                }
+                if library.credential != nil {
+                    Button(role: .destructive) { confirmForget = true } label: {
+                        Label("Forget pairing on this device", systemImage: "xmark.circle")
+                            .foregroundStyle(.red)
+                    }
+                }
                 if let error { Text(error).foregroundStyle(Palette.muted) }
+            } header: {
+                Text("Pull Web")
+            } footer: {
+                Text("To pair, open Settings → Pair a phone in Pull Web.")
             }
             if library.credential != nil {
                 PullServerSettings(library: library, session: library.sessionID)
@@ -227,7 +249,7 @@ struct PullSettingsView: View {
                 catch { self.error = PullWebError.message(error) }
             }
         } message: {
-            Text("You can revoke the device from pull-web Settings.")
+            Text("You can revoke the device from Pull Web Settings.")
         }
     }
 }
