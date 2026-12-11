@@ -506,19 +506,7 @@ struct WebBeanDetail: View {
                         NavigationLink {
                             WebShotDetail(library: library, summary: shot)
                         } label: {
-                            HStack(spacing: 12) {
-                                Text(library.shotDate(shot.date))
-                                Spacer(minLength: 8)
-                                Text([shot.durationDs.map { "\(tenths($0)) s" }, shot.yieldDg.map { "\(tenths($0)) g" }]
-                                        .compactMap { $0 }.joined(separator: " · "))
-                                    .foregroundStyle(Palette.muted)
-                                Image(systemName: "chevron.forward")
-                                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim)
-                                    .accessibilityHidden(true)
-                            }
-                            .monospacedDigit()
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                            historyRow(shot)
                         }
                         .buttonStyle(.plain)
                     }
@@ -528,6 +516,46 @@ struct WebBeanDetail: View {
             }
         }
         .groupBoxStyle(PullCardStyle())
+    }
+
+    /// Day over time on the left, shot time over yield and grind on the
+    /// right: the grind is what changes between shots of one bag.
+    private func historyRow(_ shot: WebShot) -> some View {
+        let calendar = library.shotCalendar
+        let day = ShotDay<WebShot>(id: calendar.startOfDay(for: shot.date), shots: []).title(calendar: calendar, now: .now)
+        let time = library.shotDate(shot.date, includeDay: false)
+        let details = [shot.yieldDg.map { "\(tenths($0)) g" }, shot.grind.flatMap { $0.isEmpty ? nil : "grind \($0)" }]
+            .compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(day)
+                HStack(spacing: 6) {
+                    Text(time).foregroundStyle(Palette.muted)
+                    if let rating = shot.rating {
+                        Text("\(rating)/5").foregroundStyle(Palette.crema)
+                            .accessibilityLabel("Rating \(rating) of 5")
+                    }
+                }
+                .font(.footnote)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(shot.durationDs.map { "\(tenths($0)) s" } ?? "—")
+                if !details.isEmpty {
+                    Text(details).font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+            .lineLimit(1)
+            .monospacedDigit()
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func load() async {
