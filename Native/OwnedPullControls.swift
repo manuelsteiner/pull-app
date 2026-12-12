@@ -41,15 +41,9 @@ struct OwnedPullControls: View {
     /// leaves: the capture behind it may change while the shot is saved.
     @State private var keptTrend: ShotTrend?
     @State private var issueArrivals: [Issue: Date] = [:]
-    /// Issues that cleared less than `issueHold` ago, still shown: a scale
-    /// reading that flickers, or the gap while the ShotStopper reconnects,
-    /// isn't a fix and a new problem every few seconds.
-    @State private var issueDepartures: [Issue: Date] = [:]
-    /// The last problem and resolved cue per issue, so one that keeps coming
-    /// back buzzes once, not on every return.
-    @State private var problemCues: [Issue: Date] = [:]
-    @State private var resolvedCues: [Issue: Date] = [:]
-    @State private var previousIssues: Set<Issue>?
+    /// Issues as last read while the controls were watching. Kept across a
+    /// Bluetooth release (wrist down) so a reconnect does not report them anew.
+    @State private var knownIssues: Set<Issue>?
     @State private var issuesExpanded = false
     @State private var lastIssueLabel: String?
     @State private var issueAnnouncement = UUID()
@@ -359,37 +353,24 @@ struct OwnedPullControls: View {
         .onDisappear {
             wakeRequest = nil
             observer.controlViewVisible(false)
-            previousIssues = nil
+            knownIssues = nil
             issueArrivals = [:]
-            issueDepartures = [:]
         }
-        .onChange(of: issues) { previous, current in
-            for issue in previous.subtracting(current) { issueDepartures[issue] = .now }
-            for issue in current { issueDepartures[issue] = nil }
-        }
-        .task(id: issueDepartures) {
-            guard let earliest = issueDepartures.values.min() else { return }
-            do { try await Task.sleep(for: .seconds(max(0, earliest.addingTimeInterval(Self.issueHold).timeIntervalSinceNow))) }
-            catch { return }
-            issueDepartures = issueDepartures.filter { Date.now.timeIntervalSince($0.value) < Self.issueHold }
-        }
-        .onChange(of: shownIssues, initial: true) { _, current in
+        .onChange(of: issues, initial: true) { _, current in
             guard visit.active, !dimmed, !result, !running else { return }
-            let previous = previousIssues ?? []
-            previousIssues = current
+            let previous = knownIssues ?? []
+            knownIssues = current
             let added = current.subtracting(previous)
-            let removed = previous.subtracting(current)
             issueArrivals = issueArrivals.filter { current.contains($0.key) }
             for issue in added { issueArrivals[issue] = .now }
             if !added.isEmpty {
                 if !issuesExpanded || issueLabel(for: previous) != issueLabel(for: current) {
                     announceIssues()
                 }
-                if Self.cueDue(added, last: problemCues) { playCue(.problem) }
-                for issue in added { problemCues[issue] = .now }
-            } else if !removed.isEmpty, removed != [.water] || tankWater == true {
-                if Self.cueDue(removed, last: resolvedCues) { playCue(.resolved) }
-                for issue in removed { resolvedCues[issue] = .now }
+                playCue(.problem)
+            } else if current != previous,
+                      previous.subtracting(current) != [.water] || tankWater == true {
+                playCue(.resolved)
             }
         }
         .task(id: issueArrivals) {
@@ -405,13 +386,11 @@ struct OwnedPullControls: View {
         }
         .onChange(of: visit.active) { _, active in
             if !active {
-                previousIssues = nil
                 issueArrivals = [:]
-                issueDepartures = [:]
             } else {
-                let added = shownIssues.subtracting(previousIssues ?? [])
+                let added = issues.subtracting(knownIssues ?? [])
                 for issue in added { issueArrivals[issue] = .now }
-                previousIssues = shownIssues
+                knownIssues = issues
                 if !added.isEmpty { announceIssues() }
             }
         }
@@ -943,19 +922,14 @@ struct OwnedPullControls: View {
         if tankWater == false { current.insert(.water) }
         if observer.scaleConnected == false { current.insert(.scale) }
         if credential != nil, serverFailureFor == credential { current.insert(.server) }
+        // A released or still connecting ShotStopper has no reading yet; that
+        // is not a fix. Keep what was last read until a new reading replaces it.
+        guard let known = knownIssues, !observer.connectionFailed else { return current }
+        if !observer.subscribed, known.contains(.stopper) { current.formUnion([.stopper, .scale]) }
+        if observer.scaleConnected == nil, known.contains(.scale), !known.contains(.stopper) {
+            current.insert(.scale)
+        }
         return current
-    }
-
-    /// The issues on screen: the current ones and those just cleared.
-    private var shownIssues: Set<Issue> {
-        issues.union(issueDepartures.keys)
-    }
-
-    private static let issueHold: TimeInterval = 4
-    private static let cueCooldown: TimeInterval = 30
-
-    private static func cueDue(_ issues: Set<Issue>, last: [Issue: Date]) -> Bool {
-        issues.contains { issue in last[issue].map { Date.now.timeIntervalSince($0) >= cueCooldown } ?? true }
     }
 
     private var startContext: String? {
@@ -979,9 +953,9 @@ struct OwnedPullControls: View {
     }
 
     private var statusRow: some View {
-        let active = Issue.allCases.filter { shownIssues.contains($0) }
-        let label = issueLabel(for: shownIssues)
-        let showLabel = label != nil && (issuesExpanded || shownIssues.contains(.water))
+        let active = Issue.allCases.filter { issues.contains($0) }
+        let label = issueLabel(for: issues)
+        let showLabel = label != nil && (issuesExpanded || issues.contains(.water))
         return Button(action: announceIssues) {
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
