@@ -341,8 +341,9 @@ struct WebBeansView: View {
             WebBeanArtwork(library: library, beanID: bean.id, size: 52)
             VStack(alignment: .leading, spacing: 3) {
                 Text(bean.name).font(.body.weight(.medium))
-                if !bean.subtitle.isEmpty {
-                    Text(bean.subtitle).font(.footnote).foregroundStyle(Palette.muted)
+                let secondary = [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !secondary.isEmpty {
+                    Text(secondary).font(.footnote).foregroundStyle(Palette.muted)
                 }
                 if let rest = bean.rest {
                     HStack(spacing: 6) {
@@ -725,9 +726,7 @@ struct WebShotDetail: View {
                 Text(library.shotDate(detail.date)).font(.footnote).foregroundStyle(Palette.muted)
                 Spacer(minLength: 0)
                 if let rating = detail.rating {
-                    Text(String(repeating: "●", count: rating) + String(repeating: "○", count: max(0, 5 - rating)))
-                        .font(.footnote).tracking(2).foregroundStyle(Palette.crema)
-                        .accessibilityLabel("Rating \(rating) of 5")
+                    PullRatingDrops(rating: rating)
                 }
             }
             beanCard(detail)

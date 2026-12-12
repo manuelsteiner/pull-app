@@ -93,6 +93,7 @@ struct WebBeanDetail: View {
                     GroupBox("Note") { Text(note).frame(maxWidth: .infinity, alignment: .leading) }
                         .groupBoxStyle(PullCardStyle())
                 }
+                originCard(bean)
                 if let origin = library.credential?.origin, detail != nil {
                     photos(bean, origin: origin)
                     cutout(bean, origin: origin)
@@ -195,11 +196,16 @@ struct WebBeanDetail: View {
                 if bean.roastLevel != nil || bean.rest != nil {
                     LabeledContent("Roast") { roastValue(bean) }
                 }
+                if let type = bean.roastingTypeLabel { LabeledContent("Roast type", value: type) }
                 if let rest = bean.restDays, rest.count == 2 {
                     LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
                 }
                 if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
                 if let bag = bean.bagG { LabeledContent("Bag size", value: "\(bag) g") }
+                if let price = bean.priceLabel { LabeledContent("Price", value: price) }
+                if let rating = bean.rating, (1...5).contains(rating) {
+                    LabeledContent("Rating") { PullRatingDrops(rating: rating) }
+                }
                 if let left = bean.shotsLeft { LabeledContent("Shots left", value: "About \(left)") }
                 if let url = shopURL(bean) {
                     LabeledContent("Shop") {
@@ -213,20 +219,33 @@ struct WebBeanDetail: View {
         }
     }
 
+    /// Where the coffee is from, as Pull Web's Origin card: only the set
+    /// rows, then the cup score; hidden when nothing is set.
+    @ViewBuilder private func originCard(_ bean: WebBean) -> some View {
+        let details = bean.originDetails
+        if !details.isEmpty || bean.cupScoreLabel != nil {
+            PullSection("Origin") {
+                ForEach(details, id: \.label) { LabeledContent($0.label, value: $0.value) }
+                if let score = bean.cupScoreLabel { LabeledContent("Cup score", value: score) }
+            }
+        }
+    }
+
     private func header(_ bean: WebBean) -> some View {
         HStack(alignment: .center, spacing: 16) {
             if let origin = library.credential?.origin {
                 PullCarouselArtwork(bean: bean, origin: origin, size: 88)
             }
             VStack(alignment: .leading, spacing: 4) {
-                if bean.archivedAt != nil {
-                    Text("Archived").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                if let tag = bean.tag {
+                    Text(tag).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Palette.card, in: Capsule())
                         .overlay { Capsule().strokeBorder(Palette.cardBorder) }
                 }
                 Text(bean.name).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 if !bean.subtitle.isEmpty { Text(bean.subtitle).foregroundStyle(Palette.muted) }
+                if !bean.flavours.isEmpty { PullFlavourChips(notes: bean.flavours).padding(.top, 2) }
             }
             Spacer(minLength: 0)
         }
@@ -235,7 +254,8 @@ struct WebBeanDetail: View {
 
     private func hasBag(_ bean: WebBean) -> Bool {
         bean.roastLevel != nil || bean.roastDate != nil || bean.bagG != nil || bean.restDays?.count == 2 ||
-            bean.shotsLeft != nil || bean.freeze != nil || shopURL(bean) != nil
+            bean.shotsLeft != nil || bean.freeze != nil || shopURL(bean) != nil ||
+            bean.roastingTypeLabel != nil || bean.price != nil || bean.rating.map { (1...5).contains($0) } == true
     }
 
     private func shopURL(_ bean: WebBean) -> URL? {
@@ -815,10 +835,31 @@ struct WebBeanEditor: View {
         NavigationStack {
             Form {
                 if let error { Text(error).foregroundStyle(Palette.crema) }
-                Section("Bean") {
+                // Pull Web's form order: what it is, where it's from, the
+                // recipe, the bag, then price, score and the owner's take.
+                Section {
                     PullFieldRow(title: "Name", text: $form.name, prompt: "Required")
-                    PullFieldRow(title: "Origin", text: $form.origin, prompt: "Optional")
                     PullFieldRow(title: "Roaster", text: $form.roaster, prompt: "Optional")
+                    FlavourTokenField(details: $form.details)
+                } header: {
+                    Text("Bean")
+                } footer: {
+                    Text("The roaster's tasting notes.")
+                }
+                Section {
+                    PullFieldRow(title: "Country", text: $form.details.country, prompt: "Optional")
+                    PullFieldRow(title: "Region", text: $form.details.region, prompt: "Optional")
+                    PullFieldRow(title: "Farm", text: $form.details.farm, prompt: "Optional")
+                    PullFieldRow(title: "Producer", text: $form.details.farmer, prompt: "Optional")
+                    PullFieldRow(title: "Variety", text: $form.details.variety, prompt: "Optional")
+                    PullFieldRow(title: "Process", text: $form.details.processing, prompt: "Optional")
+                    PullFieldRow(title: "Elevation", text: $form.details.elevation, prompt: "Optional")
+                    PullFieldRow(title: "Origin line", text: $form.details.originOwn,
+                                 prompt: form.details.originPlaceholder.isEmpty ? "Optional" : form.details.originPlaceholder)
+                } header: {
+                    Text("Origin")
+                } footer: {
+                    Text("Sits under the name, on the hub too (about 26 characters fit). Left empty, it's country and process.")
                 }
                 Section("Recipe") {
                     PullFieldRow(title: "Dose", text: $form.dose, prompt: "Optional", unit: "g")
@@ -841,6 +882,11 @@ struct WebBeanEditor: View {
                         PullFieldRow(title: "Rest to", text: $form.restTo, prompt: "Days", unit: "days off roast")
                             .keyboardType(.numberPad)
                     }
+                    Picker("Roast type", selection: $form.details.roastingType) {
+                        Text("Not set").tag("")
+                        ForEach(WebBean.roastingTypes, id: \.value) { Text($0.label).tag($0.value) }
+                    }
+                    Toggle("Decaf", isOn: $form.details.decaffeinated)
                 }
                 Section {
                     PullOptionalDayRow(title: "Frozen", day: $form.frozenOn, unset: "Not frozen")
@@ -858,8 +904,19 @@ struct WebBeanEditor: View {
                         .keyboardType(.URL).textContentType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                Section("Notes") {
-                    TextField("Notes", text: $form.note, prompt: Text("Tasting notes, where it's from…"), axis: .vertical)
+                Section("Price and score") {
+                    PullFieldRow(title: "Price", text: $form.details.price, prompt: "Optional", unit: "€")
+                        .keyboardType(.decimalPad)
+                    PullFieldRow(title: "Cup score", text: $form.details.cupScore, prompt: "Optional", unit: "points")
+                        .keyboardType(.decimalPad)
+                }
+                Section("Tasting") {
+                    // The shot editor's rating, in whole drops.
+                    Picker("Rating", selection: $form.details.rating) {
+                        Text("Not rated").tag(nil as Int?)
+                        ForEach(1...5, id: \.self) { value in Text("\(value)/5").tag(Optional(value)) }
+                    }
+                    TextField("Note", text: $form.note, prompt: Text("Tasting notes, where it's from…"), axis: .vertical)
                         .lineLimit(3...8)
                 }
             }
@@ -901,13 +958,14 @@ struct WebBeanEditor: View {
     }
 
     private struct Draft: Equatable {
-        var name, origin, roaster, dose, target, roastDate, bag, roastLevel, restFrom, restTo, url, note: String
+        var name, roaster, dose, target, roastDate, bag, roastLevel, restFrom, restTo, url, note: String
         var frozenOn, thawedOn: String
         var customRest: Bool
+        var details: WebBeanDetailsDraft
 
         init(_ bean: WebBean?) {
             name = bean?.name ?? ""
-            origin = bean?.origin ?? ""
+            details = WebBeanDetailsDraft(bean)
             roaster = bean?.roaster?.name ?? ""
             dose = bean?.doseDg.map(tenths) ?? ""
             target = bean?.targetG.map(String.init) ?? ""
@@ -925,8 +983,8 @@ struct WebBeanEditor: View {
         }
 
         func fields(changedFrom previous: Self) throws -> [String: Any] {
-            var fields: [String: Any] = ["name": name.trimmed]
-            if origin != previous.origin { fields["origin"] = origin.trimmed }
+            var fields = try details.fields(changedFrom: previous.details)
+            fields["name"] = name.trimmed
             if roaster != previous.roaster { fields["roaster"] = roaster.trimmed }
             if dose != previous.dose { fields["dose_dg"] = try recipeTenths(dose, range: 10...400, label: "Dose") as Any? ?? NSNull() }
             if target != previous.target {
@@ -965,6 +1023,38 @@ struct WebBeanEditor: View {
             if url != previous.url { fields["url"] = url.trimmed.isEmpty ? NSNull() : url.trimmed as Any }
             if note != previous.note { fields["note"] = note }
             return fields
+        }
+    }
+}
+
+/// The flavour profile as chips: a comma or return turns what's typed into
+/// one, its × takes it away. What's still typed is saved too.
+private struct FlavourTokenField: View {
+    @Binding var details: WebBeanDetailsDraft
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent {
+                TextField("Flavour profile", text: Binding(
+                    get: { details.pendingNote }, set: { details.typeNote($0) }
+                ), prompt: Text(details.aromatics.isEmpty ? "Peach, jasmine" : "Add a note"))
+                .multilineTextAlignment(.trailing)
+                .textInputAutocapitalization(.words)
+                .submitLabel(.return)
+                .focused($focused)
+                .onSubmit {
+                    let typed = !details.pendingNote.isEmpty
+                    details.typeNote(details.pendingNote, submit: true)
+                    if typed { focused = true }
+                }
+            } label: {
+                Text("Flavour profile")
+            }
+            if !details.aromatics.isEmpty {
+                PullFlavourChips(notes: details.aromatics) { details.removeNote($0) }
+                    .padding(.bottom, 4)
+            }
         }
     }
 }
@@ -1027,7 +1117,7 @@ struct WebNewBagSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if let rest = restPreview { Text(rest) }
-                        Text("Copies the name, roaster, recipe, photos and hub image.")
+                        Text("Copies the name, roaster, recipe, bag details, photos and hub image, but not the rating.")
                     }
                 }
                 if let error {

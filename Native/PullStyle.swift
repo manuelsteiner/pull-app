@@ -109,6 +109,97 @@ struct PullRestDot: View {
     }
 }
 
+/// A rating as whole drops, read-only: "●●●●○" in crema (the shot page's).
+struct PullRatingDrops: View {
+    let rating: Int
+
+    var body: some View {
+        Text(String(repeating: "●", count: rating) + String(repeating: "○", count: max(0, 5 - rating)))
+            .font(.footnote).tracking(2).foregroundStyle(Palette.crema)
+            .accessibilityLabel("Rating \(rating) of 5")
+    }
+}
+
+/// The flavour profile as small outlined capsules that wrap (Pull Web's
+/// `.flavours`): hairline border, muted text. With `remove`, each chip has
+/// an × that takes it away (the editor's token field).
+struct PullFlavourChips: View {
+    let notes: [String]
+    var remove: ((String) -> Void)? = nil
+
+    var body: some View {
+        if let remove {
+            PullWrap(spacing: 6) {
+                ForEach(notes, id: \.self) { note in
+                    Button { remove(note) } label: {
+                        chip(note, removable: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(note)
+                    .accessibilityHint("Removes this note")
+                }
+            }
+        } else {
+            PullWrap(spacing: 6) {
+                ForEach(notes, id: \.self) { chip($0, removable: false) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Flavour profile: " + notes.joined(separator: ", "))
+        }
+    }
+
+    private func chip(_ note: String, removable: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(note).lineLimit(1)
+            if removable { Image(systemName: "xmark").font(.caption2.weight(.semibold)) }
+        }
+        .font(.caption)
+        .foregroundStyle(Palette.muted)
+        .padding(.horizontal, 10).padding(.vertical, 3)
+        .overlay { Capsule().strokeBorder(Palette.line, lineWidth: 1) }
+        .contentShape(Capsule())
+    }
+}
+
+/// Lays its views out in rows, wrapping onto the next when a row is full.
+struct PullWrap: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width.map { min($0, width) } ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.init(width: bounds.width, height: nil))
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: .init(width: min(size.width, bounds.width), height: size.height))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private func rows(width: CGFloat, subviews: Subviews) -> [(indices: [Int], width: CGFloat, height: CGFloat)] {
+        var rows: [(indices: [Int], width: CGFloat, height: CGFloat)] = []
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.init(width: width, height: nil))
+            let item = min(size.width, width)
+            if let last = rows.last, last.width + spacing + item <= width {
+                rows[rows.count - 1] = (last.indices + [index], last.width + spacing + item, max(last.height, size.height))
+            } else {
+                rows.append(([index], item, size.height))
+            }
+        }
+        return rows
+    }
+}
+
 /// Grams with one decimal, the way doses and yields read: 36 → "36.0".
 func wholeGrams(_ grams: Int) -> String { tenths(grams * 10) }
 

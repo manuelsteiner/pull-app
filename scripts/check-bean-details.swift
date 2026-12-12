@@ -1,0 +1,138 @@
+import Foundation
+
+// Compile with Native/WebBean.swift:
+// swiftc -parse-as-library Native/WebBean.swift scripts/check-bean-details.swift -o /tmp/check-bean-details
+@main
+struct CheckBeanDetails {
+    static func decode(_ json: String) throws -> WebBean {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(WebBean.self, from: Data(json.utf8))
+    }
+
+    static func main() throws {
+        // A server from before 12 Dec: none of the new keys.
+        let old = try decode(#"{"id": "h7a2kq9x0m3b5c1", "name": "Hartume", "origin": "Ethiopia, natural"}"#)
+        precondition(old.flavours.isEmpty && !old.isDecaf && old.rating == nil && old.price == nil)
+        precondition(old.cupScore == nil && old.roastingTypeLabel == nil && old.originDetails.isEmpty)
+        precondition(old.originLine == "Ethiopia, natural")
+        precondition(old.ownOriginLine == "Ethiopia, natural", "An older server's origin is the stored line")
+        precondition(old.priceLabel == nil && old.cupScoreLabel == nil)
+
+        // Today's server, with every key (docs/api.md's example).
+        let full = try decode("""
+        {"id": "h7a2kq9x0m3b5c1", "name": "Hartume", "origin": "Ethiopia, natural", "origin_own": "",
+         "country": "Ethiopia", "region": "Guji", "farm": "", "farmer": "", "variety": "Heirloom",
+         "processing": "natural", "elevation": "1,900–2,100 m", "roasting_type": "omni",
+         "decaffeinated": true, "rating": 4, "price": 14.9, "cup_score": 86.0, "shots": 0,
+         "aromatics": ["Peach", "Jasmine", "Honey"]}
+        """)
+        precondition(full.flavours == ["Peach", "Jasmine", "Honey"])
+        precondition(full.isDecaf && full.rating == 4 && full.roastingTypeLabel == "Omni")
+        precondition(full.originDetails.map(\.label) == ["Country", "Region", "Variety", "Process", "Elevation"])
+        precondition(full.ownOriginLine == "")
+        precondition(full.tag == "New bag · Decaf")
+        precondition(full.cupScoreLabel == "86 points", "\(full.cupScoreLabel ?? "nil")")
+        let price = WebBean.priceText(14.9)
+        precondition(full.priceLabel == "€" + price && price.hasSuffix("90"), price)
+
+        // Nulls read as empty too.
+        let nulls = try decode(#"{"id": "a", "name": "B", "origin": "", "aromatics": null, "roasting_type": null, "decaffeinated": null, "rating": null, "price": null, "cup_score": null, "shots": 3}"#)
+        precondition(nulls.flavours.isEmpty && !nulls.isDecaf && nulls.tag == nil)
+
+        // The origin line falls back to country and process.
+        let fallback = try decode(#"{"id": "a", "name": "B", "origin": "", "country": "Kenya", "processing": "washed"}"#)
+        precondition(fallback.originLine == "Kenya, washed")
+        precondition(WebBean.originFallback(country: " ", processing: "natural") == "natural")
+        precondition(WebBean.originFallback(country: "Peru", processing: nil) == "Peru")
+        var draft = WebBeanDetailsDraft(fallback)
+        precondition(draft.originOwn == "" && draft.originPlaceholder == "Kenya, washed")
+        draft.processing = "natural"
+        precondition(draft.originPlaceholder == "Kenya, natural", "The placeholder follows the fields")
+        precondition(WebBean.scoreText(86) == "86" && WebBean.scoreText(86.5).count == 4)
+
+        // A cached bean (camelCase keys) survives a round trip.
+        let cached = try JSONDecoder().decode(WebBean.self, from: JSONEncoder().encode(full))
+        precondition(cached.flavours == full.flavours && cached.cupScore == 86 && cached.isDecaf)
+
+        // The token field: commas commit, the rest stays typed, return commits it.
+        var notes = WebBeanDetailsDraft()
+        notes.typeNote("Peach")
+        precondition(notes.aromatics.isEmpty && notes.pendingNote == "Peach")
+        notes.typeNote("Peach,")
+        precondition(notes.aromatics == ["Peach"] && notes.pendingNote == "")
+        notes.typeNote("  dark   chocolate , peach,Hon")
+        precondition(notes.aromatics == ["Peach", "dark chocolate"], "\(notes.aromatics)")
+        precondition(notes.pendingNote == "Hon")
+        precondition(notes.allNotes == ["Peach", "dark chocolate", "Hon"])
+        notes.typeNote("Honey", submit: true)
+        precondition(notes.aromatics == ["Peach", "dark chocolate", "Honey"] && notes.pendingNote.isEmpty)
+        notes.typeNote(",,", submit: true)
+        precondition(notes.aromatics.count == 3, "Empty notes are dropped")
+        notes.removeNote("dark chocolate")
+        precondition(notes.aromatics == ["Peach", "Honey"])
+        precondition(WebBeanDetailsDraft.split("Raspberry, Dark Chocolate,, Panela ") == ["Raspberry", "Dark Chocolate", "Panela"])
+
+        // Clearing: "" for text and the origin line, null for the others, [] for notes.
+        let before = WebBeanDetailsDraft(full)
+        var cleared = before
+        cleared.aromatics = []
+        cleared.country = ""
+        cleared.elevation = "  "
+        cleared.originOwn = ""
+        cleared.roastingType = ""
+        cleared.decaffeinated = false
+        cleared.rating = nil
+        cleared.price = ""
+        cleared.cupScore = " "
+        let fields = try cleared.fields(changedFrom: before)
+        precondition((fields["aromatics"] as? [String]) == [])
+        precondition(fields["country"] as? String == "" && fields["elevation"] as? String == "")
+        precondition(fields["origin"] == nil, "Unchanged: it was already following")
+        for key in ["roasting_type", "rating", "price", "cup_score"] {
+            precondition(fields[key] is NSNull, "\(key) should be null")
+        }
+        precondition(fields["decaffeinated"] as? Bool == false)
+        precondition(try! before.fields(changedFrom: before).isEmpty, "Nothing changed, nothing sent")
+
+        var own = before
+        own.originOwn = "Guji highlands"
+        precondition(try! own.fields(changedFrom: before)["origin"] as? String == "Guji highlands")
+        var follow = own
+        follow.originOwn = ""
+        precondition(try! follow.fields(changedFrom: own)["origin"] as? String == "")
+
+        var typed = before
+        typed.typeNote("Bergamot")
+        precondition(try! typed.fields(changedFrom: before)["aromatics"] as? [String] == ["Peach", "Jasmine", "Honey", "Bergamot"],
+                     "A note still in the field is saved")
+
+        // Limits, checked before sending.
+        func rejects(_ change: (inout WebBeanDetailsDraft) -> Void) -> Bool {
+            var draft = before
+            change(&draft)
+            return (try? draft.fields(changedFrom: before)) == nil
+        }
+        precondition(rejects { $0.aromatics = (1...13).map { "Note \($0)" } })
+        precondition(rejects { $0.aromatics = [String(repeating: "a", count: 41)] })
+        precondition(!rejects { $0.aromatics = (1...12).map { "Note \($0)" } })
+        precondition(rejects { $0.country = String(repeating: "a", count: 81) })
+        precondition(!rejects { $0.farmer = String(repeating: "a", count: 120) })
+        precondition(rejects { $0.farmer = String(repeating: "a", count: 121) })
+        precondition(rejects { $0.elevation = String(repeating: "1", count: 41) })
+        precondition(rejects { $0.rating = 6 })
+        precondition(rejects { $0.cupScore = "100.5" })
+        precondition(rejects { $0.cupScore = "86.25" })
+        precondition(rejects { $0.price = "12.345" })
+        precondition(rejects { $0.price = "-1" })
+        precondition(rejects { $0.price = "abc" })
+        var numbers = before
+        numbers.price = "23.9"
+        numbers.cupScore = "88"
+        let parsed = try numbers.fields(changedFrom: before)
+        precondition(parsed["price"] as? Double == 23.9 && parsed["cup_score"] as? Double == 88)
+        precondition(WebBeanDetailsDraft.decimal("23,90", places: 2, range: 0...1000) == 23.9)
+
+        print("Bean details passed: old and new keys, origin fallback, clearing, flavour chips, limits.")
+    }
+}
