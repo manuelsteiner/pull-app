@@ -43,21 +43,7 @@ struct WebBeanArtwork: View {
     var body: some View {
         let active = library.snapshot?.beans.first { $0.id == beanID }
         let key = ArtworkKey(session: library.sessionID, beanID: beanID, activePath: active?.artwork?.url)
-        ZStack {
-            RoundedRectangle(cornerRadius: 12).fill(Palette.text.opacity(0.055))
-            if let displayed, displayed.key == key {
-                Image(uiImage: displayed.image)
-                    .resizable().scaledToFit().padding(4)
-                    .accessibilityIdentifier("web-bag-image")
-            } else {
-                Image("BeanBag").resizable().scaledToFit()
-                    .frame(width: size * 0.43, height: size * 0.43)
-                    .foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("web-bag-placeholder")
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        WebBeanArtFrame(image: displayed?.key == key ? displayed?.image : nil, size: size)
         .task(id: key) {
             guard let beanID, let origin = library.credential?.origin,
                   let bean = try? await library.historicalBean(beanID),
@@ -67,6 +53,33 @@ struct WebBeanArtwork: View {
                   !Task.isCancelled, library.sessionID == key.session else { return }
             displayed = (key, image)
         }
+    }
+}
+
+/// A bag's art in its fixed square: the image fitted inside (a tall cutout
+/// keeps its shape and never leaves the box), else the bag placeholder.
+struct WebBeanArtFrame: View {
+    let image: UIImage?
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(Palette.text.opacity(0.055))
+            if let image {
+                Image(uiImage: image)
+                    .resizable().scaledToFit().padding(4)
+                    .frame(width: size, height: size)
+                    .accessibilityIdentifier("web-bag-image")
+            } else {
+                Image("BeanBag").resizable().scaledToFit()
+                    .frame(width: size * 0.43, height: size * 0.43)
+                    .foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("web-bag-placeholder")
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(.rect(cornerRadius: 12))
+        .accessibilityHidden(true)
     }
 }
 
@@ -349,9 +362,11 @@ struct WebBeanRow<Art: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            art.newBagPill(bean.isNewBag)
+            art
             VStack(alignment: .leading, spacing: 3) {
                 Text(bean.name).font(.body.weight(.medium))
+                    // Room so a long name truncates before the pill.
+                    .padding(.trailing, bean.isNewBag ? 12 : 0)
                     .accessibilityLabel(bean.isNewBag ? "\(bean.name), New bag" : bean.name)
                 let secondary = [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !secondary.isEmpty {
@@ -370,9 +385,19 @@ struct WebBeanRow<Art: View>: View {
             Spacer(minLength: 4)
             if let target = bean.targetG {
                 Text("\(wholeGrams(target)) g").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.muted)
+            } else if bean.isNewBag {
+                // No grams to sit above: keep the pill's width clear of the name.
+                PullNewBagPill().hidden()
             }
         }
         .padding(.vertical, 4)
+        // The pill in the row's top-right corner, its right edge on the
+        // grams'; an overlay, so the row's height and centring don't move.
+        // The overlay starts below the list's own top inset (15 pt, measured
+        // on iOS 27): 8 pt up puts the pill 7 pt from the row's top.
+        .overlay(alignment: .topTrailing) {
+            if bean.isNewBag { PullNewBagPill().offset(y: -8) }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("web-home-bean-\(bean.id)")
     }

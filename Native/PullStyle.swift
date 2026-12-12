@@ -161,12 +161,11 @@ struct PullFlavourChips: View {
     }
 }
 
-/// "New bag" over a bag's art (Pull Web's `.new-pill`): a capsule on the
+/// "New bag" on a Beans list row (Pull Web's `.new-pill`): a capsule on the
 /// card surface with a hairline border and a soft shadow, in the small caps
-/// tag style. Compact, over small list art, it reads "New" a size smaller
-/// and hangs centred over the art's bottom edge; wide, over large art, it
-/// reads "New bag" 8 pt in from the top-left corner. Decorative: the row
-/// says "New bag" itself.
+/// tag style. Compact, in a list row's top-right corner, it reads "New" a
+/// size smaller; wide, over large art, "New bag". Decorative: the row says
+/// "New bag" itself.
 struct PullNewBagPill: View {
     var wide = false
 
@@ -179,7 +178,7 @@ struct PullNewBagPill: View {
             .foregroundStyle(Palette.text)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, wide ? 9 : 6)
+            .padding(.horizontal, wide ? 9 : 7)
             .padding(.vertical, wide ? 4 : 2)
             .background(Palette.card, in: Capsule())
             .overlay { Capsule().strokeBorder(Palette.cardBorder, lineWidth: 1) }
@@ -189,17 +188,13 @@ struct PullNewBagPill: View {
 }
 
 extension View {
-    /// Lays the New bag pill over this art without changing its size, so
-    /// the row around it doesn't move.
-    @ViewBuilder func newBagPill(_ shown: Bool, wide: Bool = false) -> some View {
-        if !shown {
-            self
-        } else if wide {
+    /// The wide pill 8 pt in from large art's top-left corner, laid over
+    /// it without changing its size.
+    @ViewBuilder func newBagPillOnArt(_ shown: Bool) -> some View {
+        if shown {
             overlay(alignment: .topLeading) { PullNewBagPill(wide: true).padding(8) }
         } else {
-            overlay(alignment: .bottom) {
-                PullNewBagPill().alignmentGuide(.bottom) { $0[.bottom] - 7 }
-            }
+            self
         }
     }
 }
