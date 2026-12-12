@@ -161,6 +161,49 @@ struct PullFlavourChips: View {
     }
 }
 
+/// "New bag" over a bag's art (Pull Web's `.new-pill`): a capsule on the
+/// card surface with a hairline border and a soft shadow, in the small caps
+/// tag style. Compact, over small list art, it reads "New" a size smaller
+/// and hangs centred over the art's bottom edge; wide, over large art, it
+/// reads "New bag" 8 pt in from the top-left corner. Decorative: the row
+/// says "New bag" itself.
+struct PullNewBagPill: View {
+    var wide = false
+
+    var body: some View {
+        let size: CGFloat = wide ? 12 : 10
+        Text(wide ? "New bag" : "New")
+            .font(.system(size: size, weight: .regular))
+            .tracking(size * 0.08)
+            .textCase(.uppercase)
+            .foregroundStyle(Palette.text)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, wide ? 9 : 6)
+            .padding(.vertical, wide ? 4 : 2)
+            .background(Palette.card, in: Capsule())
+            .overlay { Capsule().strokeBorder(Palette.cardBorder, lineWidth: 1) }
+            .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Lays the New bag pill over this art without changing its size, so
+    /// the row around it doesn't move.
+    @ViewBuilder func newBagPill(_ shown: Bool, wide: Bool = false) -> some View {
+        if !shown {
+            self
+        } else if wide {
+            overlay(alignment: .topLeading) { PullNewBagPill(wide: true).padding(8) }
+        } else {
+            overlay(alignment: .bottom) {
+                PullNewBagPill().alignmentGuide(.bottom) { $0[.bottom] - 7 }
+            }
+        }
+    }
+}
+
 /// Lays its views out in rows, wrapping onto the next when a row is full.
 struct PullWrap: Layout {
     var spacing: CGFloat = 6

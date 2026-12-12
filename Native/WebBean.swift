@@ -212,6 +212,9 @@ extension WebBean {
 
     var flavours: [String] { (aromatics ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
     var isDecaf: Bool { decaffeinated ?? false }
+    /// The Beans list's New bag pill: no shots yet and not finished. Only
+    /// a known `shots == 0` counts.
+    var isNewBag: Bool { shots == 0 && archivedAt == nil }
     var hasShots: Bool { shots.map { $0 > 0 } ?? (lastPulledAt != nil) }
 
     /// "New bag", "Archived", with "Decaf" after it: one tag, or nil.

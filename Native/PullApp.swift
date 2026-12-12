@@ -9,25 +9,33 @@ struct PullApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PullRoot()
-                #if os(watchOS)
-                .environment(\.colorScheme, .dark)
-                .tint(Palette.watchControl)
-                #else
-                .tint(Palette.text)
-                .foregroundStyle(Palette.text)
-                // `preferredColorScheme` doesn't undo an override when set
-                // back to nil (System), so the windows' style is set directly.
-                .onChange(of: appearance, initial: true) { _, appearance in
-                    appearance.apply()
-                }
-                // System follows the phone: changed from Control Center or
-                // Settings, it is picked up when the app is active again.
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { appearance.apply() }
-                }
-                #endif
+            #if os(iOS) && DEBUG
+            if WebBeanRowSnapshot.requested { WebBeanRowSnapshot() } else { root }
+            #else
+            root
+            #endif
         }
+    }
+
+    private var root: some View {
+        PullRoot()
+            #if os(watchOS)
+            .environment(\.colorScheme, .dark)
+            .tint(Palette.watchControl)
+            #else
+            .tint(Palette.text)
+            .foregroundStyle(Palette.text)
+            // `preferredColorScheme` doesn't undo an override when set
+            // back to nil (System), so the windows' style is set directly.
+            .onChange(of: appearance, initial: true) { _, appearance in
+                appearance.apply()
+            }
+            // System follows the phone: changed from Control Center or
+            // Settings, it is picked up when the app is active again.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { appearance.apply() }
+            }
+            #endif
     }
 }
 

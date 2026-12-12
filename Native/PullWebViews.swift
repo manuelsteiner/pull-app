@@ -337,10 +337,22 @@ struct WebBeansView: View {
     }
 
     private func beanRow(_ bean: WebBean) -> some View {
+        WebBeanRow(bean: bean) { WebBeanArtwork(library: library, beanID: bean.id, size: 52) }
+    }
+}
+
+/// A Beans list row: the art (with the New bag pill on a bag without shots
+/// that isn't finished), name, roaster · origin, the resting state, target.
+struct WebBeanRow<Art: View>: View {
+    let bean: WebBean
+    @ViewBuilder var art: Art
+
+    var body: some View {
         HStack(spacing: 12) {
-            WebBeanArtwork(library: library, beanID: bean.id, size: 52)
+            art.newBagPill(bean.isNewBag)
             VStack(alignment: .leading, spacing: 3) {
                 Text(bean.name).font(.body.weight(.medium))
+                    .accessibilityLabel(bean.isNewBag ? "\(bean.name), New bag" : bean.name)
                 let secondary = [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !secondary.isEmpty {
                     Text(secondary).font(.footnote).foregroundStyle(Palette.muted)
