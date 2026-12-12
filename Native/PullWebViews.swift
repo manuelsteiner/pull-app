@@ -359,6 +359,9 @@ struct WebBeansView: View {
 struct WebBeanRow<Art: View>: View {
     let bean: WebBean
     @ViewBuilder var art: Art
+    /// Half the body font's cap height: the name's first line's centre sits
+    /// this far above its baseline.
+    @ScaledMetric(relativeTo: .body) private var nameCapCentre: CGFloat = 6
 
     var body: some View {
         HStack(spacing: 12) {
@@ -367,6 +370,7 @@ struct WebBeanRow<Art: View>: View {
                 Text(bean.name).font(.body.weight(.medium))
                     // Room so a long name truncates before the pill.
                     .padding(.trailing, bean.isNewBag ? 12 : 0)
+                    .alignmentGuide(.beanNameLine) { $0[.firstTextBaseline] - nameCapCentre }
                     .accessibilityLabel(bean.isNewBag ? "\(bean.name), New bag" : bean.name)
                 let secondary = [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !secondary.isEmpty {
@@ -391,16 +395,25 @@ struct WebBeanRow<Art: View>: View {
             }
         }
         .padding(.vertical, 4)
-        // The pill in the row's top-right corner, its right edge on the
-        // grams'; an overlay, so the row's height and centring don't move.
-        // The overlay starts below the list's own top inset (15 pt, measured
-        // on iOS 27): 8 pt up puts the pill 7 pt from the row's top.
-        .overlay(alignment: .topTrailing) {
-            if bean.isNewBag { PullNewBagPill().offset(y: -8) }
+        // The pill level with the name's first line, its right edge on the
+        // grams' (as Pull Web); an overlay, so the row's height and centring
+        // don't move.
+        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .beanNameLine)) {
+            if bean.isNewBag {
+                PullNewBagPill().alignmentGuide(.beanNameLine) { $0[VerticalAlignment.center] }
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("web-home-bean-\(bean.id)")
     }
+}
+
+private extension VerticalAlignment {
+    /// The centre of a Beans list row's name line, for the New bag pill.
+    enum BeanNameLine: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.top] }
+    }
+    static let beanNameLine = VerticalAlignment(BeanNameLine.self)
 }
 
 private struct WebBeanPicker: View {
