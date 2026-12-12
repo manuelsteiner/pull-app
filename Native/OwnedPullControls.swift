@@ -37,7 +37,18 @@ struct OwnedPullControls: View {
     /// When the done screen appeared: its countdown runs on the wall clock,
     /// like the drop, so a lowered wrist or a background trip doesn't restart it.
     @State private var doneShownAt: Date?
+    /// The done screen's curve once it was drawn, kept until the screen
+    /// leaves: the capture behind it may change while the shot is saved.
+    @State private var keptTrend: ShotTrend?
     @State private var issueArrivals: [Issue: Date] = [:]
+    /// Issues that cleared less than `issueHold` ago, still shown: a scale
+    /// reading that flickers, or the gap while the ShotStopper reconnects,
+    /// isn't a fix and a new problem every few seconds.
+    @State private var issueDepartures: [Issue: Date] = [:]
+    /// The last problem and resolved cue per issue, so one that keeps coming
+    /// back buzzes once, not on every return.
+    @State private var problemCues: [Issue: Date] = [:]
+    @State private var resolvedCues: [Issue: Date] = [:]
     @State private var previousIssues: Set<Issue>?
     @State private var issuesExpanded = false
     @State private var lastIssueLabel: String?
@@ -350,22 +361,35 @@ struct OwnedPullControls: View {
             observer.controlViewVisible(false)
             previousIssues = nil
             issueArrivals = [:]
+            issueDepartures = [:]
         }
-        .onChange(of: issues, initial: true) { _, current in
+        .onChange(of: issues) { previous, current in
+            for issue in previous.subtracting(current) { issueDepartures[issue] = .now }
+            for issue in current { issueDepartures[issue] = nil }
+        }
+        .task(id: issueDepartures) {
+            guard let earliest = issueDepartures.values.min() else { return }
+            do { try await Task.sleep(for: .seconds(max(0, earliest.addingTimeInterval(Self.issueHold).timeIntervalSinceNow))) }
+            catch { return }
+            issueDepartures = issueDepartures.filter { Date.now.timeIntervalSince($0.value) < Self.issueHold }
+        }
+        .onChange(of: shownIssues, initial: true) { _, current in
             guard visit.active, !dimmed, !result, !running else { return }
             let previous = previousIssues ?? []
             previousIssues = current
             let added = current.subtracting(previous)
+            let removed = previous.subtracting(current)
             issueArrivals = issueArrivals.filter { current.contains($0.key) }
             for issue in added { issueArrivals[issue] = .now }
             if !added.isEmpty {
                 if !issuesExpanded || issueLabel(for: previous) != issueLabel(for: current) {
                     announceIssues()
                 }
-                playCue(.problem)
-            } else if current != previous,
-                      previous.subtracting(current) != [.water] || tankWater == true {
-                playCue(.resolved)
+                if Self.cueDue(added, last: problemCues) { playCue(.problem) }
+                for issue in added { problemCues[issue] = .now }
+            } else if !removed.isEmpty, removed != [.water] || tankWater == true {
+                if Self.cueDue(removed, last: resolvedCues) { playCue(.resolved) }
+                for issue in removed { resolvedCues[issue] = .now }
             }
         }
         .task(id: issueArrivals) {
@@ -383,10 +407,11 @@ struct OwnedPullControls: View {
             if !active {
                 previousIssues = nil
                 issueArrivals = [:]
+                issueDepartures = [:]
             } else {
-                let added = issues.subtracting(previousIssues ?? [])
+                let added = shownIssues.subtracting(previousIssues ?? [])
                 for issue in added { issueArrivals[issue] = .now }
-                previousIssues = issues
+                previousIssues = shownIssues
                 if !added.isEmpty { announceIssues() }
             }
         }
@@ -921,6 +946,18 @@ struct OwnedPullControls: View {
         return current
     }
 
+    /// The issues on screen: the current ones and those just cleared.
+    private var shownIssues: Set<Issue> {
+        issues.union(issueDepartures.keys)
+    }
+
+    private static let issueHold: TimeInterval = 4
+    private static let cueCooldown: TimeInterval = 30
+
+    private static func cueDue(_ issues: Set<Issue>, last: [Issue: Date]) -> Bool {
+        issues.contains { issue in last[issue].map { Date.now.timeIntervalSince($0) >= cueCooldown } ?? true }
+    }
+
     private var startContext: String? {
         if observer.machineBusy { return "Machine busy" }
         if credential == nil { return issues.isEmpty ? "Pair with Pull Web to start" : nil }
@@ -942,9 +979,9 @@ struct OwnedPullControls: View {
     }
 
     private var statusRow: some View {
-        let active = Issue.allCases.filter { issues.contains($0) }
-        let label = issueLabel(for: issues)
-        let showLabel = label != nil && (issuesExpanded || issues.contains(.water))
+        let active = Issue.allCases.filter { shownIssues.contains($0) }
+        let label = issueLabel(for: shownIssues)
+        let showLabel = label != nil && (issuesExpanded || shownIssues.contains(.water))
         return Button(action: announceIssues) {
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
@@ -1085,7 +1122,8 @@ struct OwnedPullControls: View {
             details.append(shotTime(Double(weight) / 10) + " g")
         }
         if observer.captureOrigin == .local, let shotBeanName { details.append(shotBeanName) }
-        let trend = showCurve ? duration.flatMap { observer.capture.doneTrend(duration: $0) } : nil
+        let liveTrend = duration.flatMap { observer.capture.doneTrend(duration: $0) }
+        let trend = showCurve ? liveTrend ?? keptTrend : nil
         let retryNeeded = observer.finishedShotSaveStatus == .queued(retryNeeded: true)
         return PullFinishedShot(duration: duration, details: details.joined(separator: ", "),
                                 status: finishedShotStatus, trend: trend, previous: comparedDuration,
@@ -1107,7 +1145,13 @@ struct OwnedPullControls: View {
         }
         .accessibilityIdentifier("pull-done")
         .onAppear { doneShownAt = .now }
-        .onDisappear { doneShownAt = nil }
+        .onDisappear {
+            doneShownAt = nil
+            keptTrend = nil
+        }
+        .onChange(of: liveTrend != nil, initial: true) { _, drawn in
+            if drawn { keptTrend = liveTrend }
+        }
         // Back to ready when the drop is empty, as on the hub (it keeps
         // draining with the wrist down). Waits while the shot is still being
         // read and saved over Bluetooth, then goes back at once if it's late.

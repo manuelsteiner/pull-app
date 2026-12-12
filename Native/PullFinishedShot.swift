@@ -42,6 +42,10 @@ struct PullFinishedShot<Actions: View>: View {
     @ViewBuilder let actions: () -> Actions
 
     @State private var settled = false
+    /// The drop has unwound: set by a state change rather than left to the
+    /// next animation frame, so its empty frame is drawn before the screen
+    /// goes back to Pull even when the watch skips frames.
+    @State private var drained = false
     /// Seen dimmed: what drew in stays drawn when the wrist comes up.
     @State private var wasDimmed = false
     /// The difference, when the previous shot was known before the morph
@@ -69,10 +73,14 @@ struct PullFinishedShot<Actions: View>: View {
         .onChange(of: duration) { _, _ in takePrevious(previous) }
         .task(id: shownAt) {
             settled = false
-            let left = Done.end + 0.2 - Date.now.timeIntervalSince(shownAt)
-            if left > 0 {
-                do { try await Task.sleep(for: .seconds(left)) } catch { return }
-            }
+            drained = false
+            do {
+                let empty = Done.outlineEnd - Date.now.timeIntervalSince(shownAt)
+                if empty > 0 { try await Task.sleep(for: .seconds(empty)) }
+                drained = true
+                let left = Done.end + 0.2 - Date.now.timeIntervalSince(shownAt)
+                if left > 0 { try await Task.sleep(for: .seconds(left)) }
+            } catch { return }
             settled = true
         }
         .accessibilityElement(children: .contain)
@@ -140,10 +148,11 @@ struct PullFinishedShot<Actions: View>: View {
                 VStack(spacing: 6) {
                     actions()
                     if countsDown {
+                        let drop = drained ? max(clock, Done.outlineEnd) : clock
                         Button(action: back) {
                             PullCountdownDrop(
-                                crema: Done.easeIn.at(clock, from: 1.2, over: 1.2),
-                                outline: Done.linear(clock, from: 2.4, over: 4.6)
+                                crema: Done.easeIn.at(drop, from: 1.2, over: 1.2),
+                                outline: Done.linear(drop, from: 2.4, over: Done.outlineEnd - 2.4)
                             )
                             .frame(width: Done.drop.width, height: Done.drop.height)
                             .padding(8)
@@ -237,10 +246,10 @@ struct PullDoneCurve: View {
             let weight = points(trend.weight, in: box)
             let flow = points(trend.flow, in: box)
             let cut = box.minX + box.width * reveal
+            // Always clipped, also once whole, so the last frame of the reveal
+            // and the settled curve are drawn the same way.
             var clipped = context
-            if reveal < 1 {
-                clipped.clip(to: Path(CGRect(x: 0, y: 0, width: cut, height: size.height)))
-            }
+            clipped.clip(to: Path(CGRect(x: 0, y: 0, width: reveal < 1 ? cut : size.width, height: size.height)))
             let style = { (width: CGFloat) in StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
             clipped.stroke(Path { $0.addLines(flow) }, with: .color(dimmed ? Palette.dim : Palette.muted), style: style(Done.flowStroke))
             clipped.stroke(Path { $0.addLines(weight) }, with: .color(dimmed ? Palette.muted : Palette.crema),
@@ -288,10 +297,13 @@ struct PullCountdownDrop: View {
             let stroke = StrokeStyle(lineWidth: 6 * scale, lineCap: .round, lineJoin: .round)
             ZStack {
                 Path(PullMark.outline).applying(transform).stroke(Palette.track, style: stroke)
+                // Hidden when unwound: a round cap would leave a dot.
                 Path(PullMark.outline).applying(transform).trim(from: 0, to: 1 - outline)
                     .stroke(Palette.muted, style: stroke)
+                    .opacity(outline < 1 ? 1 : 0)
                 Path(PullMark.inner).applying(transform).trim(from: 0, to: 1 - crema)
                     .stroke(Palette.crema, style: stroke)
+                    .opacity(crema < 1 ? 1 : 0)
             }
         }
         .accessibilityHidden(true)
@@ -313,8 +325,11 @@ enum PullCurveStrip {
 
 /// Sizes and timings per platform (design/components.md, "Pull curve").
 private enum Done {
-    /// The countdown is empty here; the logic goes back to Pull.
+    /// The logic goes back to Pull here.
     static let end = 7.1
+    /// The drop's outline is gone a beat before that (the hub's runs to
+    /// 7.0), so the empty drop is on screen when the watch switches.
+    static let outlineEnd = 6.8
     #if os(watchOS)
     static let lift: CGFloat = 25
     static let liftWithCurve: CGFloat = 47
