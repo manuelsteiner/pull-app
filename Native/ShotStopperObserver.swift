@@ -164,9 +164,14 @@ final class ShotStopperObserver: NSObject {
     var canToggleManual: Bool {
         controlActive && controlVisible && subscribed && runIsIdle && capture.phase == .ready &&
             (manualMode == true || (manualMode == false && scaleReady == true)) &&
-            !controlBusy && !controlExecution && !commandInhibited && readQueue.isEmpty &&
+            !controlBusy && !controlExecution && !commandInhibited && (readQueue.isEmpty || refreshingReadiness) &&
             remoteFields[0xFF16]?.properties.contains(.write) == true
     }
+
+    /// The routine re-read of values already known. It doesn't take start or
+    /// manual away: a command given meanwhile waits for it, then runs its own check.
+    private var refreshingReadiness: Bool { preflight == nil && remoteReady && !readQueue.isEmpty }
+    private var deferredDrive: (() -> Void)?
 
     var controlBusy: Bool { pendingCommand != nil || preflight != nil || waitingForDuration }
     func canApplyTarget(_ target: Int) -> Bool {
@@ -192,8 +197,8 @@ final class ShotStopperObserver: NSObject {
     }
 
     var canStartRemote: Bool {
-        shotCredential != nil && cleaningResult == nil && runIsIdle && capture.phase == .ready && remoteReady && readQueue.isEmpty &&
-            targetGrams != nil && scaleReady == true && manualMode == false && !controlBusy && !commandInhibited
+        shotCredential != nil && cleaningResult == nil && runIsIdle && capture.phase == .ready && remoteReady &&
+            (readQueue.isEmpty || refreshingReadiness) && targetGrams != nil && scaleReady == true && manualMode == false && !controlBusy && !commandInhibited
     }
     var canStopRemote: Bool {
         ownsRunningShot && capture.phase == .brewing &&
@@ -320,6 +325,12 @@ final class ShotStopperObserver: NSObject {
 
     func drive(_ command: StopperRunState.Command, beanID: String? = nil, target: Int? = nil, applyOnly: Bool = false, whileAllowed: @escaping () -> Bool) {
         guard whileAllowed() else { return }
+        if refreshingReadiness {
+            deferredDrive = { [weak self] in
+                self?.drive(command, beanID: beanID, target: target, applyOnly: applyOnly, whileAllowed: whileAllowed)
+            }
+            return
+        }
         switch command {
         case .start:
             guard canStartRemote, let target, (10...200).contains(target),
@@ -423,6 +434,7 @@ final class ShotStopperObserver: NSObject {
         if case .clean = preflight { careContext = nil }
         remoteTimeout?.cancel()
         readQueue.removeAll()
+        deferredDrive = nil
         preflight = nil
         manualWrite = nil
         applyingTarget = false
@@ -744,6 +756,10 @@ final class ShotStopperObserver: NSObject {
             if remoteReady, connection == "Reading ShotStopper…" || connection == "Watching a shot from another controller." {
                 connection = "Connected"
             }
+            if let deferred = deferredDrive {
+                deferredDrive = nil
+                deferred()
+            }
         } else {
             readNextRemoteField()
         }
@@ -955,6 +971,7 @@ final class ShotStopperObserver: NSObject {
         remoteCandidates.removeAll()
         remoteFields.removeAll()
         readQueue.removeAll()
+        deferredDrive = nil
         applyingTarget = false
         verifyingTarget = false
         pendingCommand = nil
