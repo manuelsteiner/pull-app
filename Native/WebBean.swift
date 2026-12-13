@@ -98,6 +98,49 @@ extension WebBean {
         return Self.day(freeze.until).map { $0 > Self.today } ?? true
     }
 
+    /// Today as Pull Web's "YYYY-MM-DD", the local calendar day.
+    static var todayISO: String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// The bag page's quick freezer button (Pull Web's `freeze_action`).
+    enum FreezeAction {
+        case freeze, thaw
+
+        var title: String { self == .freeze ? "Freeze" : "Thaw" }
+        var done: String { self == .freeze ? "Frozen" : "Thawed" }
+        var systemImage: String { self == .freeze ? "snowflake" : "sun.max" }
+        var help: String {
+            self == .freeze
+                ? "Into the freezer today: the resting window pauses and it stays off the hub"
+                : "Out of the freezer today: the resting window carries on"
+        }
+    }
+
+    /// Thaw while it's in the freezer, Freeze if it never was. A bag thawed
+    /// already (or with a freeze still to come) keeps its one freeze, which
+    /// the edit screen changes, and a finished bag gets neither.
+    var freezeAction: FreezeAction? {
+        if archivedAt != nil { return nil }
+        if frozenNow { return .thaw }
+        return freeze == nil ? .freeze : nil
+    }
+
+    /// The PATCH body for `action`: Freeze goes in today, Thaw comes out
+    /// today and keeps the day it went in.
+    func freezeFields(_ action: FreezeAction) -> [String: Any]? {
+        let today = Self.todayISO
+        switch action {
+        case .freeze:
+            guard freeze == nil else { return nil }
+            return ["freeze": ["from": today, "until": NSNull()]]
+        case .thaw:
+            guard frozenNow, let from = freeze?.from else { return nil }
+            return ["freeze": ["from": from, "until": today]]
+        }
+    }
+
     var frozenDays: Int {
         guard let freeze, let from = Self.day(freeze.from) else { return 0 }
         let start = max(from, Self.day(roastDate) ?? from)

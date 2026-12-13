@@ -28,6 +28,8 @@ struct WebBeanDetail: View {
     @State private var newBag: WebBean?
     @State private var newBagID: String?
     @State private var viewing: PhotoStart?
+    /// "Frozen" / "Thawed" for a moment after the quick freezer button.
+    @State private var doneNote: String?
     /// The photo on screen in the viewer, so closing zooms back into its tile.
     @State private var shownPhoto = ""
     @Namespace private var photoZoom
@@ -108,9 +110,15 @@ struct WebBeanDetail: View {
         .toolbar {
             if detail != nil {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    // Edit, New bag and Archive, in Pull Web's order.
+                    // Edit, Freeze/Thaw, New bag and Archive, in Pull Web's order.
                     Button("Edit", systemImage: "pencil") { editing = true }
                         .disabled(!canChange)
+                    if let action = bean.freezeAction {
+                        Button(action.title, systemImage: action.systemImage) { setFrozen(bean, action) }
+                            .help(action.help)
+                            .accessibilityLabel(action.title)
+                            .disabled(!canChange)
+                    }
                     Button("New bag", systemImage: "arrow.triangle.2.circlepath") { buyingNewBag = true }
                         .help("A new bag of this coffee")
                         .disabled(!canChange)
@@ -164,7 +172,14 @@ struct WebBeanDetail: View {
             if let newBag { WebBeanDetail(library: library, summary: newBag, addedFrom: summary.id) }
         }
         .overlay(alignment: .bottom) {
-            if addedFrom != nil, showsAdded {
+            if let doneNote {
+                DoneToast(text: doneNote)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: doneNote) {
+                        do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
+                        withAnimation { self.doneNote = nil }
+                    }
+            } else if addedFrom != nil, showsAdded {
                 NewBagToast(undo: undoNewBag, busy: undoing)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task {
@@ -428,6 +443,25 @@ struct WebBeanDetail: View {
                     showsAdded = false
                     changeError = PullWebError.message(error)
                 }
+            }
+        }
+    }
+
+    /// The quick freezer button: Freeze goes in today, Thaw comes out today.
+    private func setFrozen(_ bean: WebBean, _ action: WebBean.FreezeAction) {
+        guard canChange, let fields = bean.freezeFields(action) else { return }
+        let session = library.sessionID
+        working = action == .freeze ? "Freezing…" : "Thawing…"
+        changeError = nil
+        Task {
+            defer { working = nil }
+            do {
+                detail = try await library.saveBean(id: summary.id, fields: fields, session: session)
+                withAnimation { doneNote = action.done }
+                AccessibilityNotification.Announcement(action.done).post()
+            } catch is CancellationError {
+            } catch {
+                if session == library.sessionID { changeError = PullWebError.message(error) }
             }
         }
     }
@@ -1213,6 +1247,20 @@ struct WebNewBagSheet: View {
                 if session == library.sessionID { self.error = PullWebError.message(error) }
             }
         }
+    }
+}
+
+/// A quick action's "Frozen" / "Thawed", in the New bag toast's capsule.
+private struct DoneToast: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "checkmark")
+            .font(.subheadline)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .glassEffect(.regular, in: Capsule())
+            .padding(.bottom, 12)
+            .accessibilityHidden(true)
     }
 }
 
