@@ -79,13 +79,9 @@ struct WebShotEditor: View {
                 } else {
                     equipment
                 }
-                Section {
+                Section("Machine") {
                     numericField("Boiler", unit: "°C", text: $boilerCurrent, identifier: "shot-edit-boiler")
                     numericField("Boiler target", unit: "°C", text: $boilerTarget, identifier: "shot-edit-boiler-target")
-                } header: {
-                    Text("Machine")
-                } footer: {
-                    Text("The coffee boiler when the shot started.")
                 }
                 Section("Tasting") {
                     Picker("Rating", selection: $rating) {
@@ -253,11 +249,6 @@ struct WebShotEditor: View {
                     didSave(saved)
                     if let requestedYield = change.yieldDg, saved.yieldDg != requestedYield {
                         error = "Pull Web did not save the requested yield."
-                        return
-                    }
-                    if let requested = change.boiler,
-                       requested?.current != saved.boiler?.current || requested?.target != saved.boiler?.target {
-                        error = "This Pull Web server does not save boiler temperatures yet."
                         return
                     }
                     dismiss()
