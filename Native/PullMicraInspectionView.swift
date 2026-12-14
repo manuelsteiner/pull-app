@@ -10,7 +10,7 @@ struct PullMicraInspectionView: View {
     @State private var request: UUID?
     @State private var provisioningMessage: String?
 
-    private var expectedName: String? { MicraReadings.advertisedName(for: machine.serial) }
+    private var expectedName: String { MicraReadings.expectedName(for: machine.serial) }
     private var busy: Bool { request != nil || visit.busy }
 
     var body: some View {
@@ -18,8 +18,6 @@ struct PullMicraInspectionView: View {
             Section(machine.name) {
                 if machine.model.localizedCaseInsensitiveContains("Micra") == false {
                     Text("Local inspection is available for Linea Micra.")
-                } else if expectedName == nil {
-                    Text("Set the Micra’s serial number in Machine details first.")
                 } else if !machine.hasBleToken {
                     Text("Configure the machine’s Bluetooth token first.")
                 } else {
@@ -62,12 +60,12 @@ struct PullMicraInspectionView: View {
     private func provision(_ id: UUID) async {
         defer { if request == id { request = nil } }
         guard let credential = library.credential, library.sessionID == session,
-              let expectedName, scenePhase == .active else { return }
+              scenePhase == .active else { return }
         do {
             let machines: [WebMachine] = try await PullWebAPI.settingsValue(credential, path: ["machines"])
             guard let current = machines.first(where: { $0.id == machine.id }),
                   current.model.localizedCaseInsensitiveContains("Micra"),
-                  MicraReadings.advertisedName(for: current.serial) == expectedName else {
+                  MicraReadings.expectedName(for: current.serial) == expectedName else {
                 if request == id { provisioningMessage = "The machine’s identity changed. Reopen Machine settings." }
                 return
             }

@@ -38,7 +38,23 @@ struct MicraReadings {
         return "MICRA_" + serial.uppercased()
     }
 
+    /// Every Micra advertises "MICRA_<serial>"; the hub takes any name with
+    /// this prefix (pull-hub `micra::NAME_PREFIX`).
+    static let namePrefix = "MICRA"
+
+    /// The name to prefer: "MICRA_<serial>" when the serial is usable, else
+    /// just the prefix (any Micra, as the hub does).
+    static func expectedName(for serial: String?) -> String {
+        advertisedName(for: serial) ?? namePrefix
+    }
+
+    /// Any Micra, as the hub: the name starts with "MICRA".
     static func matches(_ name: String?, expected: String) -> Bool {
+        guard let name, name.utf8.allSatisfy({ $0 < 128 }) else { return false }
+        return name.uppercased().hasPrefix(namePrefix)
+    }
+
+    static func isExact(_ name: String?, expected: String) -> Bool {
         guard let name, name.utf8.allSatisfy({ $0 < 128 }) else { return false }
         return name.uppercased() == expected
     }

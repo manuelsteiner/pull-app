@@ -20,7 +20,16 @@ final class MicraInspection: NSObject {
     private var phase = Phase.starting
     private var central: CBCentralManager?
     private var peripheral: CBPeripheral?
-    private var candidates: [UUID: CBPeripheral] = [:]
+    private var candidates: [UUID: (peripheral: CBPeripheral, name: String?)] = [:]
+    /// Connecting straight to the Micra last read, without a scan (the hub
+    /// keeps its address the same way).
+    private var direct = false
+    private static let rememberedKey = "MicraInspection.peripheral"
+
+    private static var remembered: UUID? {
+        get { UserDefaults.standard.string(forKey: rememberedKey).flatMap(UUID.init(uuidString:)) }
+        set { UserDefaults.standard.set(newValue?.uuidString, forKey: rememberedKey) }
+    }
     private var servicesPending = 0
     private var pairingMode = false
     private var auth: CBCharacteristic?
@@ -62,10 +71,17 @@ final class MicraInspection: NSObject {
     }
 
     func cancel() {
+        // Cancelled, not failed: keep the remembered Micra.
+        direct = false
         if busy { finish("Inspection cancelled.") }
     }
 
     private func finish(_ summary: String, keepReadings: Bool = false) {
+        if keepReadings, let peripheral { Self.remembered = peripheral.identifier }
+        // Anything that went wrong with the remembered Micra (another machine
+        // now, a token it refuses): forget it, the next visit scans.
+        else if direct { Self.remembered = nil }
+        direct = false
         deadline?.cancel()
         deadline = nil
         next?.cancel()
@@ -96,12 +112,32 @@ final class MicraInspection: NSObject {
         }
     }
 
+    private func scan() {
+        guard let central else { return }
+        phase = .scanning
+        message = "Looking for the configured Micra…"
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        after(.seconds(2)) { $0.selectCandidate() }
+    }
+
+    private func scanInstead() {
+        guard direct, phase == .connecting, let central else { return }
+        direct = false
+        if let peripheral { central.cancelPeripheralConnection(peripheral) }
+        peripheral = nil
+        Self.remembered = nil
+        scan()
+    }
+
     private func selectCandidate() {
         guard phase == .scanning, let central else { return }
         central.stopScan()
-        guard candidates.count == 1, let peripheral = candidates.values.first else {
-            finish(candidates.isEmpty ? "No Micra advertised the configured serial nearby."
-                   : "More than one Micra advertised the configured serial. Check the machine identity.")
+        // One Micra nearby, as the hub assumes; with more, the one with this serial.
+        let exact = candidates.values.filter { MicraReadings.isExact($0.name, expected: expectedName) }
+        guard let peripheral = candidates.count == 1 ? candidates.values.first?.peripheral
+                : exact.count == 1 ? exact.first?.peripheral : nil else {
+            finish(candidates.isEmpty ? "No Micra found nearby."
+                   : "More than one Micra nearby. Check the machine's serial in Pull Web.")
             return
         }
         self.peripheral = peripheral
@@ -140,10 +176,17 @@ extension MicraInspection: @preconcurrency CBCentralManagerDelegate {
         switch central.state {
         case .poweredOn:
             guard phase == .starting else { return }
-            phase = .scanning
-            message = "Looking for the configured Micra…"
-            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
-            after(.seconds(2)) { $0.selectCandidate() }
+            if let id = Self.remembered, let known = central.retrievePeripherals(withIdentifiers: [id]).first {
+                direct = true
+                peripheral = known
+                phase = .connecting
+                message = "Connecting to Micra…"
+                central.connect(known)
+                // Out of range or renamed: scan as usual.
+                after(.seconds(3)) { $0.scanInstead() }
+            } else {
+                scan()
+            }
         case .poweredOff: finish("Bluetooth is off.")
         case .unauthorized: finish("Allow Bluetooth access for Pull in Settings.")
         case .unsupported: finish("Bluetooth LE is unavailable on this device.")
@@ -154,14 +197,20 @@ extension MicraInspection: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         guard self.central === central, phase == .scanning,
-              MicraReadings.matches(advertisementData[CBAdvertisementDataLocalNameKey] as? String,
-                                    expected: expectedName) else { return }
-        candidates[peripheral.identifier] = peripheral
+              MicraReadings.matches(name, expected: expectedName) else { return }
+        candidates[peripheral.identifier] = (peripheral, name)
+        // The Micra with this serial, or any Micra when the serial is unusable
+        // (as the hub): connect now instead of waiting out the scan.
+        if expectedName == MicraReadings.namePrefix || MicraReadings.isExact(name, expected: expectedName) {
+            selectCandidate()
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard self.central === central, self.peripheral === peripheral, phase == .connecting else { return }
+        next?.cancel()
         phase = .discovering
         peripheral.delegate = self
         peripheral.discoverServices(nil)
@@ -169,6 +218,7 @@ extension MicraInspection: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         guard self.central === central, self.peripheral === peripheral else { return }
+        if direct { scanInstead(); return }
         finish("Could not connect. The Micra may be connected to another Bluetooth client.")
     }
 

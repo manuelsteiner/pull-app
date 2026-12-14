@@ -328,12 +328,8 @@ final class ShotStopperObserver: NSObject {
     /// A boiler reading that arrived after this device started the shot
     /// (the cloud's target), kept unless the shot already has one.
     func supplyBoiler(_ reading: OwnedStopperShot.Boiler) {
-        guard boiler == nil, pendingStorage == nil, ownsRunningShot || awaitingCommandConfirmation else {
-            BoilerTrace.write("supply: ignored (has=\(boiler != nil) saved=\(pendingStorage != nil) owns=\(ownsRunningShot))")
-            return
-        }
+        guard boiler == nil, pendingStorage == nil, ownsRunningShot || awaitingCommandConfirmation else { return }
         boiler = reading
-        BoilerTrace.write("supply: kept")
     }
 
     func drive(_ command: StopperRunState.Command, beanID: String? = nil, target: Int? = nil,
@@ -812,7 +808,6 @@ final class ShotStopperObserver: NSObject {
             disconnect(captureOrigin == .external ? "External shot observed." : "Ownership unconfirmed. This capture was not saved.")
             return
         }
-        BoilerTrace.write("save: boiler=\(boiler.map { "\($0.current.map { "\($0)" } ?? "nil")/\($0.target.map { "\($0)" } ?? "nil")" } ?? "nil")")
         pendingStorage = OwnedStopperShot.make(start: startedAt, duration: duration, target: targetGrams,
                                                 beanID: beanID, manual: manualStop, boiler: boiler,
                                                 capture: capture, origin: captureOrigin)

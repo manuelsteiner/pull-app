@@ -60,7 +60,7 @@ struct OwnedPullControls: View {
     /// The coffee boiler from the last Bluetooth read, only while brewing.
     @State private var localBoiler: (boiler: OwnedStopperShot.Boiler, at: Date, machineID: String)?
     /// False from opening until the first Micra read of this visit is done
-    /// (or 8 s pass): like the hub, start only once the machine was read, so
+    /// (or 10 s pass): like the hub, start only once the machine was read, so
     /// the shot carries the boiler.
     @State private var boilerCheckDone = true
     @State private var micraTokenCache: (machineID: String, device: PullWebCredential, token: Data)?
@@ -125,9 +125,9 @@ struct OwnedPullControls: View {
            cloudMicra.isFreshForPull(at: now), let status = cloudMicra.pullStatus, let at = cloudMicra.at {
             (status, Date(timeIntervalSince1970: at))
         } else { nil }
+        // Bluetooth is the machine itself; the cloud can lag behind it (still
+        // "standby" after switching on), so a fresh local reading wins.
         if let localMicra, (0..<PullTankReading.lifetime).contains(now.timeIntervalSince(localMicra.at)) {
-            if let cloud, cloud.at > localMicra.at,
-               cloud.status.isStandby != localMicra.status.isStandby { return cloud }
             return localMicra
         }
         return cloud
@@ -162,14 +162,10 @@ struct OwnedPullControls: View {
     /// No reading when the shot started: ask the cloud now. The target
     /// doesn't move during a shot, so it is still the shot's.
     private func fillBoilerFromCloud() {
-        guard let device = credential, let machine = configuredMicra else {
-            BoilerTrace.write("fill: no credential or machine")
-            return
-        }
+        guard let device = credential, let machine = configuredMicra else { return }
         Task {
             let cloud = await readCloud(device, machineID: machine.id)
             let boiler = Self.cloudBoiler(cloud, now: .now)
-            BoilerTrace.write("fill: cloud \(cloud == nil ? "failed" : "connected=\(cloud!.connected) mode=\(cloud!.status?.mode ?? "nil") target=\(cloud!.coffeeBoiler?.target.map { "\($0)" } ?? "nil") error=\(cloud!.error ?? "nil")") -> \(boiler == nil ? "nothing" : "target")")
             if let boiler { observer.supplyBoiler(boiler) }
         }
     }
@@ -501,14 +497,13 @@ struct OwnedPullControls: View {
             boilerCheckDone = true
             return
         }
+        // The machine may have been switched on or off while the app was
+        // away: show nothing old (the boiler reading stays for the shot).
+        localMicra = nil
         boilerCheckDone = boilerForPull?.current != nil
-        BoilerTrace.write("visit: boiler \(boilerCheckDone ? "fresh" : "needs a read")")
         let cap = Task {
-            try? await Task.sleep(for: .seconds(8))
-            if !Task.isCancelled, !boilerCheckDone {
-                BoilerTrace.write("visit: 8 s passed without a Micra read")
-                boilerCheckDone = true
-            }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { boilerCheckDone = true }
         }
         defer {
             cap.cancel()
@@ -601,7 +596,6 @@ struct OwnedPullControls: View {
             token = fetched
             micraTokenCache = (machine.id, device, fetched)
         } else {
-            BoilerTrace.write("bluetooth: no Micra token")
             if !Task.isCancelled { updateTank(nil); localMicra = nil; boilerCheckDone = true }
             return
         }
@@ -614,7 +608,6 @@ struct OwnedPullControls: View {
         }
         guard !Task.isCancelled, wakeRequest == nil, observer.canInspectTank else { return }
         guard let result = tankInspection.result else {
-            BoilerTrace.write("bluetooth: no result (\(tankInspection.message ?? "no message"))")
             micraTokenCache = nil
             updateTank(nil)
             localMicra = nil
@@ -624,7 +617,6 @@ struct OwnedPullControls: View {
         if readings.mode == "BrewingMode", let coffee = readings.coffee {
             localBoiler = (.init(current: coffee.current, target: coffee.target), result.at, machine.id)
         }
-        BoilerTrace.write("bluetooth: mode=\(readings.mode ?? "nil") coffee=\(readings.coffee.map { "\($0.current)/\($0.target)" } ?? "nil")")
         localMicra = PullMicraStatus.reported(mode: readings.mode, current: readings.coffee?.current,
                                               target: readings.coffee?.target).map { ($0, result.at) }
         updateTank(readings.water.map { PullTankReading(machine: machine, hasWater: $0, at: result.at) })
@@ -1028,7 +1020,6 @@ struct OwnedPullControls: View {
     private var startContext: String? {
         if observer.machineBusy { return "Machine busy" }
         if credential == nil { return issues.isEmpty ? "Pair with Pull Web to start" : nil }
-        if !boilerCheckDone, observer.subscribed, observer.runIsIdle, !machineBlocksStart { return "Reading the Micra…" }
         return PullActionPrompt.ready(subscribed: observer.subscribed, idle: observer.runIsIdle,
                                       blocked: machineBlocksStart || observer.connectionFailed,
                                       scaleReady: observer.scaleReady, manual: observer.manualMode,
@@ -1390,10 +1381,7 @@ struct OwnedPullControls: View {
         }
         let device = credential
         let boiler = command == .start ? boilerForPull : nil
-        if command == .start {
-            BoilerTrace.write("start: machine=\(configuredMicra?.id ?? "none") bluetooth=\(BoilerTrace.age(localBoiler?.at)) cloud=\(cloudMicra?.at.map { BoilerTrace.age(Date(timeIntervalSince1970: $0)) } ?? "none") mode=\(cloudMicra?.status?.mode ?? "nil") -> \(boiler.map { "\($0.current.map { "\($0)" } ?? "nil")/\($0.target.map { "\($0)" } ?? "nil")" } ?? "nothing")")
-            if boiler == nil { fillBoilerFromCloud() }
-        }
+        if command == .start, boiler == nil { fillBoilerFromCloud() }
         observer.drive(command, beanID: displayedBean, target: displayedTarget, boiler: boiler) {
             visit.active && !dimmed && credential == device && (command != .start || !machineBlocksStart)
         }

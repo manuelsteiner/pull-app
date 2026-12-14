@@ -19,9 +19,8 @@ struct PullTankMachine: Codable, Equatable, Sendable {
     }
 
     static func resolve(_ machines: [Configured], origin: URL) -> Self? {
-        guard let machine = onlyMicra(machines), machine.hasBleToken,
-              let name = MicraReadings.advertisedName(for: machine.serial) else { return nil }
-        return Self(origin: origin, id: machine.id, advertisedName: name)
+        guard let machine = onlyMicra(machines), machine.hasBleToken else { return nil }
+        return Self(origin: origin, id: machine.id, advertisedName: MicraReadings.expectedName(for: machine.serial))
     }
 }
 
