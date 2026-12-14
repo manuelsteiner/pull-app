@@ -40,17 +40,18 @@ struct CheckCarouselOrder {
             bag("undated-old", roasted: nil, created: 10),
         ]
         let order = WebBean.carousel(beans)
-        // New bags by ready day (in-window ready 2 days ago, cookie in 3,
-        // choco in 5, forever in 19), undated last; then opened ones.
-        precondition(names(order) == ["in-window", "cookie", "choco", "forever", "undated-old", "undated-new",
+        // Outward from the middle: new bags to the left, readiest nearest
+        // (in-window ready 2 days ago, cookie in 3, choco in 5, forever in
+        // 19), undated at the far left; opened ones to the right the same way.
+        precondition(names(order) == ["undated-new", "undated-old", "forever", "choco", "cookie", "in-window",
                                       "open-ready", "open-late", "open-undated"], "\(names(order))")
         // Start: the bag pulled last.
         precondition(order[WebBean.carouselStart(order)].name == "open-ready")
-        // Nothing pulled: the first ready new bag, else the first.
+        // Nothing pulled: the readiest new bag, next to the middle.
         let fresh = WebBean.carousel(beans.filter { $0.lastPulledAt == nil })
         precondition(fresh[WebBean.carouselStart(fresh)].name == "in-window")
         let resting = WebBean.carousel([bag("a", roasted: 1), bag("b", roasted: 2)])
-        precondition(resting[WebBean.carouselStart(resting)].name == "b")
+        precondition(names(resting) == ["a", "b"] && resting[WebBean.carouselStart(resting)].name == "b")
         // Freezer days push the ready day on.
         let thawed = bag("thawed", roasted: 10, freeze: "{\"from\": \"\(iso(-10))\", \"until\": \"\(iso(-4))\"}")
         precondition(thawed.daysToReady == 3, "\(String(describing: thawed.daysToReady))")

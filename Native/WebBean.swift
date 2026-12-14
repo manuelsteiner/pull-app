@@ -238,37 +238,45 @@ extension WebBean {
     }
 }
 
-/// The Ready carousel's order, left to right, the same on the phone, the
-/// watch and the hub: new bags (no shot yet) first, then opened ones. Each
-/// group runs by the day the bag is (or was) ready, earliest first; bags
-/// without a roast date or window come last in their group. Frozen bags stay
-/// off. Ties: roast date (older first), added (older first), name.
+/// The Ready carousel's order, the same on the phone, the watch and the hub.
+/// It runs outward from the middle, where new bags (no shot yet) meet opened
+/// ones: the readiest are next to each other, so swiping away from the
+/// middle in either direction reaches bags that are ready later. Left of
+/// the middle: new bags, the earliest ready nearest, bags without a roast
+/// date or window at the far left. Right: opened bags the same way, undated
+/// at the far right. Frozen and finished bags stay off. Ties: roast date
+/// (older nearer), added (older nearer), name.
 extension WebBean {
     static func carousel(_ beans: [WebBean]) -> [WebBean] {
-        beans.filter { !$0.frozenNow && $0.archivedAt == nil }.sorted { a, b in
-            if a.hasShots != b.hasShots { return !a.hasShots }
-            switch (a.daysToReady, b.daysToReady) {
-            case let (x?, y?) where x != y: return x < y
-            case (.some, nil): return true
-            case (nil, .some): return false
-            default: break
-            }
-            switch (a.roastDate, b.roastDate) {
-            case let (x?, y?) where x != y: return x < y
-            case (.some, nil): return true
-            case (nil, .some): return false
-            default: break
-            }
-            if (a.createdAt ?? 0) != (b.createdAt ?? 0) { return (a.createdAt ?? 0) < (b.createdAt ?? 0) }
-            return (a.name.lowercased(), a.id) < (b.name.lowercased(), b.id)
+        let shown = beans.filter { !$0.frozenNow && $0.archivedAt == nil }
+        let new = shown.filter { !$0.hasShots }.sorted(by: readier)
+        let opened = shown.filter(\.hasShots).sorted(by: readier)
+        return new.reversed() + opened
+    }
+
+    /// Readier first: ready earlier, undated last.
+    private static func readier(_ a: WebBean, _ b: WebBean) -> Bool {
+        switch (a.daysToReady, b.daysToReady) {
+        case let (x?, y?) where x != y: return x < y
+        case (.some, nil): return true
+        case (nil, .some): return false
+        default: break
         }
+        switch (a.roastDate, b.roastDate) {
+        case let (x?, y?) where x != y: return x < y
+        case (.some, nil): return true
+        case (nil, .some): return false
+        default: break
+        }
+        if (a.createdAt ?? 0) != (b.createdAt ?? 0) { return (a.createdAt ?? 0) < (b.createdAt ?? 0) }
+        return (a.name.lowercased(), a.id) < (b.name.lowercased(), b.id)
     }
 
     /// The card shown when nothing newer was picked: the bag pulled last,
-    /// else the first new bag that is ready, else the first.
+    /// else the readiest new bag (the one in the middle), else the first.
     static func carouselStart(_ ordered: [WebBean]) -> Int {
         if let pulled = lastPulled(ordered) { return pulled }
-        return ordered.firstIndex { !$0.hasShots && ($0.daysToReady ?? 1) <= 0 } ?? 0
+        return ordered.lastIndex { !$0.hasShots } ?? 0
     }
 
     static func lastPulled(_ beans: [WebBean]) -> Int? {
