@@ -204,31 +204,35 @@ struct WebBeanDetail: View {
         }
     }
 
-    @ViewBuilder private func bag(_ bean: WebBean) -> some View {
-        if hasBag(bean) {
-            PullSection("Bag") {
-                if let roasted = roastedLabel(bean) { LabeledContent("Roasted", value: roasted) }
-                if let level = bean.roastLevel { LabeledContent("Roast", value: level.capitalized) }
-                if let type = bean.roastingTypeLabel { LabeledContent("Roast type", value: type) }
-                if let rest = bean.rest, let age = bean.restAge, let window = bean.restDays {
-                    PullRestTimeline(rest: rest, age: age, window: window)
-                } else if let rest = bean.restDays, rest.count == 2 {
-                    LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
+    /// Always shown: it holds the Rating row.
+    private func bag(_ bean: WebBean) -> some View {
+        PullSection("Bag") {
+            if let roasted = roastedLabel(bean) { LabeledContent("Roasted", value: roasted) }
+            if let level = bean.roastLevel { LabeledContent("Roast", value: level.capitalized) }
+            if let type = bean.roastingTypeLabel { LabeledContent("Roast type", value: type) }
+            if let rest = bean.rest, let age = bean.restAge, let window = bean.restDays {
+                PullRestTimeline(rest: rest, age: age, window: window)
+            } else if let rest = bean.restDays, rest.count == 2 {
+                LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
+            }
+            if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
+            if let bag = bean.bagG { LabeledContent("Bag size", value: "\(bag) g") }
+            if let price = bean.priceLabel { LabeledContent("Price", value: price) }
+            // Always shown, to rate in place (Pull Web's quick rating).
+            LabeledContent("Rating") {
+                PullQuickRating(rating: bean.rating.flatMap { (1...5).contains($0) ? $0 : nil }) { rating in
+                    let updated = try await library.rateBean(summary.id, rating: rating, session: library.sessionID)
+                    if updated.id == summary.id { detail = updated }
                 }
-                if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
-                if let bag = bean.bagG { LabeledContent("Bag size", value: "\(bag) g") }
-                if let price = bean.priceLabel { LabeledContent("Price", value: price) }
-                if let rating = bean.rating, (1...5).contains(rating) {
-                    LabeledContent("Rating") { PullRatingDrops(rating: rating) }
-                }
-                if let left = bean.shotsLeft { LabeledContent("Shots left", value: "About \(left)") }
-                if let url = shopURL(bean) {
-                    LabeledContent("Shop") {
-                        Link(destination: url) {
-                            Text(displayURL(url)).lineLimit(1).truncationMode(.middle)
-                        }
-                        .foregroundStyle(Palette.crema)
+                .disabled(detail == nil || library.credential == nil)
+            }
+            if let left = bean.shotsLeft { LabeledContent("Shots left", value: "About \(left)") }
+            if let url = shopURL(bean) {
+                LabeledContent("Shop") {
+                    Link(destination: url) {
+                        Text(displayURL(url)).lineLimit(1).truncationMode(.middle)
                     }
+                    .foregroundStyle(Palette.crema)
                 }
             }
         }
@@ -265,12 +269,6 @@ struct WebBeanDetail: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
-    }
-
-    private func hasBag(_ bean: WebBean) -> Bool {
-        bean.roastLevel != nil || bean.roastDate != nil || bean.bagG != nil || bean.restDays?.count == 2 ||
-            bean.shotsLeft != nil || bean.freeze != nil || shopURL(bean) != nil ||
-            bean.roastingTypeLabel != nil || bean.price != nil || bean.rating.map { (1...5).contains($0) } == true
     }
 
     private func shopURL(_ bean: WebBean) -> URL? {
@@ -934,10 +932,7 @@ struct WebBeanEditor: View {
                 }
                 Section("Tasting") {
                     // The shot editor's rating, in whole drops.
-                    Picker("Rating", selection: $form.details.rating) {
-                        Text("Not rated").tag(nil as Int?)
-                        ForEach(1...5, id: \.self) { value in Text("\(value)/5").tag(Optional(value)) }
-                    }
+                    PullDropRatingRow(rating: $form.details.rating)
                     TextField("Note", text: $form.note, prompt: Text("Tasting notes, where it's from…"), axis: .vertical)
                         .lineLimit(3...8)
                 }

@@ -768,15 +768,21 @@ struct WebShotDetail: View {
     }
 
     /// The shot's numbers first, as labelled columns (the Fitness summary's
-    /// pattern), then when and the rating, then the bean as a link (Pull Web's order).
+    /// pattern), then when and the drops to rate it in place, then the bean as a link (Pull Web's order).
     private func header(_ detail: WebShot) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             shotStats(detail)
             HStack(spacing: 8) {
                 Text(library.shotDate(detail.date)).font(.footnote).foregroundStyle(Palette.muted)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
-                if let rating = detail.rating {
-                    PullRatingDrops(rating: rating)
+                PullQuickRating(rating: detail.rating) { rating in
+                    // Shots here are on the server already, so this is a plain
+                    // PATCH: the hub only ever patches bean and yield.
+                    let session = library.sessionID
+                    let updated = try await library.editShot(id: detail.id, patch: WebShotPatch(rating: .some(rating)),
+                                                             session: session)
+                    if session == library.sessionID, updated.id == summary.id { shot = updated }
                 }
             }
             beanCard(detail)

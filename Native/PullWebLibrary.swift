@@ -191,6 +191,17 @@ final class PullWebLibrary {
         return bean
     }
 
+    /// The bag page's drops: only the rating, without reloading the library.
+    func rateBean(_ id: String, rating: Int?, session: UUID) async throws -> WebBean {
+        let path = try PullWebAPI.settingsRecordPath("beans", id: id)
+        let bean: WebBean = try await withCredential(session: session) {
+            try await PullWebAPI.updateSettings($0, path: path, method: "PATCH", fields: ["rating": rating as Any? ?? NSNull()])
+        }
+        guard bean.id == id else { throw PullWebError.invalidResponse }
+        applyBean(bean)
+        return bean
+    }
+
     func setBeanArchived(_ id: String, archived: Bool, session: UUID) async throws -> WebBean {
         let bean = try await withCredential(session: session) {
             try await PullWebAPI.archiveBean($0, id: id, archived: archived)

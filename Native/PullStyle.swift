@@ -184,17 +184,6 @@ struct PullRestTimeline: View {
     }
 }
 
-/// A rating as whole drops, read-only: "●●●●○" in crema (the shot page's).
-struct PullRatingDrops: View {
-    let rating: Int
-
-    var body: some View {
-        Text(String(repeating: "●", count: rating) + String(repeating: "○", count: max(0, 5 - rating)))
-            .font(.footnote).tracking(2).foregroundStyle(Palette.crema)
-            .accessibilityLabel("Rating \(rating) of 5")
-    }
-}
-
 /// The flavour profile as small outlined capsules that wrap (Pull Web's
 /// `.flavours`): hairline border, muted text. With `remove`, each chip has
 /// an × that takes it away (the editor's token field).

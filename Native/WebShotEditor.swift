@@ -84,10 +84,7 @@ struct WebShotEditor: View {
                     numericField("Boiler target", unit: "°C", text: $boilerTarget, identifier: "shot-edit-boiler-target")
                 }
                 Section("Tasting") {
-                    Picker("Rating", selection: $rating) {
-                        Text("Not rated").tag(nil as Int?)
-                        ForEach(1...5, id: \.self) { value in Text("\(value)/5").tag(Optional(value)) }
-                    }
+                    PullDropRatingRow(rating: $rating)
                     TextField("Note", text: $note, prompt: Text("Tasting notes"), axis: .vertical)
                         .lineLimit(3...8).accessibilityIdentifier("shot-edit-note")
                 }
