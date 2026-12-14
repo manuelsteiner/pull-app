@@ -59,6 +59,11 @@ struct OwnedPullControls: View {
     @State private var localMicra: (status: PullMicraStatus, at: Date)?
     /// The coffee boiler from the last Bluetooth read, only while brewing.
     @State private var localBoiler: (boiler: OwnedStopperShot.Boiler, at: Date, machineID: String)?
+    /// False from opening until the first Micra read of this visit is done
+    /// (or 8 s pass): like the hub, start only once the machine was read, so
+    /// the shot carries the boiler.
+    @State private var boilerCheckDone = true
+    @State private var micraTokenCache: (machineID: String, device: PullWebCredential, token: Data)?
     @State private var cloudMicra: WebMachine.Cloud?
     @State private var expiredMicraAt: Date?
     @State private var readyUntil: Date?
@@ -233,7 +238,8 @@ struct OwnedPullControls: View {
     }
     private var canStart: Bool {
         guard let beanTarget else { return false }
-        return visit.active && !dimmed && observer.canStartRemote && observer.canApplyTarget(beanTarget) && !machineBlocksStart
+        return visit.active && !dimmed && observer.canStartRemote && observer.canApplyTarget(beanTarget) &&
+            !machineBlocksStart && boilerCheckDone
     }
     private var canStop: Bool {
         return visit.active && !dimmed && observer.canStopRemote
@@ -491,13 +497,39 @@ struct OwnedPullControls: View {
     }
 
     private func monitorTank(_ visit: Visit) async {
-        guard visit.active, let device = visit.device else { return }
-        while !Task.isCancelled {
-            let nextPoll = ContinuousClock.now.advanced(by: .seconds(10))
-            if !observer.controlExecution && !observer.controlBusy && wakeRequest == nil {
-                await refreshMachine(device)
+        guard visit.active, let device = visit.device else {
+            boilerCheckDone = true
+            return
+        }
+        boilerCheckDone = boilerForPull?.current != nil
+        BoilerTrace.write("visit: boiler \(boilerCheckDone ? "fresh" : "needs a read")")
+        let cap = Task {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled, !boilerCheckDone {
+                BoilerTrace.write("visit: 8 s passed without a Micra read")
+                boilerCheckDone = true
             }
-            do { try await ContinuousClock().sleep(until: nextPoll) } catch { return }
+        }
+        defer {
+            cap.cancel()
+            boilerCheckDone = true
+        }
+        let clock = ContinuousClock()
+        var nextPoll = clock.now
+        while !Task.isCancelled {
+            let idle = !observer.controlExecution && !observer.controlBusy && wakeRequest == nil
+            if clock.now >= nextPoll {
+                nextPoll = clock.now.advanced(by: .seconds(10))
+                if idle { await refreshMachine(device) }
+                // Nothing to read over Bluetooth (no Micra, no token): don't wait.
+                if configuredMicra == nil || tankMachine == nil { boilerCheckDone = true }
+            } else if !boilerCheckDone, idle, let machine = tankMachine, observer.canInspectTank {
+                // The ShotStopper just came up: read the Micra now, not at the next poll.
+                await refreshLocalMicra(device, machine: machine)
+            }
+            // Until the first read is done, look again soon for the ShotStopper.
+            let wake = boilerCheckDone ? nextPoll : min(nextPoll, clock.now.advanced(by: .milliseconds(250)))
+            do { try await clock.sleep(until: wake) } catch { return }
         }
     }
 
@@ -535,16 +567,18 @@ struct OwnedPullControls: View {
         tankMachine = PullTankMachine.resolve(machines, origin: device.origin)
         tankIdentityCheckedAt = next == nil ? nil : .now
         guard let next, !observer.controlExecution, !observer.controlBusy else { return }
-        async let cloud = readCloud(device, machineID: next.id)
-        if let machine = tankMachine, observer.canInspectTank { await refreshLocalMicra(device, machine: machine) }
-        let response = await cloud
-        if !Task.isCancelled, configuredMicra == next, wakeRequest == nil {
+        // The cloud answers on its own: the Bluetooth read must not wait for it.
+        let cloud = Task { await readCloud(device, machineID: next.id) }
+        Task {
+            let response = await cloud.value
+            guard configuredMicra == next, wakeRequest == nil, credential == device else { return }
             if let response {
                 if (response.at ?? 0) >= (cloudMicra?.at ?? 0) { cloudMicra = response }
             } else {
                 cloudMicra = nil
             }
         }
+        if let machine = tankMachine, observer.canInspectTank { await refreshLocalMicra(device, machine: machine) }
     }
 
     private func readCloud(_ device: PullWebCredential, machineID: String) async -> WebMachine.Cloud? {
@@ -560,13 +594,20 @@ struct OwnedPullControls: View {
     }
 
     private func refreshLocalMicra(_ device: PullWebCredential, machine: PullTankMachine) async {
-        guard let token = try? await PullWebAPI.micraToken(device, machineID: machine.id) else {
+        let token: Data
+        if let cached = micraTokenCache, cached.machineID == machine.id, cached.device == device {
+            token = cached.token
+        } else if let fetched = try? await PullWebAPI.micraToken(device, machineID: machine.id) {
+            token = fetched
+            micraTokenCache = (machine.id, device, fetched)
+        } else {
             BoilerTrace.write("bluetooth: no Micra token")
-            if !Task.isCancelled { updateTank(nil); localMicra = nil }
+            if !Task.isCancelled { updateTank(nil); localMicra = nil; boilerCheckDone = true }
             return
         }
         guard !Task.isCancelled, wakeRequest == nil, observer.canInspectTank else { return }
         tankInspection.start(expectedName: machine.advertisedName, token: token, tankAlongside: observer)
+        defer { boilerCheckDone = true }
         while tankInspection.busy {
             do { try await Task.sleep(for: .milliseconds(150)) }
             catch { tankInspection.cancel(); return }
@@ -574,6 +615,7 @@ struct OwnedPullControls: View {
         guard !Task.isCancelled, wakeRequest == nil, observer.canInspectTank else { return }
         guard let result = tankInspection.result else {
             BoilerTrace.write("bluetooth: no result (\(tankInspection.message ?? "no message"))")
+            micraTokenCache = nil
             updateTank(nil)
             localMicra = nil
             return
@@ -986,6 +1028,7 @@ struct OwnedPullControls: View {
     private var startContext: String? {
         if observer.machineBusy { return "Machine busy" }
         if credential == nil { return issues.isEmpty ? "Pair with Pull Web to start" : nil }
+        if !boilerCheckDone, observer.subscribed, observer.runIsIdle, !machineBlocksStart { return "Reading the Micra…" }
         return PullActionPrompt.ready(subscribed: observer.subscribed, idle: observer.runIsIdle,
                                       blocked: machineBlocksStart || observer.connectionFailed,
                                       scaleReady: observer.scaleReady, manual: observer.manualMode,
