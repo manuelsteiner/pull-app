@@ -10,6 +10,9 @@ import SwiftUI
 /// `PullQuickRating` on the detail pages (saved at once).
 struct PullDropRating: View {
     @Binding var rating: Int?
+    /// The empty drops' outline. The faint default suits the detail pages'
+    /// dark cards; on the system's lighter form rows it disappears.
+    var outline: Color = Palette.dotInactive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     /// The value before the last change, for the order of the fill.
@@ -30,7 +33,7 @@ struct PullDropRating: View {
         HStack(spacing: 0) {
             ForEach(1...5, id: \.self) { value in
                 Button { tap(value) } label: {
-                    RatingDrop(filled: value <= (rating ?? 0), pops: pops[value - 1])
+                    RatingDrop(filled: value <= (rating ?? 0), outline: outline, pops: pops[value - 1])
                         .animation(reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.16)
                             .delay(Double(order(value)) * 0.035), value: rating)
                         .frame(width: Self.slot, height: Self.slot)
@@ -80,7 +83,7 @@ struct PullDropRatingRow: View {
 
     var body: some View {
         LabeledContent("Rating") {
-            PullDropRating(rating: $rating)
+            PullDropRating(rating: $rating, outline: Palette.muted)
                 .padding(.vertical, -10)
                 .padding(.trailing, -PullDropRating.trailingInset)
         }
@@ -91,6 +94,7 @@ struct PullDropRatingRow: View {
 /// The app's drop (`PullMark.outline`), outlined or filled in crema.
 private struct RatingDrop: View {
     let filled: Bool
+    let outline: Color
     let pops: Int
 
     var body: some View {
@@ -100,7 +104,7 @@ private struct RatingDrop: View {
             CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: -bounds.minX, y: -bounds.minY))
         ZStack {
             path.fill(filled ? Palette.crema : Color.clear)
-            path.stroke(filled ? Palette.crema : Palette.dotInactive,
+            path.stroke(filled ? Palette.crema : outline,
                         style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
         .frame(width: bounds.width * scale, height: bounds.height * scale)
