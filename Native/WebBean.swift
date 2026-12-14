@@ -238,6 +238,53 @@ extension WebBean {
     }
 }
 
+/// The Ready carousel's order, left to right, the same on the phone, the
+/// watch and the hub: new bags (no shot yet) first, then opened ones. Each
+/// group runs by the day the bag is (or was) ready, earliest first; bags
+/// without a roast date or window come last in their group. Frozen bags stay
+/// off. Ties: roast date (older first), added (older first), name.
+extension WebBean {
+    static func carousel(_ beans: [WebBean]) -> [WebBean] {
+        beans.filter { !$0.frozenNow && $0.archivedAt == nil }.sorted { a, b in
+            if a.hasShots != b.hasShots { return !a.hasShots }
+            switch (a.daysToReady, b.daysToReady) {
+            case let (x?, y?) where x != y: return x < y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: break
+            }
+            switch (a.roastDate, b.roastDate) {
+            case let (x?, y?) where x != y: return x < y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: break
+            }
+            if (a.createdAt ?? 0) != (b.createdAt ?? 0) { return (a.createdAt ?? 0) < (b.createdAt ?? 0) }
+            return (a.name.lowercased(), a.id) < (b.name.lowercased(), b.id)
+        }
+    }
+
+    /// The card shown when nothing newer was picked: the bag pulled last,
+    /// else the first new bag that is ready, else the first.
+    static func carouselStart(_ ordered: [WebBean]) -> Int {
+        if let pulled = lastPulled(ordered) { return pulled }
+        return ordered.firstIndex { !$0.hasShots && ($0.daysToReady ?? 1) <= 0 } ?? 0
+    }
+
+    static func lastPulled(_ beans: [WebBean]) -> Int? {
+        beans.indices.filter { beans[$0].lastPulledAt != nil }.max { beans[$0].lastPulledAt! < beans[$1].lastPulledAt! }
+    }
+
+    /// Days until the window opens: 0 today, negative once it has (−3: ready
+    /// three days ago). Freezer days don't count. Nil without a roast date
+    /// or a window.
+    var daysToReady: Int? {
+        guard let window = restDays, window.count == 2, let roast = Self.day(roastDate),
+              let off = Calendar.current.dateComponents([.day], from: roast, to: Self.today).day else { return nil }
+        return window[0] - (off >= 0 ? max(0, off - frozenDays) : off)
+    }
+}
+
 /// Bag details, as Pull Web's bean page shows them.
 extension WebBean {
     /// The line under the name: the server's `origin` (the bag's own line,

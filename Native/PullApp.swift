@@ -174,7 +174,7 @@ private struct PullRoot: View {
 
     private var watchControls: some View {
         OwnedPullControls(observer: ownedObserver, credential: WatchPairingLink.shared.inbox.credential,
-                          beans: watchBeans.filter { !$0.frozenNow }, visible: !showingWatchSettings && !wakeVisible,
+                          beans: WebBean.carousel(watchBeans), visible: !showingWatchSettings && !wakeVisible,
                           openSettings: {
                               if !ownedObserver.controlExecution && !ownedObserver.controlBusy {
                                   showingWatchSettings = true
@@ -189,16 +189,31 @@ private struct PullRoot: View {
                 let cache = try? JSONDecoder().decode(WatchBeanCache.self, from: watchBeanCache)
                 watchBeans = cache?.origin == credential.origin && cache?.deviceID == credential.deviceID
                     ? cache?.beans ?? [] : []
+            }
+            // Restarts whenever the app turns active (wrist raised, opened):
+            // reads the bags at once, then every minute while it stays so.
+            .task(id: WatchBeanRefresh(credential: WatchPairingLink.shared.inbox.credential,
+                                       active: scenePhase == .active && !showingWatchSettings)) {
+                guard let credential = WatchPairingLink.shared.inbox.credential,
+                      scenePhase == .active, !showingWatchSettings else { return }
                 while !Task.isCancelled {
-                    if scenePhase == .active, !showingWatchSettings,
-                       let beans = try? await PullWebAPI.activeBeans(credential), !Task.isCancelled {
+                    do {
+                        let beans = try await PullWebAPI.activeBeans(credential)
+                        guard !Task.isCancelled else { return }
                         watchBeans = beans
                         watchBeanCache = (try? JSONEncoder().encode(WatchBeanCache(
                             origin: credential.origin, deviceID: credential.deviceID, beans: beans))) ?? Data()
+                    } catch {
+                        print("Pull watch: reading the bags failed: \(error)")
                     }
                     do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 }
             }
+    }
+
+    private struct WatchBeanRefresh: Equatable {
+        let credential: PullWebCredential?
+        let active: Bool
     }
     #endif
 

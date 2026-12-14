@@ -90,7 +90,7 @@ struct WebPullView: View {
 
     var body: some View {
         OwnedPullControls(observer: ownedObserver, credential: library.credential,
-                          beans: library.pullBeans.filter { !$0.frozenNow }, visible: visible)
+                          beans: WebBean.carousel(library.pullBeans), visible: visible)
     }
 }
 

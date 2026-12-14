@@ -19,6 +19,8 @@ struct OwnedPullControls: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("pullLocalBeanSelections") private var storedSelections: Data = Data()
+    /// When each pick was made (unix s): a shot pulled later, anywhere, wins.
+    @AppStorage("pullLocalBeanSelectionTimes") private var storedSelectionTimes: Data = Data()
     #if os(watchOS)
     @Environment(\.isLuminanceReduced) private var dimmed
     @AppStorage("watchShowsPullCurve") private var showCurve = true
@@ -220,9 +222,18 @@ struct OwnedPullControls: View {
         (try? JSONDecoder().decode([String: String].self, from: storedSelections)) ?? [:]
     }
 
+    private var selectionTimes: [String: Double] {
+        (try? JSONDecoder().decode([String: Double].self, from: storedSelectionTimes)) ?? [:]
+    }
+
+    /// The picked bag, unless a shot was pulled after the pick (then that
+    /// bag, as on the hub); without a pick, `WebBean.carouselStart`.
     private var index: Int {
-        guard let selectionKey, let id = selections[selectionKey] else { return 0 }
-        return beans.firstIndex { $0.id == id } ?? 0
+        guard let selectionKey, let id = selections[selectionKey],
+              let picked = beans.firstIndex(where: { $0.id == id }) else { return WebBean.carouselStart(beans) }
+        if let last = WebBean.lastPulled(beans), let pulledAt = beans[last].lastPulledAt,
+           Double(pulledAt) > selectionTimes[selectionKey] ?? 0 { return last }
+        return picked
     }
 
     private var bean: WebBean? { beans.isEmpty ? nil : beans[index] }
@@ -994,9 +1005,12 @@ struct OwnedPullControls: View {
         guard !observer.controlExecution, let selectionKey, beans.indices.contains(position), position != index else { return }
         var updated = selections
         updated[selectionKey] = beans[position].id
-        if let data = try? JSONEncoder().encode(updated) {
+        var times = selectionTimes
+        times[selectionKey] = Date.now.timeIntervalSince1970
+        if let data = try? JSONEncoder().encode(updated), let timeData = try? JSONEncoder().encode(times) {
             skippedBagVisit = nil
             readyBag = cachedBag(for: beans[position])
+            storedSelectionTimes = timeData
             storedSelections = data
         }
     }
