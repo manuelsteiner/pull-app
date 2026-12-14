@@ -125,29 +125,14 @@ struct WebShot: Decodable, Identifiable {
 
     var date: Date { Date(timeIntervalSince1970: startedAt ?? createdAt) }
 
-    /// One line for where the shot came from, as Pull Web's "Source" row:
-    /// "Apple Watch", "Hub · kitchen", "Paddle · saved by kitchen",
-    /// "By hand · on the web".
-    var sourceLabel: String? {
-        let name = device?.name.flatMap { $0.isEmpty ? nil : $0 }
-        let app = Self.platformLabel(device?.platform) ?? name
-        switch source {
-        case "phone": return app ?? "Pull app"
-        case "hub": return name.map { "Hub · \($0)" } ?? "Hub"
-        case "paddle": return name.map { "Paddle · saved by \($0)" } ?? "Paddle"
-        case nil: return device == nil ? "By hand · on the web" : "By hand" + (app.map { " · on \($0)" } ?? "")
-        case let other?: return other.capitalized
-        }
+    /// One line for where the shot came from, as Pull Web's "Source" row.
+    var sourceLabel: String {
+        ShotSource.label(source: source, deviceName: device?.name, kind: device?.kind, platform: device?.platform)
     }
 
-    static func platformLabel(_ platform: String?) -> String? {
-        switch platform {
-        case "iphone": "iPhone"
-        case "ipad": "iPad"
-        case "watch": "Apple Watch"
-        default: nil
-        }
-    }
+    /// How it ended, as Pull Web's "Ended" row; nil without `ended`.
+    var endedLabel: String? { ShotSource.ended(source: source, ended: ended) }
+
     var name: String { bean?.name ?? "Unknown bean" }
 }
 
