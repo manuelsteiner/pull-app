@@ -133,6 +133,8 @@ final class ShotStopperObserver: NSObject {
     private(set) var stoppedShotAt: Date?
     var finishedDuration: Int? { duration }
     private var beanID: String?
+    /// The boiler reading the controls had when this device started the shot.
+    private var boiler: OwnedStopperShot.Boiler?
     private var commandInhibited = false
     private var preflightCounter: UInt8?
     private var requestedTarget: Int?
@@ -323,11 +325,12 @@ final class ShotStopperObserver: NSObject {
         }
     }
 
-    func drive(_ command: StopperRunState.Command, beanID: String? = nil, target: Int? = nil, applyOnly: Bool = false, whileAllowed: @escaping () -> Bool) {
+    func drive(_ command: StopperRunState.Command, beanID: String? = nil, target: Int? = nil,
+               boiler: OwnedStopperShot.Boiler? = nil, applyOnly: Bool = false, whileAllowed: @escaping () -> Bool) {
         guard whileAllowed() else { return }
         if refreshingReadiness {
             deferredDrive = { [weak self] in
-                self?.drive(command, beanID: beanID, target: target, applyOnly: applyOnly, whileAllowed: whileAllowed)
+                self?.drive(command, beanID: beanID, target: target, boiler: boiler, applyOnly: applyOnly, whileAllowed: whileAllowed)
             }
             return
         }
@@ -340,7 +343,10 @@ final class ShotStopperObserver: NSObject {
             applyingTarget = false
             verifyingTarget = false
             preflightGoal = nil
-            if !applyOnly { self.beanID = beanID }
+            if !applyOnly {
+                self.beanID = beanID
+                self.boiler = boiler
+            }
         case .stop:
             guard canStopRemote else { return }
         case .clean:
@@ -796,7 +802,8 @@ final class ShotStopperObserver: NSObject {
             return
         }
         pendingStorage = OwnedStopperShot.make(start: startedAt, duration: duration, target: targetGrams,
-                                                beanID: beanID, manual: manualStop, capture: capture, origin: captureOrigin)
+                                                beanID: beanID, manual: manualStop, boiler: boiler,
+                                                capture: capture, origin: captureOrigin)
         savePendingCapture()
         disconnect("Capture finished.", failure: false)
     }

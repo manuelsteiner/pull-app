@@ -109,6 +109,81 @@ struct PullRestDot: View {
     }
 }
 
+/// Where the bag is in its rest window: the state on one line ("● Resting,
+/// ready in 3 days"), then a line from roasting past the window's end with
+/// the window shaded and today marked, then "Day 4" and "Window 7–21 days".
+struct PullRestTimeline: View {
+    let rest: WebBean.Rest
+    let age: Int
+    let window: [Int]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                PullRestDot(rest: rest)
+                Text(rest.label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+            bar.frame(height: 12)
+            HStack {
+                Text(age == 1 ? "Day 1 off roast" : "Day \(age) off roast")
+                Spacer(minLength: 8)
+                Text("Window \(window[0])–\(window[1]) days")
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(Palette.muted)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rest")
+        .accessibilityValue("\(rest.label). Day \(age) off roast, window \(window[0]) to \(window[1]) days.")
+    }
+
+    /// Days shown: past the window by half its length (at least 3 days), or
+    /// to today, but never more than twice the window's end.
+    private var span: Double {
+        let tail = max(3, (window[1] - window[0]) / 2)
+        return Double(max(window[1] + tail, min(age + 1, window[1] * 2), 1))
+    }
+
+    private var bar: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let x = { (day: Double) in min(max(day / span, 0), 1) * width }
+            let from = x(Double(window[0]))
+            let to = x(Double(window[1]))
+            let today = x(Double(age))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.track).frame(height: 4)
+                Capsule().fill(Palette.dotGreen.opacity(isWindow ? 0.9 : 0.45))
+                    .frame(width: max(to - from, 4), height: 4)
+                    .offset(x: from)
+                Circle()
+                    .fill(rest == .frozen ? Palette.card : marker)
+                    .overlay { Circle().strokeBorder(rest == .frozen ? Palette.dim : Palette.card, lineWidth: 2) }
+                    .frame(width: 12, height: 12)
+                    .offset(x: min(max(today - 6, 0), width - 12))
+            }
+            .frame(maxHeight: .infinity)
+        }
+    }
+
+    private var isWindow: Bool {
+        if case .window = rest { return true }
+        return false
+    }
+
+    private var marker: Color {
+        switch rest {
+        case .resting: Palette.amber
+        case .window: Palette.dotGreen
+        case .past, .frozen: Palette.dim
+        }
+    }
+}
+
 /// A rating as whole drops, read-only: "●●●●○" in crema (the shot page's).
 struct PullRatingDrops: View {
     let rating: Int

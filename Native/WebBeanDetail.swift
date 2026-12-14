@@ -208,11 +208,11 @@ struct WebBeanDetail: View {
         if hasBag(bean) {
             PullSection("Bag") {
                 if let roasted = roastedLabel(bean) { LabeledContent("Roasted", value: roasted) }
-                if bean.roastLevel != nil || bean.rest != nil {
-                    LabeledContent("Roast") { roastValue(bean) }
-                }
+                if let level = bean.roastLevel { LabeledContent("Roast", value: level.capitalized) }
                 if let type = bean.roastingTypeLabel { LabeledContent("Roast type", value: type) }
-                if let rest = bean.restDays, rest.count == 2 {
+                if let rest = bean.rest, let age = bean.restAge, let window = bean.restDays {
+                    PullRestTimeline(rest: rest, age: age, window: window)
+                } else if let rest = bean.restDays, rest.count == 2 {
                     LabeledContent("Rest window", value: "\(rest[0])–\(rest[1]) days")
                 }
                 if let frozen = frozenLabel(bean) { LabeledContent("Frozen", value: frozen) }
@@ -296,18 +296,6 @@ struct WebBeanDetail: View {
         case 1: return "\(day) · 1 day ago"
         case let n? where n > 1: return "\(day) · \(n) days ago"
         default: return day
-        }
-    }
-
-    /// "Light · ● In its window, 5 days left".
-    private func roastValue(_ bean: WebBean) -> some View {
-        HStack(spacing: 6) {
-            if let level = bean.roastLevel { Text(level.capitalized) }
-            if let rest = bean.rest {
-                if bean.roastLevel != nil { Text("·").foregroundStyle(Palette.muted) }
-                PullRestDot(rest: rest)
-                Text(rest.label)
-            }
         }
     }
 

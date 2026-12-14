@@ -17,6 +17,8 @@ struct WebShotEditor: View {
     @State private var note: String
     @State private var grinderID: String?
     @State private var prep: [WebShot.Prep]
+    @State private var boilerCurrent: String
+    @State private var boilerTarget: String
     @State private var grinders: [WebSettingsRoster.Entry] = []
     @State private var tools: [WebSettingsRoster.Entry] = []
     @State private var equipmentError: String?
@@ -38,6 +40,13 @@ struct WebShotEditor: View {
         _note = State(initialValue: shot?.note ?? "")
         _grinderID = State(initialValue: shot?.grinder?.id)
         _prep = State(initialValue: shot?.prep ?? [])
+        _boilerCurrent = State(initialValue: Self.celsius(shot?.boiler?.current))
+        _boilerTarget = State(initialValue: Self.celsius(shot?.boiler?.target))
+    }
+
+    private static func celsius(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "" }
+        return tenths(Int((value * 10).rounded()))
     }
 
     private var beans: [WebBean] { library.snapshot?.beans ?? [] }
@@ -69,6 +78,14 @@ struct WebShotEditor: View {
                     }
                 } else {
                     equipment
+                }
+                Section {
+                    numericField("Boiler", unit: "°C", text: $boilerCurrent, identifier: "shot-edit-boiler")
+                    numericField("Boiler target", unit: "°C", text: $boilerTarget, identifier: "shot-edit-boiler-target")
+                } header: {
+                    Text("Machine")
+                } footer: {
+                    Text("The coffee boiler when the shot started.")
                 }
                 Section("Tasting") {
                     Picker("Rating", selection: $rating) {
@@ -167,7 +184,16 @@ struct WebShotEditor: View {
         guard let shot else { return beanID != "" && !duration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return beanID != shot.bean?.id || dose != (shot.doseDg.map(tenths) ?? "") ||
             yield != (shot.yieldDg.map(tenths) ?? "") || grind != (shot.grind ?? "") ||
-            rating != shot.rating || note != (shot.note ?? "") || grinderID != shot.grinder?.id || prep != (shot.prep ?? [])
+            rating != shot.rating || note != (shot.note ?? "") || grinderID != shot.grinder?.id || prep != (shot.prep ?? []) ||
+            boilerCurrent != Self.celsius(shot.boiler?.current) || boilerTarget != Self.celsius(shot.boiler?.target)
+    }
+
+    /// Both parts from the form; nil when both are empty (clears the reading).
+    private func boilerPatch() throws -> WebShotPatch.BoilerPatch? {
+        let current = try recipeTenths(boilerCurrent, range: 0...1500, label: "Boiler")
+        let target = try recipeTenths(boilerTarget, range: 0...1500, label: "Boiler target")
+        guard current != nil || target != nil else { return nil }
+        return .init(current: current.map { Double($0) / 10 }, target: target.map { Double($0) / 10 })
     }
 
     private func patch(_ shot: WebShot) throws -> WebShotPatch {
@@ -184,6 +210,9 @@ struct WebShotEditor: View {
         }
         if grinderID != shot.grinder?.id { change.grinderId = .some(grinderID) }
         if prep != (shot.prep ?? []) { change.prep = prep.map { .init(toolId: $0.toolId, setting: $0.setting) } }
+        if boilerCurrent != Self.celsius(shot.boiler?.current) || boilerTarget != Self.celsius(shot.boiler?.target) {
+            change.boiler = .some(try boilerPatch())
+        }
         return change
     }
 
@@ -199,6 +228,9 @@ struct WebShotEditor: View {
         fields["dose_dg"] = try recipeTenths(dose, range: 1...1000, label: "Dose")
         fields["yield_dg"] = try recipeTenths(yield, range: 1...10000, label: "Yield")
         fields["rating"] = rating
+        if let boiler = try boilerPatch() {
+            fields["boiler"] = ["current": boiler.current as Any? ?? NSNull(), "target": boiler.target as Any? ?? NSNull()]
+        }
         return fields
     }
 
@@ -221,6 +253,11 @@ struct WebShotEditor: View {
                     didSave(saved)
                     if let requestedYield = change.yieldDg, saved.yieldDg != requestedYield {
                         error = "Pull Web did not save the requested yield."
+                        return
+                    }
+                    if let requested = change.boiler,
+                       requested?.current != saved.boiler?.current || requested?.target != saved.boiler?.target {
+                        error = "This Pull Web server does not save boiler temperatures yet."
                         return
                     }
                     dismiss()

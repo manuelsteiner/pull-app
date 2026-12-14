@@ -893,7 +893,7 @@ struct WebShotDetail: View {
         VStack(alignment: .leading, spacing: 16) {
             if shot.targetG != nil || shot.doseDg != nil || shot.ratio != nil || shot.grinder?.name != nil ||
                 shot.grind?.isEmpty == false || shot.prep?.isEmpty == false || shot.preBrew != nil ||
-                shot.boiler?.current != nil || shot.boiler?.target != nil || shot.source != nil || shot.ended != nil {
+                shot.boiler?.current != nil || shot.boiler?.target != nil || shot.sourceLabel != nil || shot.ended != nil {
                 PullSection("Recipe") {
                     if let dose = shot.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
                     if let target = shot.targetG { LabeledContent("Goal", value: "\(wholeGrams(target)) g") }
@@ -922,7 +922,7 @@ struct WebShotDetail: View {
                     } else if let target = shot.boiler?.target {
                         LabeledContent("Boiler target", value: "\(shotTime(target)) °C")
                     }
-                    if let source = shot.source { LabeledContent("Source", value: source.capitalized) }
+                    if let source = shot.sourceLabel { LabeledContent("Source", value: source) }
                     if let ended = shot.ended { LabeledContent("Stopped", value: ended.capitalized) }
                 }
             }

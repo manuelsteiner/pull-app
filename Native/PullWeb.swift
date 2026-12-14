@@ -103,6 +103,14 @@ struct WebShot: Decodable, Identifiable {
     var ratio: Double?
     var preBrew: PreBrew?
     var boiler: Boiler?
+    /// Who saved the shot: a hub or one app install (`platform` names which).
+    struct Device: Decodable, Equatable {
+        let id: String
+        let name: String?
+        let kind: String?
+        let platform: String?
+    }
+    let device: Device?
     let startedAt: TimeInterval?
     let createdAt: TimeInterval
     let durationDs: Int?
@@ -116,6 +124,30 @@ struct WebShot: Decodable, Identifiable {
     let rating: Int?
 
     var date: Date { Date(timeIntervalSince1970: startedAt ?? createdAt) }
+
+    /// One line for where the shot came from, as Pull Web's "Source" row:
+    /// "Apple Watch", "Hub · kitchen", "Paddle · saved by kitchen",
+    /// "By hand · on the web".
+    var sourceLabel: String? {
+        let name = device?.name.flatMap { $0.isEmpty ? nil : $0 }
+        let app = Self.platformLabel(device?.platform) ?? name
+        switch source {
+        case "phone": return app ?? "Pull app"
+        case "hub": return name.map { "Hub · \($0)" } ?? "Hub"
+        case "paddle": return name.map { "Paddle · saved by \($0)" } ?? "Paddle"
+        case nil: return device == nil ? "By hand · on the web" : "By hand" + (app.map { " · on \($0)" } ?? "")
+        case let other?: return other.capitalized
+        }
+    }
+
+    static func platformLabel(_ platform: String?) -> String? {
+        switch platform {
+        case "iphone": "iPhone"
+        case "ipad": "iPad"
+        case "watch": "Apple Watch"
+        default: nil
+        }
+    }
     var name: String { bean?.name ?? "Unknown bean" }
 }
 
@@ -129,13 +161,28 @@ struct WebShotPatch: Encodable {
     var yieldDg: Int??
     var grinderId: String??
     var prep: [PrepPatch]?
+    /// Replaces both parts; a missing part is stored as null, `.some(nil)` clears.
+    var boiler: BoilerPatch??
+
+    struct BoilerPatch: Encodable, Equatable {
+        let current: Double?
+        let target: Double?
+
+        private enum CodingKeys: String, CodingKey { case current, target }
+
+        func encode(to encoder: Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(current, forKey: .current)
+            try values.encode(target, forKey: .target)
+        }
+    }
 
     struct PrepPatch: Encodable {
         let toolId: String
         let setting: String
     }
 
-    var isEmpty: Bool { beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil && grinderId == nil && prep == nil }
+    var isEmpty: Bool { beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil && grinderId == nil && prep == nil && boiler == nil }
 }
 
 struct WebCurve: Decodable {

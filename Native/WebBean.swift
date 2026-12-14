@@ -171,14 +171,19 @@ extension WebBean {
     /// Needs a roast date on or before today and a window (its own, else its
     /// degree's); days in the freezer don't count (`rest_today`).
     var rest: Rest? {
-        guard let window = restDays, window.count == 2, let roast = Self.day(roastDate),
-              let off = Calendar.current.dateComponents([.day], from: roast, to: Self.today).day,
-              off >= 0 else { return nil }
+        guard let window = restDays, window.count == 2, let age = restAge else { return nil }
         if frozenNow { return .frozen }
-        let age = off - frozenDays
         if age < window[0] { return .resting(readyIn: window[0] - age) }
         if age <= window[1] { return .window(daysLeft: window[1] - age) }
         return .past
+    }
+
+    /// Days off roast that count towards resting (freezer days left out).
+    var restAge: Int? {
+        guard let roast = Self.day(roastDate),
+              let off = Calendar.current.dateComponents([.day], from: roast, to: Self.today).day,
+              off >= 0 else { return nil }
+        return max(0, off - frozenDays)
     }
 
     /// "· frozen" while in the freezer, "· 9 days frozen" after (Pull Web's list).
