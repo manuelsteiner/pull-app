@@ -5,6 +5,8 @@ struct WebShotEditor: View {
     let library: PullWebLibrary
     let shot: WebShot?
     let session: UUID
+    /// The Add form's Espresso · Filter switch; nil when editing.
+    var kind: Binding<PullMode>?
     let didSave: (WebShot) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var beanID: String?
@@ -27,10 +29,12 @@ struct WebShotEditor: View {
     @State private var error: String?
     @State private var manualID = String((0..<15).compactMap { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement() })
 
-    init(library: PullWebLibrary, shot: WebShot?, session: UUID, didSave: @escaping (WebShot) -> Void) {
+    init(library: PullWebLibrary, shot: WebShot?, session: UUID, kind: Binding<PullMode>? = nil,
+         didSave: @escaping (WebShot) -> Void) {
         self.library = library
         self.shot = shot
         self.session = session
+        self.kind = kind
         self.didSave = didSave
         _beanID = State(initialValue: shot == nil ? "" : shot?.bean?.id)
         _dose = State(initialValue: shot?.doseDg.map(tenths) ?? "")
@@ -54,6 +58,7 @@ struct WebShotEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let kind { WebRecordKindPicker(kind: kind) }
                 if let error { Text(error).foregroundStyle(Palette.crema) }
                 Section("Recipe") {
                     Picker("Bean", selection: $beanID) {
@@ -93,7 +98,7 @@ struct WebShotEditor: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .background(Palette.background)
-            .navigationTitle(shot == nil ? "Log shot" : "Edit shot")
+            .navigationTitle(shot == nil ? "Add espresso" : "Edit shot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(saving) }

@@ -48,7 +48,10 @@ struct WebStatsView: View {
                     if stats.summary.shots == 0 && brews == 0 {
                         empty
                     } else {
-                        if stats.summary.shots > 0 { content(stats) }
+                        if stats.summary.shots > 0 {
+                            if brews > 0 { kindHeader(brew: false).padding(.top, 2) }
+                            content(stats)
+                        }
                         if let filter = stats.filter, brews > 0 { brewSection(filter) }
                     }
                 } else {
@@ -361,7 +364,7 @@ struct WebStatsView: View {
         let s = filter.summary
         let water: (String, String)? = s.waterG.map { $0 >= 1000 ? (format($0 / 1000, digits: 1), "L") : (format($0, digits: 0), "g") }
         let tiles: [StatTile] = [
-            StatTile(title: "Brews", value: "\(s.brews)", note: "Filter, every method"),
+            StatTile(title: "Brews", value: "\(s.brews)", note: "Every method"),
             StatTile(title: "Rating", value: s.rating.map { format($0, digits: 1) } ?? "–", unit: s.rating == nil ? nil : "/5",
                      note: "\(plural(s.rated, "brew", "brews")) rated"),
             StatTile(title: "Ratio", value: s.ratio.map { "1:" + format($0, digits: 1) } ?? "–", note: "Mean, coffee to water"),
@@ -370,13 +373,7 @@ struct WebStatsView: View {
             StatTile(title: "Water", value: water?.0 ?? "–", unit: water?.1, note: "Poured"),
         ]
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                BrewGlyph(outline: Palette.text, drop: Palette.straw, height: 17)
-                Text("Brews").font(.title3.weight(.semibold))
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.top, 8)
+            kindHeader(brew: true).padding(.top, 8)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                 ForEach(tiles) { $0 }
             }
@@ -386,6 +383,22 @@ struct WebStatsView: View {
             WebStats.Filter.Line(id: line.id, name: BrewMethod.label(line.id) ?? line.name, summary: line.summary)
         })
         brewLines("Recipes", filter.recipes)
+    }
+
+    /// "Espresso" over the shot numbers (shown only when filter brews follow),
+    /// "Filter" over the brew numbers, as the list filters say.
+    private func kindHeader(brew: Bool) -> some View {
+        HStack(spacing: 6) {
+            if brew {
+                BrewGlyph(outline: Palette.text, drop: Palette.straw, height: 17)
+            } else {
+                Image("PullTabMark").resizable().frame(width: 17, height: 17).foregroundStyle(Palette.text)
+                    .accessibilityHidden(true)
+            }
+            Text(brew ? "Filter" : "Espresso").font(.title3.weight(.semibold))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private func brewLines(_ title: String, _ lines: [WebStats.Filter.Line]) -> some View {

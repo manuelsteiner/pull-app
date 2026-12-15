@@ -357,6 +357,19 @@ final class PullWebLibrary {
         return shot
     }
 
+    /// A filter brew typed in on the Add form.
+    func addTypedBrew(_ brew: OwnedBrew, session: UUID) async throws -> WebShot {
+        let saved = try await withCredential(session: session) {
+            try await PullWebAPI.addTypedBrew(brew, credential: $0)
+        }
+        libraryRevision = UUID()
+        if let snapshot {
+            self.snapshot = WebSnapshot(beans: snapshot.beans, shots: recentShots(snapshot.shots, inserting: saved))
+        }
+        await refreshLibrary()
+        return saved
+    }
+
     func editShot(id: String, patch: WebShotPatch, session: UUID) async throws -> WebShot {
         guard sessionID == session, let credential else { throw CancellationError() }
         do {

@@ -30,6 +30,51 @@ struct WebHistoryGlyph: View {
     }
 }
 
+/// The Brews tab's one Add action, as Pull Web's: an Espresso · Filter
+/// switch at the top of the form, so neither kind looks primary. It starts
+/// on the list's filter when one is set, else on the kind of the latest
+/// record, else Espresso. Switching starts the other form afresh.
+struct WebAddRecord: View {
+    let library: PullWebLibrary
+    let didSave: (WebShot) -> Void
+    @State private var kind: PullMode
+    private let session: UUID
+
+    init(library: PullWebLibrary, didSave: @escaping (WebShot) -> Void) {
+        self.library = library
+        self.didSave = didSave
+        session = library.sessionID
+        _kind = State(initialValue: library.historyMode
+            ?? library.snapshot?.shots.first.map { $0.isBrew ? .brew : .pull } ?? .pull)
+    }
+
+    var body: some View {
+        switch kind {
+        case .pull: WebShotEditor(library: library, shot: nil, session: session, kind: $kind, didSave: didSave)
+        case .brew: WebBrewEditor(library: library, brew: nil, session: session, kind: $kind, didSave: didSave)
+        }
+    }
+}
+
+/// Espresso · Filter, the first row of the Add form.
+struct WebRecordKindPicker: View {
+    @Binding var kind: PullMode
+
+    var body: some View {
+        Section {
+            Picker("Kind", selection: $kind) {
+                ForEach(PullMode.allCases, id: \.self) { Text($0.kindTitle).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityIdentifier("add-kind")
+            .sensoryFeedback(.selection, trigger: kind)
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+    }
+}
+
 /// A filter brew (design/components.md "Brew page"): the time big, the
 /// water, dose and ratio; the poured water and pour rate with the pours
 /// shaded and the taps marked; bloom, pours and drawdown; then the recipe
@@ -385,10 +430,18 @@ struct BrewTextStat: View {
 /// null clears it.
 struct WebBrewEditor: View {
     let library: PullWebLibrary
-    let brew: WebShot
+    /// Nil on the Add form: a filter brew typed in, saved with `POST /brews`.
+    let brew: WebShot?
     let session: UUID
+    /// The Add form's Espresso · Filter switch; nil when editing.
+    var kind: Binding<PullMode>?
     let didSave: (WebShot) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var duration = ""
+    @State private var date = Date.now
+    @State private var newID = String((0..<15).compactMap { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement() })
+    /// The fields the server's carry-over filled, so the next one may change them.
+    @State private var carried: [String: String] = [:]
     @State private var beanID: String?
     @State private var brewerID: String?
     @State private var dose: String
@@ -408,23 +461,25 @@ struct WebBrewEditor: View {
     @State private var saving = false
     @State private var error: String?
 
-    init(library: PullWebLibrary, brew: WebShot, session: UUID, didSave: @escaping (WebShot) -> Void) {
+    init(library: PullWebLibrary, brew: WebShot?, session: UUID, kind: Binding<PullMode>? = nil,
+         didSave: @escaping (WebShot) -> Void) {
         self.library = library
         self.brew = brew
         self.session = session
+        self.kind = kind
         self.didSave = didSave
-        _beanID = State(initialValue: brew.bean?.id)
-        _brewerID = State(initialValue: brew.brewer?.id)
-        _dose = State(initialValue: brew.doseDg.map(tenths) ?? "")
-        _water = State(initialValue: brew.waterDg.map(tenths) ?? "")
-        _temperature = State(initialValue: Self.celsius(brew.waterTempC))
-        _grind = State(initialValue: brew.grind ?? "")
-        _grinderID = State(initialValue: brew.grinder?.id)
-        _recipeID = State(initialValue: brew.recipe?.id)
-        _recipeText = State(initialValue: brew.recipeText ?? "")
-        _prep = State(initialValue: brew.prep ?? [])
-        _rating = State(initialValue: brew.rating)
-        _note = State(initialValue: brew.note ?? "")
+        _beanID = State(initialValue: brew?.bean?.id)
+        _brewerID = State(initialValue: brew?.brewer?.id)
+        _dose = State(initialValue: brew?.doseDg.map(tenths) ?? "")
+        _water = State(initialValue: brew?.waterDg.map(tenths) ?? "")
+        _temperature = State(initialValue: Self.celsius(brew?.waterTempC))
+        _grind = State(initialValue: brew?.grind ?? "")
+        _grinderID = State(initialValue: brew?.grinder?.id)
+        _recipeID = State(initialValue: brew?.recipe?.id)
+        _recipeText = State(initialValue: brew?.recipeText ?? "")
+        _prep = State(initialValue: brew?.prep ?? [])
+        _rating = State(initialValue: brew?.rating)
+        _note = State(initialValue: brew?.note ?? "")
     }
 
     private static func celsius(_ value: Double?) -> String {
@@ -437,21 +492,22 @@ struct WebBrewEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let kind { WebRecordKindPicker(kind: kind) }
                 if let error { Text(error).foregroundStyle(Palette.amber) }
                 Section("Brew") {
                     Picker("Bean", selection: $beanID) {
                         Text("No bean").tag(nil as String?)
-                        if let current = brew.bean?.id, !beans.contains(where: { $0.id == current }) {
+                        if let brew, let current = brew.bean?.id, !beans.contains(where: { $0.id == current }) {
                             Text(brew.name).tag(Optional(current))
                         }
                         ForEach(beans) { bean in Text(bean.name).tag(Optional(bean.id)) }
                     }
                     Picker("Brewer", selection: $brewerID) {
                         Text("No brewer").tag(nil as String?)
-                        if let current = brew.brewer, !brewers.contains(where: { $0.id == current.id }) {
+                        if let current = brew?.brewer, !brewers.contains(where: { $0.id == current.id }) {
                             Text(current.name ?? "Unknown brewer").tag(Optional(current.id))
                         }
-                        ForEach(brewers.filter { $0.archivedAt == nil || $0.id == brew.brewer?.id }) {
+                        ForEach(brewers.filter { $0.archivedAt == nil || $0.id == brew?.brewer?.id }) {
                             Text($0.name).tag(Optional($0.id))
                         }
                     }
@@ -460,10 +516,21 @@ struct WebBrewEditor: View {
                     numericField("Water temperature", unit: "°C", text: $temperature)
                     PullFieldRow(title: "Grind", text: $grind, prompt: "Not set")
                 }
+                if brew == nil {
+                    Section {
+                        PullFieldRow(title: "Time", text: $duration, prompt: "3:30", identifier: "brew-add-duration")
+                            .keyboardType(.numbersAndPunctuation)
+                        DatePicker("Brewed at", selection: $date, in: ...Date.now)
+                    } header: {
+                        Text("Timing")
+                    } footer: {
+                        Text("Minutes and seconds, as the timer showed.")
+                    }
+                }
                 Section("Equipment") {
                     Picker("Grinder", selection: $grinderID) {
                         Text("No grinder").tag(nil as String?)
-                        if let original = brew.grinder, !grinders.contains(where: { $0.id == original.id }) {
+                        if let original = brew?.grinder, !grinders.contains(where: { $0.id == original.id }) {
                             Text(original.name ?? "Unknown grinder").tag(Optional(original.id))
                         }
                         ForEach(grinders) { Text($0.name).tag(Optional($0.id)) }
@@ -494,10 +561,10 @@ struct WebBrewEditor: View {
                 Section {
                     Picker("Recipe", selection: $recipeID) {
                         Text("No recipe").tag(nil as String?)
-                        if let current = brew.recipe, !recipes.contains(where: { $0.id == current.id }) {
+                        if let current = brew?.recipe, !recipes.contains(where: { $0.id == current.id }) {
                             Text(current.name ?? "Unknown recipe").tag(Optional(current.id))
                         }
-                        ForEach(recipes.filter { $0.archivedAt == nil || $0.id == brew.recipe?.id }) {
+                        ForEach(recipes.filter { $0.archivedAt == nil || $0.id == brew?.recipe?.id }) {
                             Text($0.name).tag(Optional($0.id))
                         }
                     }
@@ -519,7 +586,7 @@ struct WebBrewEditor: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .background(Palette.background)
-            .navigationTitle("Edit brew")
+            .navigationTitle(brew == nil ? "Add filter brew" : "Edit brew")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -527,7 +594,10 @@ struct WebBrewEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView().accessibilityLabel("Saving brew") }
-                    else { Button("Save", action: save).keyboardShortcut(.defaultAction) }
+                    else {
+                        Button("Save", action: save).keyboardShortcut(.defaultAction)
+                            .disabled(brew == nil && (brewerID == nil || duration.trimmingCharacters(in: .whitespaces).isEmpty))
+                    }
                 }
             }
             .onChange(of: recipeID) { _, id in
@@ -536,7 +606,46 @@ struct WebBrewEditor: View {
             }
         }
         .interactiveDismissDisabled(saving)
-        .task { await loadEquipment() }
+        .task {
+            await loadEquipment()
+            if brew == nil { await carryOver() }
+        }
+        .onChange(of: beanID) { if brew == nil { Task { await carryOver() } } }
+        .onChange(of: brewerID) { if brew == nil { Task { await carryOver() } } }
+    }
+
+    /// On the Add form, what the next brew with this bag and brewer starts
+    /// from (`GET /brews/defaults`): fills the fields still empty, or still
+    /// holding the last carry-over, as the server would on save. A field
+    /// the user changed stays.
+    private func carryOver() async {
+        guard brew == nil, session == library.sessionID, let credential = library.credential,
+              let d = try? await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: brewerID),
+              !Task.isCancelled, session == library.sessionID else { return }
+        func fill(_ key: String, _ field: inout String, _ value: String?) {
+            guard field.isEmpty || carried[key] == field else { return }
+            field = value ?? ""
+            carried[key] = field
+        }
+        if brewerID == nil, let id = d.brewerId, brewers.contains(where: { $0.id == id && $0.archivedAt == nil }) {
+            brewerID = id
+        }
+        fill("dose", &dose, d.doseDg.map(tenths))
+        fill("water", &water, d.waterDg.map(tenths))
+        fill("temperature", &temperature, d.waterTempC.map { Self.celsius($0) })
+        fill("grind", &grind, d.grind)
+        if grinderID == nil || carried["grinder"] == grinderID {
+            grinderID = d.grinderId.flatMap { id in grinders.contains { $0.id == id } ? id : nil }
+            carried["grinder"] = grinderID ?? ""
+        }
+        let carriedPrep = prep.map { "\($0.toolId)=\($0.setting)" }.joined(separator: ",")
+        if prep.isEmpty || carried["prep"] == carriedPrep {
+            prep = (d.prep ?? []).map { step in
+                .init(toolId: step.toolId, setting: step.setting ?? "",
+                      name: step.name ?? tools.first { $0.id == step.toolId }?.name)
+            }
+            carried["prep"] = prep.map { "\($0.toolId)=\($0.setting)" }.joined(separator: ",")
+        }
     }
 
     private func numericField(_ title: String, unit: String, text: Binding<String>) -> some View {
@@ -554,11 +663,11 @@ struct WebBrewEditor: View {
         brewers = b ?? []
         recipes = r ?? []
         tools = t ?? []
-        grinders = (g?.grinders ?? []).filter { $0.archivedAt == nil || $0.id == brew.grinder?.id }
+        grinders = (g?.grinders ?? []).filter { $0.archivedAt == nil || $0.id == brew?.grinder?.id }
         if b == nil || t == nil { error = "Brewers and prep tools could not be loaded." }
     }
 
-    private func patch() throws -> WebBrewPatch {
+    private func patch(_ brew: WebShot) throws -> WebBrewPatch {
         var change = WebBrewPatch()
         if beanID != brew.bean?.id { change.beanId = .some(beanID) }
         if brewerID != brew.brewer?.id {
@@ -580,6 +689,32 @@ struct WebBrewEditor: View {
         return change
     }
 
+    /// The Add form as a `POST /brews` body. Empty fields are left out, so
+    /// the server's carry-over fills them, as for a brew from Brew mode.
+    private func typed() throws -> OwnedBrew {
+        guard let brewerID, let brewer = brewers.first(where: { $0.id == brewerID }) else {
+            throw RecipeInputError("Choose a brewer.")
+        }
+        guard let time = brewClockInput(duration), time <= 36000 else {
+            throw RecipeInputError("Enter the brew time as minutes and seconds, like 3:30, up to 60 minutes.")
+        }
+        var new = OwnedBrew(id: newID, startedAt: Int(date.timeIntervalSince1970), durationDs: time)
+        new.method = brewer.method
+        new.brewerId = brewerID
+        new.beanId = beanID
+        new.doseDg = try recipeTenths(dose, range: 1...2000, label: "Coffee")
+        new.waterDg = try recipeTenths(water, range: 1...50000, label: "Water")
+        new.waterTempC = try recipeTenths(temperature, range: 0...1000, label: "Water temperature").map { Double($0) / 10 }
+        new.grinderId = grinderID
+        new.grind = grind.isEmpty ? nil : grind
+        new.recipeId = recipeID
+        new.recipeText = recipeText.isEmpty ? nil : recipeText
+        new.prep = prep.isEmpty ? nil : prep.map { WebPrepStep(toolId: $0.toolId, setting: $0.setting.isEmpty ? nil : $0.setting) }
+        new.rating = rating
+        new.note = note.isEmpty ? nil : note
+        return new
+    }
+
     private func save() {
         guard !saving else { return }
         guard grind.unicodeScalars.count <= 40, note.unicodeScalars.count <= 2000 else {
@@ -591,15 +726,22 @@ struct WebBrewEditor: View {
         Task {
             defer { saving = false }
             do {
-                let change = try patch()
-                guard !change.isEmpty else { dismiss(); return }
-                let saved = try await library.editBrew(id: brew.id, patch: change, session: session)
+                let saved: WebShot
+                if let brew {
+                    let change = try patch(brew)
+                    guard !change.isEmpty else { dismiss(); return }
+                    saved = try await library.editBrew(id: brew.id, patch: change, session: session)
+                } else {
+                    saved = try await library.addTypedBrew(try typed(), session: session)
+                }
                 didSave(saved)
                 dismiss()
             } catch is CancellationError {
                 dismiss()
             } catch let error as RecipeInputError {
                 self.error = error.localizedDescription
+            } catch PullWebError.status(404) where brew == nil, PullWebError.status(405) where brew == nil {
+                error = "This Pull Web server does not take filter brews yet."
             } catch PullWebError.status(400) {
                 error = "Pull Web rejected these values. Check the form and try again."
             } catch {

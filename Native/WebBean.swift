@@ -5,7 +5,11 @@ import Foundation
 enum PullMode: String, CaseIterable, Codable, Sendable {
     case pull, brew
 
+    /// The live mode, an action: "Pull", "Brew".
     var title: String { self == .pull ? "Pull" : "Brew" }
+    /// The kind of a record or a list: "Espresso", "Filter" (list filters,
+    /// the add form's switch).
+    var kindTitle: String { self == .pull ? "Espresso" : "Filter" }
     /// The server's `mode` filter on `/brews`.
     var apiValue: String { rawValue }
 }

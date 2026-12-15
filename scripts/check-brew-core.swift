@@ -94,6 +94,9 @@ struct CheckBrewCore {
 
     static func formats() {
         check(brewClock(767) == "1:17" && brewClock(2020) == "3:22" && brewClock(0) == "0:00", "brewClock")
+        check(brewClockInput("3:22") == 2020 && brewClockInput(" 0:48 ") == 480 && brewClockInput("3:22.5") == 2025, "brew time m:ss")
+        check(brewClockInput("202") == 2020 && brewClockInput("45.5") == 455 && brewClockInput("3:22,5") == 2025, "brew time seconds")
+        check([ "", "3:2", "3:60", "0:00", "0", "a:22", "3:22:01", ":22", "3:22.55", "-1", "1e3"].allSatisfy { brewClockInput($0) == nil }, "brew time rejects")
         check(brewTimer(59.99) == "0:59", "timer truncates")
         // The decimal follows the locale, like every number in the app.
         check(brewRatio(waterDg: 2500, doseDg: 150).map(brewRatioText)?.replacingOccurrences(of: ",", with: ".") == "1:16.7",

@@ -33,6 +33,36 @@ func brewClock(_ ds: Int) -> String {
     return "\(s / 60):" + String(format: "%02d", s % 60)
 }
 
+/// A typed brew time in deciseconds: "3:22", "3:22.5", or plain seconds
+/// ("202"). Nil for anything else, a seconds part of 60 or more, or zero.
+func brewClockInput(_ input: String) -> Int? {
+    let text = input.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+    let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+    guard (1...2).contains(parts.count) else { return nil }
+    func tenthsOf(_ part: Substring) -> Int? {
+        let pieces = part.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(pieces.count), !pieces[0].isEmpty, pieces[0].count <= 5,
+              pieces.allSatisfy({ $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
+              let whole = Int(pieces[0]) else { return nil }
+        if pieces.count == 2 {
+            guard pieces[1].count == 1, let tenth = Int(pieces[1]) else { return nil }
+            return whole * 10 + tenth
+        }
+        return whole * 10
+    }
+    let ds: Int
+    if parts.count == 2 {
+        guard !parts[0].isEmpty, parts[0].count <= 3, parts[0].allSatisfy({ $0.isASCII && $0.isNumber }),
+              let minutes = Int(parts[0]), parts[1].split(separator: ".").first?.count == 2,
+              let seconds = tenthsOf(parts[1]), seconds < 600 else { return nil }
+        ds = minutes * 600 + seconds
+    } else {
+        guard let seconds = tenthsOf(parts[0]) else { return nil }
+        ds = seconds
+    }
+    return ds > 0 ? ds : nil
+}
+
 /// "3:22" from seconds, truncated like a running timer (no rounding up).
 func brewTimer(_ seconds: Double) -> String {
     let s = max(0, Int(seconds.isFinite ? seconds : 0))

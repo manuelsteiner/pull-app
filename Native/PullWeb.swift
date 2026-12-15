@@ -721,6 +721,20 @@ struct PullWebAPI {
         return reply.samplesIgnored == true
     }
 
+    #if os(iOS)
+    /// `POST /brews` for a brew typed in on the Add form: no `source` (it was
+    /// not recorded on this phone), no curve. Returns the saved brew.
+    static func addTypedBrew(_ brew: OwnedBrew, credential: PullWebCredential) async throws -> WebShot {
+        var fields = brew.uploadBody
+        fields["source"] = nil
+        let body = try JSONSerialization.data(withJSONObject: fields)
+        let saved: WebShot = try await request(origin: credential.origin, path: ["brews"],
+                                               token: credential.token, body: body)
+        guard saved.id == brew.id else { throw PullWebError.invalidResponse }
+        return saved
+    }
+    #endif
+
     /// Rating and note from the done screen, once the brew is on the server.
     static func rateBrew(_ credential: PullWebCredential, id: String, rating: Int?, note: String) async throws {
         struct Reply: Decodable { let id: String }

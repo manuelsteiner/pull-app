@@ -517,14 +517,14 @@ struct WebShotList: View {
                 if library.snapshot?.shots.isEmpty == true {
                     switch library.historyMode {
                     case .brew?:
-                        PullEmptyState(kind: .cup, title: "No brews yet",
-                                       message: "Switch the Pull tab to Brew and brew one with the scale.")
+                        PullEmptyState(kind: .cup, title: "No filter brews yet",
+                                       message: "Switch the Pull tab to Brew and brew one with the scale, or add it with +.")
                     case .pull?:
-                        PullEmptyState(kind: .cup, title: "No shots yet",
-                                       message: "Pull one on the machine, or log it with +.")
+                        PullEmptyState(kind: .cup, title: "No espresso yet",
+                                       message: "Pull a shot on the machine, or add it with +.")
                     case nil:
                         PullEmptyState(kind: .cup, title: "Nothing yet",
-                                       message: "Pull a shot on the machine, or brew one in Brew mode.")
+                                       message: "Pull a shot on the machine, brew one in Brew mode, or add it with +.")
                     }
                 }
             }
@@ -562,9 +562,10 @@ struct WebShotList: View {
         .toolbar {
             if library.credential != nil, library.snapshot != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Log shot", systemImage: "plus") { adding = true }
+                    Button("Add", systemImage: "plus") { adding = true }
                         .labelStyle(.iconOnly)
-                        .help("Log shot")
+                        .help("Add espresso or filter brew")
+                        .accessibilityIdentifier("brews-add")
                 }
             }
         }
@@ -577,8 +578,8 @@ struct WebShotList: View {
             }
         }
         .sheet(isPresented: $adding) {
-            WebShotEditor(library: library, shot: nil, session: library.sessionID) { shot in
-                select?(shot)
+            WebAddRecord(library: library) { record in
+                select?(record)
             }
         }
         .sheet(item: $editingShot) { shot in
@@ -615,13 +616,13 @@ struct WebShotList: View {
             .tint(swipe ? Palette.crema : nil)
     }
 
-    /// All · Pull · Brew: one list, read again from `/brews?mode=`.
+    /// All · Espresso · Filter: one list, read again from `/brews?mode=`.
     private var modeFilter: some View {
         Picker("Show", selection: Binding(get: { library.historyMode }, set: { mode in
             Task { await library.setHistoryMode(mode) }
         })) {
             Text("All").tag(nil as PullMode?)
-            ForEach(PullMode.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            ForEach(PullMode.allCases, id: \.self) { Text($0.kindTitle).tag(Optional($0)) }
         }
         .pickerStyle(.segmented)
         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
