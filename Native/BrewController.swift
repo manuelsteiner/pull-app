@@ -589,3 +589,54 @@ final class BrewRuntime: NSObject, WKExtendedRuntimeSessionDelegate {
     nonisolated func extendedRuntimeSessionWillExpire(_ extendedRuntimeSession: WKExtendedRuntimeSession) {}
 }
 #endif
+
+#if DEBUG
+extension BrewController {
+    /// Screenshots without a scale or a server (`BrewScreenSnapshot`): a
+    /// setup, then a pour over run on the clock, running or done.
+    func debugStage(_ screen: Screen) {
+        setup.doseDg = 150
+        setup.waterDg = 2500
+        setup.grind = "22"
+        setup.waterTempC = 94
+        setup.method = BrewMethod.pourover.rawValue
+        setup.recipeText = """
+        0:00 Bloom to 50 g, swirl
+        0:45 Pour to 150 g
+        1:15 Pour to 250 g
+        1:45 Stir, then let it draw down
+        """
+        guard screen != .ready else { return }
+        let elapsed: TimeInterval = screen == .done ? 196.7 : 82
+        let start = Date.now.addingTimeInterval(-elapsed)
+        if screen == .armed {
+            run = .armed(at: .now)
+            return
+        }
+        var run = BrewRun.started(at: start, tared: false)
+        // Bloom 0:02–0:10 to 50 g, pours 0:45–1:00 to 150 g and 1:15–1:32 to 250 g.
+        for i in 0...Int(elapsed * 10) {
+            let t = Double(i) / 10
+            let w: Double = switch t {
+            case ..<2: 0
+            case ..<10: (t - 2) / 8 * 50
+            case ..<45: 50
+            case ..<60: 50 + (t - 45) / 15 * 100
+            case ..<75: 150
+            case ..<92: 150 + (t - 75) / 17 * 100
+            default: 250
+            }
+            run.reading(grams: w, at: start.addingTimeInterval(t))
+        }
+        run.mark(.bloom, at: start.addingTimeInterval(2))
+        runSetup = setup
+        runBean = ("debug", "Kiamba Ridge")
+        self.run = run
+        if screen == .done {
+            run.mark(.drawdown, at: start.addingTimeInterval(150))
+            self.run = run
+            stop(sendToScale: false)
+        }
+    }
+}
+#endif

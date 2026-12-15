@@ -671,7 +671,7 @@ struct BrewFinished: View {
         let samples = finished?.samples ?? []
         let duration = finished?.durationDs ?? 0
         let facts = BrewFacts(samples: samples, stopDs: duration)
-        return ScrollView {
+        return GeometryReader { geo in ScrollView {
             VStack(spacing: 0) {
                 Spacer(minLength: 24)
                 Text(brewClock(duration))
@@ -712,9 +712,10 @@ struct BrewFinished: View {
                 actions
                     .padding(.bottom, 12)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: geo.size.height)
         }
         .scrollBounceBehavior(.basedOnSize)
+        }
         .scrollDismissesKeyboard(.interactively)
     }
 

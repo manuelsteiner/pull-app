@@ -13,7 +13,11 @@ struct PullApp: App {
     var body: some Scene {
         WindowGroup {
             #if os(iOS) && DEBUG
-            if WebBeanRowSnapshot.requested { WebBeanRowSnapshot() } else { root }
+            if WebBeanRowSnapshot.requested { WebBeanRowSnapshot() }
+            else if BrewScreenSnapshot.requested != nil { BrewScreenSnapshot() }
+            else { root }
+            #elseif DEBUG
+            if BrewScreenSnapshot.requested != nil { BrewScreenSnapshot() } else { root }
             #else
             root
             #endif
