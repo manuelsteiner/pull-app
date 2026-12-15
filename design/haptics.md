@@ -40,6 +40,17 @@ func pressBegan() {
 func pillFilled() { fillTap.impactOccurred() }
 ```
 
+### Brew
+
+| Event | iPhone | Watch | Why |
+|---|---|---|---|
+| A brew starts (hold filled, the first pour of an armed brew, the scale's own button) | Medium impact | `.start` | The clock runs. An armed start comes while you pour, eyes on the kettle |
+| A brew stops | Medium impact | `.stop` | |
+| A recipe step comes due (not the one at 0:00) | Heavy impact | `.notification` | "Pour to 150 g now", felt with both hands busy |
+| A mark (bloom, first drip, press, drawdown) | Selection | `.click` | |
+| The server stored the brew (check turns green) | Success | `.success` | As for shots |
+| An armed brew gave up (no pour in two minutes, the scale went away) | Warning | `.failure` | Nothing was recorded |
+
 ## No haptic
 
 On purpose, so the ones above keep their meaning:

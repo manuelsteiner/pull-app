@@ -109,10 +109,22 @@ vertical paging: the Digital Crown belongs to the bean on the ready screen.
   and available connection state. The finished ShotStopper capture shows weight
   from received samples, with gaps left open. Machine controls are labelled
   **Pull Web cloud** and require a paired Watch and a fresh idle-machine read.
+- Toolbar, top trailing: the **mode glyph** (the drop for Pull, the
+  dripper for Brew). A tap toggles; it mirrors the phone. It hides with the
+  bar while a shot or brew is on screen (README.md "Modes").
 - No launch animation. A watch app is opened for seconds at a time, and
   2.8 s of logo would be most of that.
 
 ## Screens
+
+Brew mode's screens follow Pull's on the watch: ready (the bag, the dose
+big, "250 g water · 1:16.7"; a tap on the dose hands the Crown to it at
+0.1 g per detent, a second tap gives it back to the beans), armed, running
+(m:ss, the weight in Straw, the recipe step), done (the time, details,
+saved row, curve strip, Done; the rating and note stay on the phone).
+During a brew a self-care extended runtime session keeps the app running
+with the wrist down, so the scale keeps reporting and the step haptics
+play; the start is a wall-clock time and gaps in the readings are counted.
 
 Positions are at 45 mm, from the top of the screen.
 

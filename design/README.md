@@ -28,8 +28,8 @@ is left out, open questions).
 ## The short version
 
 - Pure black, warm text, and three accents that each mean one thing: crema
-  is a run in progress, green is confirmed by the other side, amber is a
-  problem. No colour without its meaning.
+  is a run in progress (straw in Brew mode), green is confirmed by the
+  other side, amber is a problem. No colour without its meaning.
 - One family, two weights, one big tabular number per screen with a muted
   unit on its baseline.
 - Every animation means something. When everything is fine, the status row
@@ -37,6 +37,53 @@ is left out, open questions).
 - Hold to start, never tap: the pill on the iPhone and iPad (the drop draws
   itself while you hold), the hub's hold-anywhere fill on the watch.
 - Haptics for events you'd want to feel with your eyes on the cup; no sound.
+
+## Modes
+
+Two modes, one brand: **Pull** is espresso (the ShotStopper, the hub, the
+machine), **Brew** is every other method (pour over, AeroPress, immersion,
+moka…), with the phone or watch talking to a Bookoo Themis scale itself.
+The brand stays PULL; the mode is a word on a switch, not a second app.
+
+- **Switch.** On the iPhone and in the iPad's Pull column a Pull | Brew
+  segmented control sits above the ready screen, in the parent container
+  (`PullModeContainer`), not inside either screen. It fades out and stops
+  taking touches while either mode runs or shows its result, so a run is
+  never left by accident, and it remembers the last mode. On the watch the
+  mode glyph sits in the top-trailing toolbar slot, the gear stays top
+  leading; a tap toggles. The Crown and swipes keep changing beans. The two
+  devices mirror each other's mode (the later change wins), but a running
+  brew or shot keeps its own mode on screen.
+- **Glyph.** Pull is the drop. Brew is a dripper drawn like it, with a
+  filled drop beneath: outline `M10 12 H54 L40 40 H24 Z`, drop
+  `M32 47 C32 47 25.5 55.5 25.5 60 a6.5 6.5 0 0 0 13 0 C38.5 55.5 32 47
+  32 47 Z`, on the drop's 64 × 72 box, stroked at 4.4 like the tab drop.
+  One asset (`BrewTabMark`), no hollow variant: the drop is the dripper's
+  filled part. In the app it is `BrewGlyph`, the drop in Straw.
+- **Accent.** Straw replaces crema for "running" in Brew (tokens.md).
+- **Carousel.** Brew shows filter, omni and untyped bags; Pull espresso,
+  omni and untyped. Brew counts a bag as opened by its brews and starts at
+  the bag brewed last; the order is the same outward-from-the-middle rule.
+- **Ready.** The bag, the dose big (a tap edits it: a sheet on the phone,
+  the Crown at 0.1 g per detent on the watch), water and ratio under it,
+  grind and temperature; on the phone a brewer chip and a recipe chip.
+  "Hold to brew" tares the scale and starts its timer; with "Start on
+  first pour" on it says "Hold to arm": the scale tares and the clock
+  starts when the weight passes 2 g and still rises. Without a scale the
+  brew is a clock ("No scale: time only").
+- **Running.** The time big (m:ss, a timer: it never shows tenths), the
+  weight smaller under it in Straw with the water target, the ratio so
+  far, the recipe step due now and the next one with its time. A tap on
+  the clock marks bloom, first drip, press or drawdown. The live curve sits
+  where the done strip will be. Hold to stop. The screen stays awake.
+- **Done.** The time big, "250 g water · 15.0 g in · 1:16.7, Bean", the
+  saved row as for shots, the curve strip to scale in time with the pours
+  shaded and the taps as hairlines, a rating and a note on the phone, and a
+  visible Done. No countdown and no difference morph: a brew's result
+  waits for you.
+- **Brews tab.** Shots became Brews: one list with All · Pull · Brew. Shot
+  rows keep the drop; brew rows get the dripper and read `3:22 · 250 g ·
+  1:16.7`.
 
 ## Where the phone differs from the hub
 

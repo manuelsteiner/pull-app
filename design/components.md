@@ -508,6 +508,29 @@ when current. Hidden on the full-screen states (shot, done, flush, cleaning,
 launch). A native `TabView` with a custom tab bar appearance is fine if it
 can match this; otherwise draw it.
 
+## Brew done
+
+The brew's done screen uses the shot's sizes (`Done` in
+`PullFinishedShot.swift`): the time big as m:ss, the details line
+("250 g water · 15.0 g in · 1:16.7, Kiamba Ridge"), the saved row, then the
+curve strip, to scale in time (0:00 at the left, the stop at the right, a
+tick each minute) with the pours shaded in Straw at 14 % and the taps as
+dotted hairlines. On the phone the rating drops and a note field follow;
+they go with the record (into the outbox while it waits, else a PATCH).
+A visible Done goes back to ready: no countdown, no difference morph.
+
+## Brew page
+
+From the Brews tab: time (m:ss), water and ratio as labelled columns (the
+shot page's pattern; drawdown, temperature and dose as their notes), the
+date and quick rating, the bean card with the brewer, then "Brew curve":
+poured water and pour rate, each with the pours shaded and the taps
+marked, the axis in m:ss; bloom, pours, drawdown, pour and peak rate; then
+Setup (brewer, method, coffee, water, beverage, temperature, grind, prep,
+source), the recipe as brewed, the note. Edit (`PATCH /brews/{id}`) and
+delete with undo as on the shot page. The editor's recipe text field has
+the cue rule as its footer.
+
 ## Live Activity and Dynamic Island
 
 Started when a run begins while the app is open. Whether that is reliable
@@ -537,6 +560,11 @@ Trailing: the seconds, 15 medium tabular, then " s" regular `Muted`.
 (14). Trailing: the number at 48 pt + unit 18 `Muted`. A tap opens the app.
 
 **Minimal** (another app's activity is also running): the drop alone.
+
+**A brew.** The same activity with `mode: "brew"`: the dripper with its
+Straw drop instead of the drop, "Brew", the weight over the water target
+("191.2 / 250 g"), the recipe step due now as a third line, and the clock
+running to 60 minutes. A shot's activity is unchanged.
 
 The breathing drop in the mockup can't be built in WidgetKit; see
 [motion.md](motion.md#live-activity-and-dynamic-island). The activity ends

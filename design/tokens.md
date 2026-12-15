@@ -22,6 +22,7 @@ target membership, or a small Swift package that both targets import.
 | `Track` | `#1F1E1D` | `#E6E1D7` | The empty countdown drop under its outline. |
 | `Hairline` | `#2E2D2B` | `#D9D3C8` | Pill borders, stepper borders, grab bars, empty rating drops, the paddle's cap and travel arc. |
 | `Crema` | `#C9A97A` | `#9C7440` | A run in progress: the running-shot drop, the hold pill's fill and drop, finished cycle drops, the inner curve of the logo. Also "Due" on the Clean rows. |
+| `Straw` | `#D6C08F` | `#8A6E2E` | Crema's counterpart in Brew mode: a filter brew in progress. The running dripper's drop, the hold fill (watch: Straw at 30 %), the live curve and the done strip, the Live Activity's dripper. |
 | `Green` | `#A9C9A4` | `#4C7547` | Confirmed: saved on the server, the pick stored, latched ("Move the paddle back"), a cleaning run done, "3 shots synced". |
 | `Amber` | `#E3A65B` | `#A85F16` | Problems only: status-row icons and words, refusal lines, amber dots in Info. |
 | `Chamfer` | `#5A5752` | `#A39D93` | The chamfer line on the paddle drawing. |
@@ -69,6 +70,13 @@ blind basket drawing (they are detergent, drawn in the run colour so the prep
 screen reads as part of the run), and "Due" on a Clean row (quiet, not a
 problem, so it can't be amber).
 
+**Straw means "brewing".** The same statement as crema, in Brew mode: a
+filter brew runs, or the hold you are doing will start one. Wherever Pull
+draws crema for "running", Brew draws straw (the views read the
+`pullAccent` environment value, set once by each mode's screen). Like
+crema, never decoration, never text a person has to read to act (it is
+3.8:1 on paper in light). Green and amber are the same in both modes.
+
 **Green means "confirmed by the other side".** The server stored it, the
 ShotStopper latched, the program finished. A shot saved only on the hub or on
 this phone gets a muted check, never green. A local action the user just took
@@ -96,7 +104,7 @@ carries meaning on its own.
 ## Dynamic Island and Live Activity
 
 The Dynamic Island is black hardware. Its content uses the dark values in
-both appearances: crema `#C9A97A`, green `#A9C9A4`, text `#F2EEE7`, muted
+both appearances: crema `#C9A97A` (straw `#D6C08F` for a brew), green `#A9C9A4`, text `#F2EEE7`, muted
 `#8C877F`. Resolve the asset colours in dark by forcing the colour scheme on
 the island views instead of keeping a second set of hex values:
 

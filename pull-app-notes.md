@@ -450,6 +450,51 @@ The iPhone's features, laid out wider. Same tokens and type scale.
 - **Not needed with A:** a watch start through the server, live shot state
   from the server, a cloud machine API for the app.
 
+## Brew mode (built 15 Dec 2026)
+
+Filter coffee next to espresso: README.md "Modes" for the design. How it
+is built:
+
+- **The scale.** The iPhone or watch connects to a Bookoo Themis (Mini,
+  Ultra) itself: service 0x0FFE, 20-byte weight packets on FF11 at 10 Hz
+  (timer ms in bytes 2–4, sign in 6, 0.01 g in 7–9, battery in 13),
+  commands on FF12 (tare, start, stop, reset, tare and start; the packets
+  from the ShotStopper fork's `AcaiaArduinoBLE.cpp`). `ScaleDriver` keeps
+  room for other brands. The ShotStopper advertises the same service, so
+  the two are told apart by name ("BOOKOO…" vs "shotStopper") and by the
+  ShotStopper's own characteristics (FF13, FF14, FF17, FF18, FF1A): the
+  ShotStopper scan skips Bookoo names, the scale client refuses a
+  peripheral with those characteristics. The scale takes the single radio
+  slot (`PullBluetoothVisit`), like the ShotStopper and the Micra. It
+  remembers the last scale and otherwise takes the strongest one found in
+  1.5 s.
+- **The start.** Hold to brew tares and starts the scale's timer. Armed
+  ("Start on first pour"): tare, skip readings until one is near zero,
+  start when the net weight passes 2 g and still rises at about 0.8 g/s
+  over the last quarter and half second, backdated to the last reading
+  near zero. A jump over 100 g, or 30 g within a third of a second, is a
+  vessel set down: tare again. Two minutes without a pour disarm. The
+  scale's own timer button is followed too: a timer that just started
+  starts the brew, one stopped on the scale stops it; our own commands are
+  ignored for 1.5 s.
+- **The record.** A wall-clock start, readings as `[t_ds, w_dg]`, gaps over
+  2.5 intervals counted as missing (`samples_total`), at most 6000 sent
+  (every k-th, the last kept). Water is the net weight at the stop, or the
+  most it reached if the brewer came off first. The outbox is its own type
+  and directory (`OwnedBrew`, Application Support/OwnedBrews) so queued
+  shots keep decoding; a 409 (the id is a shot) drops the entry.
+- **Recipes.** Free text; a line starting with m:ss is a cue, "to N g" its
+  weight, scaled by the brew's water over the recipe's `water_dg`. Steps
+  show and buzz as they come due. No step editor.
+- **Carry-over.** `GET /brews/defaults?bean_id&brewer_id` on every bag
+  change, brewer change and after each brew; the brewer picked on the chip
+  is remembered and sent.
+- **The watch.** A self-care `WKExtendedRuntimeSession` while armed or
+  running (`WKBackgroundModes`), the mode mirrored through the application
+  context (the context is now merged on both sides).
+- **Not verified here:** anything with a real scale, a real brew upload
+  (staging needs a paired device), the watch on a wrist.
+
 ## Left out on purpose
 
 - **Timing without the ShotStopper and scale.** The phone has no reed switch;
