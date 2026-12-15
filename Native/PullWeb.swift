@@ -522,7 +522,8 @@ struct PullWebAPI {
                                  token: credential.token, body: body, method: "POST")
     }
 
-    /// Only a bean without shots; with shots Pull Web answers 409 (archive instead).
+    /// Only a bean without brews; with shots or filter brews Pull Web answers
+    /// 409 (archive instead).
     static func deleteBean(_ credential: PullWebCredential, id: String) async throws {
         try await removeRecord(credential, path: ["beans", try recordID(id)], method: "DELETE")
     }

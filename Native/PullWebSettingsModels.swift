@@ -167,6 +167,9 @@ struct WebSettingsRoster: Decodable {
         let note: String?
         /// A prep tool's mode: "espresso", "filter" or "both".
         let mode: String?
+        /// A grinder's or prep tool's records: espresso shots and filter brews
+        /// together (the server keeps the key `shots`), shown as "brews".
+        let shots: Int?
         /// A hub's last battery report (firmware 0.1.62 on); nil before the first.
         let battery: HubBattery?
     }

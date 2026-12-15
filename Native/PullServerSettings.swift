@@ -253,7 +253,7 @@ private struct PullSettingsInventory: View {
         ForEach(entries) { entry in
             Button {
                 editor = WebInventoryDraft(resource: resource, entry: entry)
-            } label: { row(entry) }
+            } label: { row(entry, uses: resource == .grinder || resource == .prep ? resource : nil) }
         }
     }
 
@@ -275,7 +275,10 @@ private struct PullSettingsInventory: View {
         }
     }
 
-    private func row(_ entry: WebSettingsRoster.Entry, currentDevice: Bool = false) -> some View {
+    /// `uses`: a grinder or prep tool, which shows how many brews used it
+    /// ("12 brews", "Used in 1 brew"), espresso and filter together.
+    private func row(_ entry: WebSettingsRoster.Entry, currentDevice: Bool = false,
+                     uses: WebInventoryDraft.Resource? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.name)
             let tags = [
@@ -287,7 +290,13 @@ private struct PullSettingsInventory: View {
                 entry.version, entry.archivedAt.map { _ in "Archived" },
                 entry.defaultForNew == true ? "Default" : nil,
                 entry.setting.flatMap { $0.isEmpty ? nil : $0 },
-                entry.mode.flatMap { $0 == "filter" ? "Filter" : $0 == "both" ? "Espresso and filter" : nil }
+                entry.mode.flatMap { $0 == "filter" ? "Filter" : $0 == "both" ? "Espresso and filter" : nil },
+                uses.flatMap { resource in
+                    entry.shots.map { n in
+                        let count = n == 1 ? "1 brew" : "\(n) brews"
+                        return resource == .prep ? "Used in \(count)" : count
+                    }
+                }
             ].compactMap { $0 }
             if !tags.isEmpty || entry.battery?.text != nil {
                 HStack(spacing: 0) {

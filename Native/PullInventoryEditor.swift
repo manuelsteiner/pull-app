@@ -69,9 +69,15 @@ struct WebInventoryEditor: View {
                 }
                 if draft.resource != .hub { PullFieldRow(title: "Note", text: $note, prompt: "Optional") }
                 if draft.entry != nil && draft.resource != .hub {
-                    Toggle("Archived", isOn: $archived)
-                    if draft.resource == .grinder {
-                        Toggle("Default for new shots", isOn: $isDefault).disabled(archived)
+                    Section {
+                        Toggle("Archived", isOn: $archived)
+                        if draft.resource == .grinder {
+                            Toggle("Default for new shots", isOn: $isDefault).disabled(archived)
+                        }
+                    } footer: {
+                        if draft.resource == .grinder {
+                            Text("A new shot takes the grinder of the last shot, else the default. A filter brew takes the grinder of the last filter brew.")
+                        }
                     }
                 }
             }
