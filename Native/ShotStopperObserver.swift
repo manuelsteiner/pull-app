@@ -1070,7 +1070,10 @@ extension ShotStopperObserver: @preconcurrency CBCentralManagerDelegate {
         guard self.central === central, self.peripheral == nil else { return }
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-        guard name == "shotStopper" || services.contains(where: { Self.matches($0, Self.service) }) else { return }
+        // A Bookoo scale advertises the same service: with the machine off
+        // it is free and nearby, and must not be taken for a ShotStopper.
+        guard !ScaleDrivers.isScale(name: name),
+              name == "shotStopper" || services.contains(where: { Self.matches($0, Self.service) }) else { return }
         remoteCandidates[peripheral.identifier] = peripheral
     }
 

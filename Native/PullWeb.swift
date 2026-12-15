@@ -123,6 +123,18 @@ struct WebShot: Decodable, Identifiable {
     let note: String?
     let rating: Int?
 
+    // Filter brews (`GET /brews`): every shot field plus these; null on a shot.
+    /// "pull" or "brew".
+    var mode: String?
+    var brewer: Equipment?
+    var waterDg: Int?
+    var waterTempC: Double?
+    var recipe: Equipment?
+    var recipeText: String?
+
+    /// A filter brew (Brew mode), not an espresso shot.
+    var isBrew: Bool { mode == "brew" || (mode == nil && method != nil && method != "espresso") }
+
     var date: Date { Date(timeIntervalSince1970: startedAt ?? createdAt) }
 
     /// One line for where the shot came from, as Pull Web's "Source" row.
@@ -168,6 +180,32 @@ struct WebShotPatch: Encodable {
     }
 
     var isEmpty: Bool { beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil && grinderId == nil && prep == nil && boiler == nil }
+}
+
+/// `PATCH /brews/{id}`: a missing key leaves a field, null clears it.
+struct WebBrewPatch: Encodable {
+    var beanId: String??
+    var doseDg: Int??
+    var grind: String?
+    var rating: Int??
+    var note: String?
+    var yieldDg: Int??
+    var grinderId: String??
+    var prep: [WebShotPatch.PrepPatch]?
+    var method: String?
+    var brewerId: String??
+    var waterDg: Int??
+    var waterTempC: Double??
+    var recipeId: String??
+    var recipeText: String?
+    var startedAt: Int?
+    var durationDs: Int?
+
+    var isEmpty: Bool {
+        beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil &&
+            grinderId == nil && prep == nil && method == nil && brewerId == nil && waterDg == nil &&
+            waterTempC == nil && recipeId == nil && recipeText == nil && startedAt == nil && durationDs == nil
+    }
 }
 
 struct WebCurve: Decodable {
@@ -308,6 +346,7 @@ struct PullWebAPI {
     #if os(iOS)
     private struct Hubs: Decodable { let hubs: [WebHub] }
     private struct Shots: Decodable { let shots: [WebShot]; let next: String? }
+    private struct Brews: Decodable { let brews: [WebShot]; let next: String? }
     static let historyLimit = 50
     #endif
 
@@ -392,10 +431,50 @@ struct PullWebAPI {
         return try PullPairingRequest(host: credential.origin.absoluteString, code: response.code)
     }
 
-    static func snapshot(_ credential: PullWebCredential) async throws -> WebSnapshot {
+    /// The beans and the Brews tab's list (`GET /brews?mode=`): shots and
+    /// filter brews together, or one of them.
+    static func snapshot(_ credential: PullWebCredential, mode: PullMode? = nil) async throws -> WebSnapshot {
         async let beans = activeBeans(credential)
-        async let shots: Shots = read(credential, ["shots"], query: [.init(name: "limit", value: String(historyLimit))])
-        return try await WebSnapshot(beans: beans, shots: Array(shots.shots.prefix(historyLimit)))
+        async let list = brews(credential, mode: mode, limit: historyLimit)
+        return try await WebSnapshot(beans: beans, shots: list.brews)
+    }
+
+    static func brews(_ credential: PullWebCredential, mode: PullMode?, beanID: String? = nil, brewerID: String? = nil,
+                      before: String? = nil, limit: Int) async throws -> (brews: [WebShot], next: String?) {
+        var query = [URLQueryItem(name: "mode", value: mode?.apiValue ?? "all"),
+                     URLQueryItem(name: "limit", value: String(limit))]
+        if let beanID { query.append(.init(name: "bean_id", value: try recordID(beanID))) }
+        if let brewerID { query.append(.init(name: "brewer_id", value: try recordID(brewerID))) }
+        if let before { query.append(.init(name: "before", value: before)) }
+        let reply: Brews = try await read(credential, ["brews"], query: query)
+        return (Array(reply.brews.prefix(limit)), reply.next)
+    }
+
+    static func brew(_ credential: PullWebCredential, id: String) async throws -> WebShot {
+        try await read(credential, ["brews", try recordID(id)])
+    }
+
+    static func editBrew(_ credential: PullWebCredential, id: String, patch: WebBrewPatch) async throws -> WebShot {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let brew: WebShot = try await request(origin: credential.origin, path: ["brews", try recordID(id)],
+                                             token: credential.token, body: encoder.encode(patch), method: "PATCH")
+        guard brew.id == id else { throw PullWebError.invalidResponse }
+        return brew
+    }
+
+    static func deleteBrew(_ credential: PullWebCredential, id: String) async throws {
+        try await removeRecord(credential, path: ["brews", try recordID(id), "delete"], method: "POST")
+    }
+
+    static func restoreBrew(_ credential: PullWebCredential, id: String) async throws -> WebShot {
+        try await request(origin: credential.origin, path: ["brews", try recordID(id), "restore"],
+                          token: credential.token, method: "POST")
+    }
+
+    static func brewCurve(_ credential: PullWebCredential, id: String) async throws -> WebBrewCurve? {
+        do { return try await read(credential, ["brews", try recordID(id), "curve"]) }
+        catch PullWebError.status(404) { return nil }
     }
 
     static func archivedBeans(_ credential: PullWebCredential) async throws -> [WebBean] {
@@ -574,6 +653,54 @@ struct PullWebAPI {
         let cost = image.bytesPerRow * image.height
         await MainActor.run { thumbnails.setObject(thumbnail, forKey: url as NSURL, cost: cost) }
         return thumbnail
+    }
+
+    // MARK: Brew mode (iPhone, iPad and watch)
+
+    static func brewers(_ credential: PullWebCredential) async throws -> [WebBrewer] {
+        struct Reply: Decodable { let brewers: [WebBrewer] }
+        let reply: Reply = try await read(credential, ["brewers"])
+        return reply.brewers
+    }
+
+    static func recipes(_ credential: PullWebCredential) async throws -> [WebRecipe] {
+        struct Reply: Decodable { let recipes: [WebRecipe] }
+        let reply: Reply = try await read(credential, ["recipes"])
+        return reply.recipes
+    }
+
+    /// Every prep tool with its mode; the forms filter (`WebPrepTool.offered`).
+    static func prepTools(_ credential: PullWebCredential) async throws -> [WebPrepTool] {
+        struct Reply: Decodable { let prepTools: [WebPrepTool] }
+        let reply: Reply = try await read(credential, ["prep-tools"], query: [.init(name: "mode", value: "all")])
+        return reply.prepTools
+    }
+
+    static func brewDefaults(_ credential: PullWebCredential, beanID: String?, brewerID: String?) async throws -> WebBrewDefaults {
+        var query: [URLQueryItem] = []
+        if let beanID { query.append(.init(name: "bean_id", value: try recordID(beanID))) }
+        if let brewerID { query.append(.init(name: "brewer_id", value: try recordID(brewerID))) }
+        return try await read(credential, ["brews", "defaults"], query: query)
+    }
+
+    /// `POST /brews`, idempotent: 201 the first time, 200 for a repeat.
+    /// Returns whether the server left the curve out.
+    static func uploadOwnedBrew(_ brew: OwnedBrew, credential: PullWebCredential) async throws -> Bool {
+        struct Reply: Decodable { let id: String; let samplesIgnored: Bool? }
+        let body = try JSONSerialization.data(withJSONObject: brew.uploadBody)
+        let reply: Reply = try await request(origin: credential.origin, path: ["brews"],
+                                             token: credential.token, body: body)
+        guard reply.id == brew.id else { throw PullWebError.invalidResponse }
+        return reply.samplesIgnored == true
+    }
+
+    /// Rating and note from the done screen, once the brew is on the server.
+    static func rateBrew(_ credential: PullWebCredential, id: String, rating: Int?, note: String) async throws {
+        struct Reply: Decodable { let id: String }
+        let body = try JSONSerialization.data(withJSONObject: ["rating": rating as Any? ?? NSNull(), "note": note])
+        let reply: Reply = try await request(origin: credential.origin, path: ["brews", try recordID(id)],
+                                             token: credential.token, body: body, method: "PATCH")
+        guard reply.id == id else { throw PullWebError.invalidResponse }
     }
 
     static func micraToken(_ credential: PullWebCredential, machineID: String) async throws -> Data? {

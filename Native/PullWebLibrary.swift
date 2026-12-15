@@ -37,6 +37,17 @@ final class PullWebLibrary {
     private(set) var cachedBeans: [WebBean] = []
     var pullBeans: [WebBean] { snapshot?.beans ?? cachedBeans }
 
+    /// The Brews tab's filter: nil for All, else Pull or Brew (`GET /brews?mode=`).
+    private(set) var historyMode: PullMode? = UserDefaults.standard.string(forKey: "brewsListMode").flatMap(PullMode.init)
+
+    func setHistoryMode(_ mode: PullMode?) async {
+        guard mode != historyMode else { return }
+        historyMode = mode
+        UserDefaults.standard.set(mode?.rawValue, forKey: "brewsListMode")
+        libraryRevision = UUID()
+        if isLoading { refreshPending = true } else { await refreshLibrary() }
+    }
+
     var shotCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = shotTimeZone ?? .autoupdatingCurrent
@@ -140,8 +151,9 @@ final class PullWebLibrary {
             }
         }
         do {
-            let result = try await PullWebAPI.snapshot(credential)
-            if sessionID == session, libraryRevision == revision, !Task.isCancelled {
+            let mode = historyMode
+            let result = try await PullWebAPI.snapshot(credential, mode: mode)
+            if sessionID == session, libraryRevision == revision, mode == historyMode, !Task.isCancelled {
                 snapshot = result
                 cacheBeans(result.beans, credential: credential)
             }
@@ -284,7 +296,10 @@ final class PullWebLibrary {
         guard !changingShot else { throw CancellationError() }
         changingShot = true
         defer { if sessionID == session { changingShot = false } }
-        try await withCredential(session: session) { try await PullWebAPI.deleteShot($0, id: shot.id) }
+        try await withCredential(session: session) {
+            if shot.isBrew { try await PullWebAPI.deleteBrew($0, id: shot.id) }
+            else { try await PullWebAPI.deleteShot($0, id: shot.id) }
+        }
         libraryRevision = UUID()
         deletedShotIDs.insert(shot.id)
         restoredShots[shot.id] = nil
@@ -302,7 +317,10 @@ final class PullWebLibrary {
         restoreError = nil
         defer { if sessionID == session { changingShot = false } }
         do {
-            let shot = try await withCredential(session: session) { try await PullWebAPI.restoreShot($0, id: deleted.id) }
+            let shot = try await withCredential(session: session) {
+                deleted.isBrew ? try await PullWebAPI.restoreBrew($0, id: deleted.id)
+                    : try await PullWebAPI.restoreShot($0, id: deleted.id)
+            }
             guard shot.id == deleted.id else { throw PullWebError.invalidResponse }
             libraryRevision = UUID()
             deletedShotIDs.remove(shot.id)
@@ -353,6 +371,17 @@ final class PullWebLibrary {
             if handleRevocation(error, credential: credential) { throw CancellationError() }
             throw error
         }
+    }
+
+    func editBrew(id: String, patch: WebBrewPatch, session: UUID) async throws -> WebShot {
+        let updated = try await withCredential(session: session) {
+            try await PullWebAPI.editBrew($0, id: id, patch: patch)
+        }
+        libraryRevision = UUID()
+        if let snapshot {
+            self.snapshot = WebSnapshot(beans: snapshot.beans, shots: snapshot.shots.map { $0.id == id ? updated : $0 })
+        }
+        return updated
     }
 
     func refreshHubs() async {

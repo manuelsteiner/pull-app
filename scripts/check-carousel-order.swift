@@ -12,14 +12,17 @@ struct CheckCarouselOrder {
 
     /// `roasted`: days ago; `window`: rest days; `pulled`: unix s of the last shot.
     static func bag(_ name: String, roasted: Int? = nil, window: [Int]? = [7, 21], shots: Int = 0,
-                    pulled: Int? = nil, created: Int = 0, freeze: String = "null") -> WebBean {
+                    pulled: Int? = nil, created: Int = 0, freeze: String = "null", type: String? = nil,
+                    brews: Int = 0, brewed: Int? = nil) -> WebBean {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let roast = roasted.map { "\"\(iso(-$0))\"" } ?? "null"
         let rest = window.map { "[\($0[0]), \($0[1])]" } ?? "null"
         let json = """
         {"id": "\(name)", "name": "\(name)", "roast_date": \(roast), "rest_days": \(rest), "shots": \(shots),
-         "last_pulled_at": \(pulled.map(String.init) ?? "null"), "created_at": \(created), "freeze": \(freeze)}
+         "last_pulled_at": \(pulled.map(String.init) ?? "null"), "created_at": \(created), "freeze": \(freeze),
+         "roasting_type": \(type.map { "\"\($0)\"" } ?? "null"), "brews": \(brews),
+         "last_brewed_at": \(brewed.map(String.init) ?? "null")}
         """
         return try! decoder.decode(WebBean.self, from: Data(json.utf8))
     }
@@ -55,6 +58,35 @@ struct CheckCarouselOrder {
         // Freezer days push the ready day on.
         let thawed = bag("thawed", roasted: 10, freeze: "{\"from\": \"\(iso(-10))\", \"until\": \"\(iso(-4))\"}")
         precondition(thawed.daysToReady == 3, "\(String(describing: thawed.daysToReady))")
-        print("carousel order ok")
+        modes()
+        print("carousel order ok, Pull and Brew")
+    }
+
+    /// Pull shows espresso, omni and untyped bags; Brew filter, omni and
+    /// untyped ones. Brew counts "opened" by brews and starts at the bag
+    /// brewed last.
+    static func modes() {
+        let beans = [
+            bag("espresso-new", roasted: 9, type: "espresso"),
+            bag("espresso-open", roasted: 20, shots: 3, pulled: 500, type: "espresso"),
+            bag("filter-new", roasted: 9, type: "filter"),
+            bag("filter-open", roasted: 20, type: "filter", brews: 2, brewed: 400),
+            bag("omni-both", roasted: 15, shots: 1, pulled: 900, type: "omni", brews: 1, brewed: 100),
+            bag("untyped", roasted: 12),
+        ]
+        let pull = WebBean.carousel(beans, mode: .pull)
+        precondition(Set(names(pull)) == ["espresso-new", "espresso-open", "omni-both", "untyped"], "\(names(pull))")
+        let brew = WebBean.carousel(beans, mode: .brew)
+        precondition(Set(names(brew)) == ["filter-new", "filter-open", "omni-both", "untyped"], "\(names(brew))")
+        // Brew: new bags (no brew yet) left of the middle, brewed ones right.
+        precondition(names(brew) == ["filter-new", "untyped", "filter-open", "omni-both"], "\(names(brew))")
+        // The omni bag was pulled last, but brewed before the filter bag.
+        precondition(pull[WebBean.carouselStart(pull, mode: .pull)].name == "omni-both")
+        precondition(brew[WebBean.carouselStart(brew, mode: .brew)].name == "filter-open")
+        // Nothing brewed yet: the readiest new bag.
+        let fresh = WebBean.carousel(beans.filter { $0.lastBrewedAt == nil }, mode: .brew)
+        precondition(fresh[WebBean.carouselStart(fresh, mode: .brew)].name == "untyped", "\(names(fresh))")
+        precondition(WebBean.lastUsed(beans, mode: .brew).map { beans[$0].name } == "filter-open")
+        precondition(WebBean.lastPulled(beans).map { beans[$0].name } == "omni-both")
     }
 }

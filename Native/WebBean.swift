@@ -1,5 +1,15 @@
 import Foundation
 
+/// The two modes of the ready screen: Pull is espresso (the ShotStopper and
+/// the hub), Brew is every other method (the phone or watch and the scale).
+enum PullMode: String, CaseIterable, Codable, Sendable {
+    case pull, brew
+
+    var title: String { self == .pull ? "Pull" : "Brew" }
+    /// The server's `mode` filter on `/brews`.
+    var apiValue: String { rawValue }
+}
+
 struct WebBean: Codable, Identifiable {
     struct Roaster: Codable { let name: String }
     struct Artwork: Codable, Identifiable {
@@ -44,7 +54,11 @@ struct WebBean: Codable, Identifiable {
     /// The bag's latest shot (0.1 s), as the hub gets it; null without one.
     var lastShotDs: Int?
     var photos: [Artwork]?
+    /// Espresso shots of this bag (Pull mode).
     var shots: Int?
+    /// Filter brews of this bag (Brew mode), and when the last one was made.
+    var brews: Int?
+    var lastBrewedAt: Int?
 
     // Bag details (Pull Web, 12 Dec 2026). All optional so a missing key
     // (an older server, an older cache) reads as empty, nil or false; read
@@ -247,10 +261,28 @@ extension WebBean {
 /// at the far right. Frozen and finished bags stay off. Ties: roast date
 /// (older nearer), added (older nearer), name.
 extension WebBean {
-    static func carousel(_ beans: [WebBean]) -> [WebBean] {
-        let shown = beans.filter { !$0.frozenNow && $0.archivedAt == nil }
-        let new = shown.filter { !$0.hasShots }.sorted(by: readier)
-        let opened = shown.filter(\.hasShots).sorted(by: readier)
+    /// Which mode's carousel shows the bag: Pull espresso, omni and untyped
+    /// bags; Brew filter, omni and untyped ones.
+    func fits(_ mode: PullMode) -> Bool {
+        switch roastingType {
+        case "espresso": mode == .pull
+        case "filter": mode == .brew
+        default: true
+        }
+    }
+
+    var hasBrews: Bool { brews.map { $0 > 0 } ?? (lastBrewedAt != nil) }
+
+    /// Opened in this mode: a shot for Pull, a brew for Brew.
+    func opened(in mode: PullMode) -> Bool { mode == .pull ? hasShots : hasBrews }
+
+    /// The last shot (Pull) or brew (Brew), unix s.
+    func lastUsedAt(in mode: PullMode) -> Int? { mode == .pull ? lastPulledAt : lastBrewedAt }
+
+    static func carousel(_ beans: [WebBean], mode: PullMode = .pull) -> [WebBean] {
+        let shown = beans.filter { !$0.frozenNow && $0.archivedAt == nil && $0.fits(mode) }
+        let new = shown.filter { !$0.opened(in: mode) }.sorted(by: readier)
+        let opened = shown.filter { $0.opened(in: mode) }.sorted(by: readier)
         return new.reversed() + opened
     }
 
@@ -272,15 +304,18 @@ extension WebBean {
         return (a.name.lowercased(), a.id) < (b.name.lowercased(), b.id)
     }
 
-    /// The card shown when nothing newer was picked: the bag pulled last,
-    /// else the readiest new bag (the one in the middle), else the first.
-    static func carouselStart(_ ordered: [WebBean]) -> Int {
-        if let pulled = lastPulled(ordered) { return pulled }
-        return ordered.lastIndex { !$0.hasShots } ?? 0
+    /// The card shown when nothing newer was picked: the bag used last in
+    /// this mode, else the readiest new bag (the one in the middle), else the first.
+    static func carouselStart(_ ordered: [WebBean], mode: PullMode = .pull) -> Int {
+        if let used = lastUsed(ordered, mode: mode) { return used }
+        return ordered.lastIndex { !$0.opened(in: mode) } ?? 0
     }
 
-    static func lastPulled(_ beans: [WebBean]) -> Int? {
-        beans.indices.filter { beans[$0].lastPulledAt != nil }.max { beans[$0].lastPulledAt! < beans[$1].lastPulledAt! }
+    static func lastPulled(_ beans: [WebBean]) -> Int? { lastUsed(beans, mode: .pull) }
+
+    static func lastUsed(_ beans: [WebBean], mode: PullMode) -> Int? {
+        beans.indices.filter { beans[$0].lastUsedAt(in: mode) != nil }
+            .max { beans[$0].lastUsedAt(in: mode)! < beans[$1].lastUsedAt(in: mode)! }
     }
 
     /// Days until the window opens: 0 today, negative once it has (−3: ready
