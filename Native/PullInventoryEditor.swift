@@ -33,6 +33,8 @@ struct WebInventoryEditor: View {
     @State private var setting: String
     @State private var archived: Bool
     @State private var isDefault: Bool
+    /// A prep tool's mode: which forms offer it.
+    @State private var mode: String
 
     init(library: PullWebLibrary, session: UUID, draft: WebInventoryDraft, didSave: @escaping () -> Void) {
         self.library = library
@@ -44,6 +46,7 @@ struct WebInventoryEditor: View {
         _setting = State(initialValue: draft.entry?.setting ?? "")
         _archived = State(initialValue: draft.entry?.archivedAt != nil)
         _isDefault = State(initialValue: draft.entry?.defaultForNew == true)
+        _mode = State(initialValue: draft.entry?.mode ?? "espresso")
     }
 
     var body: some View {
@@ -56,7 +59,14 @@ struct WebInventoryEditor: View {
                         PullHubMachineAssignment(library: library, session: session, hubID: hub.id, hubName: hub.name)
                     }
                 }
-                if draft.resource == .prep { PullFieldRow(title: "Setting", text: $setting, prompt: "Optional") }
+                if draft.resource == .prep {
+                    PullFieldRow(title: "Setting", text: $setting, prompt: "Optional")
+                    Picker("Used for", selection: $mode) {
+                        Text("Espresso").tag("espresso")
+                        Text("Filter").tag("filter")
+                        Text("Both").tag("both")
+                    }
+                }
                 if draft.resource != .hub { PullFieldRow(title: "Note", text: $note, prompt: "Optional") }
                 if draft.entry != nil && draft.resource != .hub {
                     Toggle("Archived", isOn: $archived)
@@ -100,6 +110,7 @@ struct WebInventoryEditor: View {
         if name != entry?.name { fields["name"] = name }
         if draft.resource != .hub, note != (entry?.note ?? "") { fields["note"] = note }
         if draft.resource == .prep, setting != (entry?.setting ?? "") { fields["setting"] = setting }
+        if draft.resource == .prep, mode != (entry?.mode ?? "espresso") { fields["mode"] = mode }
         if let entry, draft.resource != .hub {
             if archived != (entry.archivedAt != nil) { fields["archived"] = archived }
             if draft.resource == .grinder, !archived, isDefault != (entry.defaultForNew == true) {

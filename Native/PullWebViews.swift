@@ -486,6 +486,7 @@ struct WebShotList: View {
     @State private var adding = false
     @State private var now = Date.now
     @State private var editingShot: WebShot?
+    @State private var editingBrew: WebShot?
     @State private var comparing: WebShot?
     @State private var actionError: String?
 
@@ -494,12 +495,22 @@ struct WebShotList: View {
     var body: some View {
         List {
             Section {
+                modeFilter
                 WebLibraryStatus(library: library)
                 WebShotUndo(library: library)
                 if let actionError { Text(actionError).foregroundStyle(Palette.muted) }
                 if library.snapshot?.shots.isEmpty == true {
-                    PullEmptyState(kind: .cup, title: "No shots yet",
-                                   message: "Pull one on the machine, or log it with +.")
+                    switch library.historyMode {
+                    case .brew?:
+                        PullEmptyState(kind: .cup, title: "No brews yet",
+                                       message: "Switch the Pull tab to Brew and brew one with the scale.")
+                    case .pull?:
+                        PullEmptyState(kind: .cup, title: "No shots yet",
+                                       message: "Pull one on the machine, or log it with +.")
+                    case nil:
+                        PullEmptyState(kind: .cup, title: "Nothing yet",
+                                       message: "Pull a shot on the machine, or brew one in Brew mode.")
+                    }
                 }
             }
             .listRowBackground(Color.clear)
@@ -508,15 +519,15 @@ struct WebShotList: View {
                     Section {
                         ForEach(day.shots) { shot in
                             shotLink(shot)
-                                // Swipe right: compare. Swipe left: delete, edit.
-                                .swipeActions(edge: .leading) { compareAction(shot, swipe: true) }
+                                // Swipe right: compare (shots). Swipe left: delete, edit.
+                                .swipeActions(edge: .leading) { if !shot.isBrew { compareAction(shot, swipe: true) } }
                                 .swipeActions(edge: .trailing) {
                                     deleteAction(shot, swipe: true)
                                     editAction(shot, swipe: true)
                                 }
                                 // Long press: the same actions with plain icons.
                                 .contextMenu {
-                                    compareAction(shot)
+                                    if !shot.isBrew { compareAction(shot) }
                                     editAction(shot)
                                     deleteAction(shot)
                                 }
@@ -532,7 +543,7 @@ struct WebShotList: View {
         }
         .pullList()
         .refreshable { await library.refresh() }
-        .libraryToolbarTitle("Shots")
+        .libraryToolbarTitle("Brews")
         .toolbar {
             if library.credential != nil, library.snapshot != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -560,6 +571,11 @@ struct WebShotList: View {
                 Task { await library.refresh() }
             }
         }
+        .sheet(item: $editingBrew) { brew in
+            WebBrewEditor(library: library, brew: brew, session: library.sessionID) { _ in
+                Task { await library.refresh() }
+            }
+        }
         .navigationDestination(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
             if let comparing { WebComparePage(library: library, original: comparing) }
         }
@@ -573,7 +589,7 @@ struct WebShotList: View {
                 .accessibilityAddTraits(shot.id == selectedID ? .isSelected : [])
                 .accessibilityIdentifier("web-shot-\(shot.id)")
         } else {
-            NavigationLink { WebShotDetail(library: library, summary: shot) } label: { row(shot) }
+            NavigationLink { WebHistoryDetail(library: library, summary: shot) } label: { row(shot) }
                 .listRowBackground(Palette.card)
                 .accessibilityIdentifier("web-shot-\(shot.id)")
         }
@@ -584,8 +600,22 @@ struct WebShotList: View {
             .tint(swipe ? Palette.crema : nil)
     }
 
+    /// All · Pull · Brew: one list, read again from `/brews?mode=`.
+    private var modeFilter: some View {
+        Picker("Show", selection: Binding(get: { library.historyMode }, set: { mode in
+            Task { await library.setHistoryMode(mode) }
+        })) {
+            Text("All").tag(nil as PullMode?)
+            ForEach(PullMode.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+        }
+        .pickerStyle(.segmented)
+        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+        .accessibilityIdentifier("brews-filter")
+        .sensoryFeedback(.selection, trigger: library.historyMode)
+    }
+
     private func editAction(_ shot: WebShot, swipe: Bool = false) -> some View {
-        Button { editingShot = shot } label: { Label("Edit", systemImage: "pencil") }
+        Button { if shot.isBrew { editingBrew = shot } else { editingShot = shot } } label: { Label("Edit", systemImage: "pencil") }
             .tint(swipe ? .gray : nil)
             .disabled(library.changingShot || library.credential == nil)
     }
@@ -609,6 +639,19 @@ struct WebShotList: View {
         }
     }
 
+    /// A shot: "28.6 s · 36.2 g". A brew: "3:22 · 250 g · 1:16.7".
+    static func details(_ shot: WebShot) -> String {
+        if shot.isBrew {
+            let time = shot.durationDs.map(brewClock)
+            let water = shot.waterDg.map { "\(brewWater($0)) g" }
+            let ratio = (shot.ratio ?? brewRatio(waterDg: shot.waterDg, doseDg: shot.doseDg)).map(brewRatioText)
+            return [time, water, ratio].compactMap { $0 }.joined(separator: " · ")
+        }
+        let duration = shot.durationDs.map { "\(tenths($0)) s" }
+        let yield = shot.yieldDg.map { "\(tenths($0)) g" }
+        return [duration, yield].compactMap { $0 }.joined(separator: " · ")
+    }
+
     private func row(_ shot: WebShot) -> some View {
         HStack(spacing: 12) {
             WebBeanArtwork(library: library, beanID: shot.bean?.id, size: 52)
@@ -617,11 +660,12 @@ struct WebShotList: View {
                 Text(library.shotDate(shot.date, includeDay: false))
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .accessibilityLabel(library.shotDate(shot.date))
-                let duration = shot.durationDs.map { "\(tenths($0)) s" }
-                let yield = shot.yieldDg.map { "\(tenths($0)) g" }
-                let details = [duration, yield].compactMap { $0 }.joined(separator: " · ")
-                if !details.isEmpty {
-                    Text(details).font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted)
+                let details = Self.details(shot)
+                HStack(spacing: 5) {
+                    WebHistoryGlyph(brew: shot.isBrew)
+                    if !details.isEmpty {
+                        Text(details).font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted)
+                    }
                 }
             }
             Spacer(minLength: 4)
@@ -643,7 +687,7 @@ struct WebShotUndo: View {
         if let shot = library.recentlyDeletedShot, beanID == nil || shot.bean?.id == beanID {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text("Deleted shot: \(shot.name)").foregroundStyle(Palette.muted)
+                    Text("\(shot.isBrew ? "Deleted brew" : "Deleted shot"): \(shot.name)").foregroundStyle(Palette.muted)
                     Spacer(minLength: 8)
                     if library.changingShot { ProgressView("Restoring…") }
                     else {

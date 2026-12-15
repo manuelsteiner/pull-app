@@ -44,10 +44,12 @@ struct WebStatsView: View {
                         Button("Retry") { Task { await load() } }
                     }
                 } else if let stats {
-                    if stats.summary.shots == 0 {
+                    let brews = stats.filter?.summary.brews ?? 0
+                    if stats.summary.shots == 0 && brews == 0 {
                         empty
                     } else {
-                        content(stats)
+                        if stats.summary.shots > 0 { content(stats) }
+                        if let filter = stats.filter, brews > 0 { brewSection(filter) }
                     }
                 } else {
                     ProgressView("Loading stats…").frame(maxWidth: .infinity).padding(.vertical, 40)
@@ -93,8 +95,8 @@ struct WebStatsView: View {
 
     private var empty: some View {
         VStack(spacing: 4) {
-            PullEmptyState(kind: .cup, title: range == .all ? "No shots yet" : "No shots in the last \(range.title.lowercased())",
-                           message: range == .all ? "Pull one on the machine, and the numbers start here." : "Earlier shots are still there.")
+            PullEmptyState(kind: .cup, title: range == .all ? "Nothing yet" : "Nothing in the last \(range.title.lowercased())",
+                           message: range == .all ? "Pull a shot or brew one, and the numbers start here." : "Earlier shots and brews are still there.")
             if range != .all {
                 Button("Show all") { range = .all }
                     .pullGlassButton()
@@ -348,6 +350,90 @@ struct WebStatsView: View {
         }
         .padding(.vertical, 8)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Brews
+
+    /// Filter brews (`stats.filter`): the headline numbers, then brewers,
+    /// methods and recipes, most brews first.
+    @ViewBuilder private func brewSection(_ filter: WebStats.Filter) -> some View {
+        let s = filter.summary
+        let water: (String, String)? = s.waterG.map { $0 >= 1000 ? (format($0 / 1000, digits: 1), "L") : (format($0, digits: 0), "g") }
+        let tiles: [StatTile] = [
+            StatTile(title: "Brews", value: "\(s.brews)", note: "Filter, every method"),
+            StatTile(title: "Rating", value: s.rating.map { format($0, digits: 1) } ?? "–", unit: s.rating == nil ? nil : "/5",
+                     note: "\(plural(s.rated, "brew", "brews")) rated"),
+            StatTile(title: "Ratio", value: s.ratio.map { "1:" + format($0, digits: 1) } ?? "–", note: "Mean, coffee to water"),
+            StatTile(title: "Time", value: s.durationDs.map { brewClock(Int($0.rounded())) } ?? "–", note: "Mean brew time"),
+            StatTile(title: "Coffee", value: s.coffeeG.map { format($0, digits: 0) } ?? "–", unit: "g", note: "Ground for brews"),
+            StatTile(title: "Water", value: water?.0 ?? "–", unit: water?.1, note: "Poured"),
+        ]
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                BrewGlyph(outline: Palette.text, drop: Palette.straw, height: 17)
+                Text("Brews").font(.title3.weight(.semibold))
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, 8)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                ForEach(tiles) { $0 }
+            }
+        }
+        brewLines("Brewers", filter.brewers)
+        brewLines("Methods", filter.methods.map { line in
+            WebStats.Filter.Line(id: line.id, name: BrewMethod.label(line.id) ?? line.name, summary: line.summary)
+        })
+        brewLines("Recipes", filter.recipes)
+    }
+
+    @ViewBuilder private func brewLines(_ title: String, _ lines: [WebStats.Filter.Line]) -> some View {
+        if !lines.isEmpty {
+            let most = max(lines.first?.summary.brews ?? 1, 1)
+            GroupBox {
+                PullRows {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        brewRow(line, most: most)
+                    }
+                }
+            } label: {
+                chartTitle(title, sub: "Most brews first")
+            }
+            .groupBoxStyle(PullCardStyle())
+        }
+    }
+
+    private func brewRow(_ line: WebStats.Filter.Line, most: Int) -> some View {
+        let s = line.summary
+        let details = [plural(s.brews, "brew", "brews"), s.ratio.map { "1:" + format($0, digits: 1) },
+                       s.durationDs.map { brewClock(Int($0.rounded())) }]
+            .compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(line.name).lineLimit(1)
+                Text(details).font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted).lineLimit(1)
+                GeometryReader { geo in
+                    Capsule().fill(Palette.divider)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Palette.muted)
+                                .frame(width: geo.size.width * (grown ? Double(s.brews) / Double(most) : 0))
+                        }
+                }
+                .frame(height: 3)
+                .accessibilityHidden(true)
+            }
+            Spacer(minLength: 4)
+            if let rating = s.rating {
+                HStack(spacing: 4) {
+                    BrewGlyph(outline: Palette.muted, drop: Palette.straw, height: 12, weight: 5)
+                    Text(format(rating, digits: 1)).font(.subheadline.monospacedDigit())
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Rated \(format(rating, digits: 1)) of 5")
+            }
+        }
+        .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
     }
 

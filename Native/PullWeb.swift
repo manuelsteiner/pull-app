@@ -54,6 +54,32 @@ struct WebStats: Decodable {
     let daysOffRoast: [Age]
     /// Most shots first.
     let beans: [BeanLine]
+    /// Filter brews (Brew mode), next to the espresso numbers above.
+    let filter: Filter?
+
+    struct Filter: Decodable {
+        struct Summary: Decodable {
+            let brews: Int
+            let rated: Int
+            let rating: Double?
+            /// Water to coffee.
+            let ratio: Double?
+            let durationDs: Double?
+            let coffeeG: Double?
+            let waterG: Double?
+        }
+        struct Line: Decodable {
+            let id: String?
+            let name: String
+            let summary: Summary
+        }
+
+        let summary: Summary
+        /// Each most brews first.
+        let brewers: [Line]
+        let methods: [Line]
+        let recipes: [Line]
+    }
 }
 #endif
 
@@ -132,8 +158,9 @@ struct WebShot: Decodable, Identifiable {
     var recipe: Equipment?
     var recipeText: String?
 
-    /// A filter brew (Brew mode), not an espresso shot.
-    var isBrew: Bool { mode == "brew" || (mode == nil && method != nil && method != "espresso") }
+    /// A filter brew (Brew mode), not an espresso shot. `/shots` answers
+    /// carry no mode: they are espresso.
+    var isBrew: Bool { mode == "brew" }
 
     var date: Date { Date(timeIntervalSince1970: startedAt ?? createdAt) }
 

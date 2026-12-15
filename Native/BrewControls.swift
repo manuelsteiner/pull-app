@@ -352,7 +352,7 @@ struct BrewControls: View {
                         else { Text(brewer.name) }
                     }
                 }
-                if brew.brewers.isEmpty { Text("Add brewers in Settings") }
+                if brew.brewers.isEmpty { Text("Add brewers in Pull Web") }
             } label: {
                 chip(brew.brewer?.name ?? BrewMethod.label(brew.setup.method) ?? "Brewer")
             }

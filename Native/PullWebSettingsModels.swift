@@ -165,6 +165,8 @@ struct WebSettingsRoster: Decodable {
         let defaultForNew: Bool?
         let setting: String?
         let note: String?
+        /// A prep tool's mode: "espresso", "filter" or "both".
+        let mode: String?
         /// A hub's last battery report (firmware 0.1.62 on); nil before the first.
         let battery: HubBattery?
     }

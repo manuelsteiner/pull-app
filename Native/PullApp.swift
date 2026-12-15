@@ -405,9 +405,9 @@ private struct PullRoot: View {
                 padShots(wide: false)
                     .navigationDestination(for: String.self) { id in
                         if let shot = library.snapshot?.shots.first(where: { $0.id == id }) {
-                            WebShotDetail(library: library, summary: shot, embedded: true).id(shot.id)
+                            WebHistoryDetail(library: library, summary: shot, embedded: true).id(shot.id)
                         } else {
-                            emptyDetail("Select a shot")
+                            emptyDetail("Select a brew")
                         }
                     }
             }
@@ -473,8 +473,8 @@ private struct PullRoot: View {
     @ViewBuilder private var webDetail: some View {
         if let shots = library.snapshot?.shots,
            let shot = shots.first(where: { $0.id == selectedWebShot }) ?? shots.first {
-            WebShotDetail(library: library, summary: shot, embedded: true).id(shot.id)
-        } else { emptyDetail("Select a shot") }
+            WebHistoryDetail(library: library, summary: shot, embedded: true).id(shot.id)
+        } else { emptyDetail("Select a brew") }
     }
 
     private func emptyDetail(_ text: String) -> some View {

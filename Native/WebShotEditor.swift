@@ -167,7 +167,9 @@ struct WebShotEditor: View {
             let (g, t) = try await (grinderList, toolList)
             guard !Task.isCancelled, session == library.sessionID else { return }
             grinders = (g.grinders ?? []).filter { $0.archivedAt == nil || $0.id == shot?.grinder?.id }
-            tools = (t.prepTools ?? []).filter { $0.archivedAt == nil }
+            // Shot forms offer espresso and both; a tool the shot already
+            // uses stays in its steps even when archived or filter-only.
+            tools = (t.prepTools ?? []).filter { $0.archivedAt == nil && ($0.mode ?? "espresso") != "filter" }
         } catch {
             if !Task.isCancelled, session == library.sessionID { equipmentError = "Equipment could not be loaded." }
         }

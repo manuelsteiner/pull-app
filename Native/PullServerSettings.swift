@@ -286,7 +286,8 @@ private struct PullSettingsInventory: View {
                 },
                 entry.version, entry.archivedAt.map { _ in "Archived" },
                 entry.defaultForNew == true ? "Default" : nil,
-                entry.setting.flatMap { $0.isEmpty ? nil : $0 }
+                entry.setting.flatMap { $0.isEmpty ? nil : $0 },
+                entry.mode.flatMap { $0 == "filter" ? "Filter" : $0 == "both" ? "Espresso and filter" : nil }
             ].compactMap { $0 }
             if !tags.isEmpty || entry.battery?.text != nil {
                 HStack(spacing: 0) {

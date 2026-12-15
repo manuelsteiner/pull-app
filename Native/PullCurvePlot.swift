@@ -33,6 +33,11 @@ struct PullCurvePlot: View {
     var zeroLabel: String? = nil
     @Binding var selection: Double?
     var height: CGFloat = 180
+    /// Shaded spans behind the lines: a brew's pours.
+    var bands: [ClosedRange<Double>] = []
+    /// The time axis labels: seconds for shots, m:ss for brews.
+    var timeLabel: ((Double) -> String)? = nil
+    @Environment(\.pullAccent) private var accent
 
     private static let rowHeight: CGFloat = 15
 
@@ -54,11 +59,17 @@ struct PullCurvePlot: View {
             .accessibilityAddTraits(.isHeader)
 
             Chart {
+                ForEach(Array(bands.enumerated()), id: \.offset) { _, band in
+                    RectangleMark(xStart: .value("Start", band.lowerBound), xEnd: .value("End", band.upperBound),
+                                  yStart: .value("Bottom", scale.bottom), yEnd: .value("Top", scale.top))
+                        .foregroundStyle(accent.opacity(0.14))
+                        .accessibilityHidden(true)
+                }
                 ForEach(markers.filter { domain.contains($0.time) }) { marker in
                     RuleMark(x: .value("Marker", marker.time),
                              yStart: .value("Bottom", scale.bottom), yEnd: .value("Top", scale.top))
                         .lineStyle(.init(lineWidth: 1, dash: marker.other ? [1, 3] : [3, 3]))
-                        .foregroundStyle(marker.other ? Palette.muted.opacity(0.7) : Palette.crema)
+                        .foregroundStyle(marker.other ? Palette.muted.opacity(0.7) : accent)
                         .accessibilityHidden(true)
                 }
                 // The other shot first, so this shot's line draws on top.
@@ -93,11 +104,12 @@ struct PullCurvePlot: View {
             .chartXScale(domain: domain)
             .chartYScale(domain: scale.bottom...(scale.top + headroom))
             .chartXAxis {
-                AxisMarks(values: TimeTicks(domain).values) { value in
+                AxisMarks(values: timeLabel == nil ? TimeTicks(domain).values : TimeTicks(clock: domain).values) { value in
                     AxisGridLine().foregroundStyle(Palette.line.opacity(0.6))
                     AxisValueLabel {
                         if let seconds = value.as(Double.self) {
-                            Text(abs(seconds) < 0.001 ? (zeroLabel ?? "0") : seconds.formatted(.number.precision(.fractionLength(0))))
+                            Text(abs(seconds) < 0.001 ? (zeroLabel ?? timeLabel?(0) ?? "0")
+                                 : timeLabel?(seconds) ?? seconds.formatted(.number.precision(.fractionLength(0))))
                                 .foregroundStyle(Palette.muted)
                         }
                     }
@@ -122,7 +134,7 @@ struct PullCurvePlot: View {
                             ForEach(placed(labelled, proxy: proxy, plot: plot)) { label in
                                 Text(label.text)
                                     .font(.caption2)
-                                    .foregroundStyle(Palette.crema)
+                                    .foregroundStyle(accent)
                                     .fixedSize()
                                     .frame(width: label.width, alignment: label.hangsLeft ? .trailing : .leading)
                                     .position(x: label.center, y: plot.minY + 2 + Self.rowHeight * (CGFloat(label.row) + 0.5))
@@ -242,6 +254,14 @@ private struct TimeTicks {
         let step = niceStep(domain.upperBound - domain.lowerBound, count: 5)
         let first = (domain.lowerBound / step).rounded(.up) * step
         values = Array(stride(from: first, through: domain.upperBound + step / 1000, by: step))
+    }
+
+    /// On the clock (m:ss): every 15 s, 30 s, minute, 2, 5 or 10 minutes.
+    init(clock domain: ClosedRange<Double>) {
+        let raw = max(domain.upperBound - domain.lowerBound, 1) / 5
+        let step = [15.0, 30, 60, 120, 300, 600].first { $0 >= raw } ?? 600
+        let first = (domain.lowerBound / step).rounded(.up) * step
+        values = Array(stride(from: first, through: domain.upperBound + 0.001, by: step))
     }
 }
 
