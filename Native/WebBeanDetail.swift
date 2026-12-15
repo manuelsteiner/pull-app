@@ -14,6 +14,10 @@ struct WebBeanDetail: View {
     @State private var undoing = false
     @State private var detail: WebBean?
     @State private var shots: [WebShot]?
+    /// The cursor for the bean's older shots and brews; nil at the end.
+    @State private var historyNext: String?
+    @State private var loadingMore = false
+    @State private var moreError: String?
     @State private var detailError: String?
     @State private var historyError: String?
     @State private var editing = false
@@ -52,7 +56,7 @@ struct WebBeanDetail: View {
 
         var explanation: String {
             switch self {
-            case .archive(true): "This bean leaves the Ready carousel. Its shots stay in your history."
+            case .archive(true): "This bean leaves the Ready carousel. Its brews stay in your history."
             case .archive(false): "This bean returns to your active beans and the Ready carousel."
             case .removePhoto: "This photo will be removed from the bean."
             case .removeCutout: "Ready will use the cover photo if one is available."
@@ -525,7 +529,7 @@ struct WebBeanDetail: View {
     }
 
     private var shotHistory: some View {
-        GroupBox("Recent shots") {
+        GroupBox("Recent brews") {
             if let historyError {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(historyError).foregroundStyle(Palette.muted)
@@ -533,26 +537,39 @@ struct WebBeanDetail: View {
                 }
                 .padding(.vertical, 6)
             } else if let shots {
+                let kept = shots.filter { !library.deletedShotIDs.contains($0.id) }
                 let visible = library.restoredShots.values.filter { $0.bean?.id == summary.id }
-                    .reduce(shots.filter { !library.deletedShotIDs.contains($0.id) }) {
-                        library.recentShots($0, inserting: $1, limit: 30)
-                    }
+                    .reduce(kept) { library.recentShots($0, inserting: $1, limit: .max, filtered: false) }
                 WebShotUndo(library: library, beanID: summary.id)
                 if visible.isEmpty {
-                    Text("No shots for this bean yet.").foregroundStyle(Palette.muted).padding(.vertical, 6)
+                    Text("No brews with this bean yet.").foregroundStyle(Palette.muted).padding(.vertical, 6)
                 }
                 PullRows {
                     ForEach(visible) { shot in
                         NavigationLink {
-                            WebShotDetail(library: library, summary: shot)
+                            if shot.isBrew { WebBrewDetail(library: library, summary: shot) }
+                            else { WebShotDetail(library: library, summary: shot) }
                         } label: {
-                            historyRow(shot)
+                            if shot.isBrew { brewRow(shot) } else { historyRow(shot) }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("bean-history-\(shot.id)")
                     }
                 }
+                if historyNext != nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if loadingMore {
+                            ProgressView("Loading older…")
+                        } else {
+                            Button("Show older", systemImage: "chevron.down") { Task { await loadMore() } }
+                                .pullGlassButton()
+                        }
+                        if let moreError { Text(moreError).font(.footnote).foregroundStyle(Palette.muted) }
+                    }
+                    .padding(.vertical, 6)
+                }
             } else {
-                ProgressView("Loading shots…").padding(.vertical, 6)
+                ProgressView("Loading brews…").padding(.vertical, 6)
             }
         }
         .groupBoxStyle(PullCardStyle())
@@ -598,12 +615,78 @@ struct WebBeanDetail: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// A filter brew on the bean's page: the same day and time on the left,
+    /// and on the right the Brews tab's line with the dripper
+    /// ("3:22 · 250 g · 1:16.7"), the brewer and grind under it.
+    private func brewRow(_ brew: WebShot) -> some View {
+        let calendar = library.shotCalendar
+        let day = ShotDay<WebShot>(id: calendar.startOfDay(for: brew.date), shots: []).title(calendar: calendar, now: .now)
+        let time = library.shotDate(brew.date, includeDay: false)
+        let line = WebShotList.details(brew)
+        let setup = [brew.brewer?.name, brew.grind.flatMap { $0.isEmpty ? nil : "grind \($0)" }]
+            .compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(day)
+                HStack(spacing: 6) {
+                    Text(time).foregroundStyle(Palette.muted)
+                    if let rating = brew.rating {
+                        Text("\(rating)/5").foregroundStyle(Palette.crema)
+                            .accessibilityLabel("Rating \(rating) of 5")
+                    }
+                }
+                .font(.footnote)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 5) {
+                    WebHistoryGlyph(brew: true)
+                    Text(line.isEmpty ? "—" : line)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Filter brew, \(line)")
+                if !setup.isEmpty {
+                    Text(setup).font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+            .lineLimit(1)
+            .monospacedDigit()
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func loadMore() async {
+        guard let before = historyNext, !loadingMore else { return }
+        let session = library.sessionID
+        loadingMore = true
+        moreError = nil
+        defer { loadingMore = false }
+        do {
+            let page = try await library.withCredential(session: session) {
+                try await PullWebAPI.beanHistory($0, id: summary.id, before: before)
+            }
+            guard !Task.isCancelled, session == library.sessionID, historyNext == before else { return }
+            let known = Set((shots ?? []).map(\.id))
+            shots = (shots ?? []) + page.brews.filter { !known.contains($0.id) }
+            historyNext = page.next
+        } catch {
+            if !Task.isCancelled, session == library.sessionID { moreError = PullWebError.message(error) }
+        }
+    }
+
     private func load() async {
         guard let credential = library.credential else { return }
         let session = library.sessionID
         detailError = nil
         historyError = nil
-        async let history = PullWebAPI.beanShots(credential, id: summary.id)
+        async let history = PullWebAPI.beanHistory(credential, id: summary.id)
         do {
             let result: WebBean
             if needsReadback {
@@ -625,7 +708,11 @@ struct WebBeanDetail: View {
         }
         do {
             let result = try await history
-            if !Task.isCancelled, session == library.sessionID { shots = result }
+            if !Task.isCancelled, session == library.sessionID {
+                shots = result.brews
+                historyNext = result.next
+                moreError = nil
+            }
         } catch {
             if !Task.isCancelled, session == library.sessionID { historyError = PullWebError.message(error) }
         }

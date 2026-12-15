@@ -334,9 +334,13 @@ final class PullWebLibrary {
         }
     }
 
-    func recentShots(_ shots: [WebShot], inserting shot: WebShot, limit: Int = PullWebAPI.historyLimit) -> [WebShot] {
+    /// `shots` with `shot` in its place, newest first. `filtered`: the Brews
+    /// tab's list, which takes only the kind its filter shows; a bean's page
+    /// shows both kinds.
+    func recentShots(_ shots: [WebShot], inserting shot: WebShot, limit: Int = PullWebAPI.historyLimit,
+                     filtered: Bool = true) -> [WebShot] {
         // Only into a list that shows its kind (All, or its own filter).
-        if let historyMode, (historyMode == .brew) != shot.isBrew { return shots.filter { $0.id != shot.id } }
+        if filtered, let historyMode, (historyMode == .brew) != shot.isBrew { return shots.filter { $0.id != shot.id } }
         return Array(([shot] + shots.filter { $0.id != shot.id }).sorted {
             if $0.date == $1.date { return $0.id > $1.id }
             return $0.date > $1.date

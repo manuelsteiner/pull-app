@@ -584,12 +584,14 @@ struct PullWebAPI {
         try await read(credential, ["stats"], query: days.map { [.init(name: "days", value: String($0))] } ?? [])
     }
 
-    static func beanShots(_ credential: PullWebCredential, id: String) async throws -> [WebShot] {
-        let reply: Shots = try await read(credential, ["shots"], query: [
-            .init(name: "bean_id", value: id), .init(name: "limit", value: "30")
-        ])
-        return reply.shots
+    /// A bean's page: its shots and filter brews together, newest first
+    /// (`GET /brews?bean_id`), 30 at a time.
+    static func beanHistory(_ credential: PullWebCredential, id: String,
+                            before: String? = nil) async throws -> (brews: [WebShot], next: String?) {
+        try await brews(credential, mode: nil, beanID: id, before: before, limit: beanHistoryPage)
     }
+
+    static let beanHistoryPage = 30
 
     static func bean(_ credential: PullWebCredential, id: String) async throws -> WebBean? {
         do { return try await read(credential, ["beans", try recordID(id)]) }
