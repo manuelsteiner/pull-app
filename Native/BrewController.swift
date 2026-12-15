@@ -147,7 +147,6 @@ final class BrewController {
     private var runSetup = BrewSetup()
     private var lastCue: Int?
     private var ownTimerCommandUntil: Date?
-    private var connectedAt: Date?
     private var ticker: Task<Void, Never>?
     #if os(iOS)
     var liveActivity: PullLiveActivity?
@@ -278,7 +277,6 @@ final class BrewController {
     }
 
     private func receive(_ reading: ScaleReading, at date: Date) {
-        if connectedAt == nil { connectedAt = date }
         guard var run else { return }
         switch run.phase {
         case .armed:
@@ -309,7 +307,7 @@ final class BrewController {
     /// stopped on the scale stops it. Our own commands are ignored.
     private func scaleTimer(_ change: ScaleTimerWatch.Change, at date: Date) {
         if let until = ownTimerCommandUntil, date < until { return }
-        guard let connectedAt, date.timeIntervalSince(connectedAt) > 2 else { return }
+        guard let since = scale.connectedSince, date.timeIntervalSince(since) > 2 else { return }
         switch change {
         case let .started(atMs):
             guard screen == .ready || screen == .armed, atMs < 3000, let context = readyContext else { return }
@@ -579,8 +577,9 @@ final class BrewRuntime: NSObject, WKExtendedRuntimeSessionDelegate {
     nonisolated func extendedRuntimeSession(_ extendedRuntimeSession: WKExtendedRuntimeSession,
                                             didInvalidateWith reason: WKExtendedRuntimeSessionInvalidationReason,
                                             error: Error?) {
+        let ended = ObjectIdentifier(extendedRuntimeSession)
         Task { @MainActor in
-            if self.session === extendedRuntimeSession { self.session = nil }
+            if let session = self.session, ObjectIdentifier(session) == ended { self.session = nil }
         }
     }
 

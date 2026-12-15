@@ -24,6 +24,9 @@ final class ScaleSession: NSObject {
     private(set) var grams: Double?
     private(set) var readAt: Date?
     private(set) var timer = ScaleTimerWatch()
+    /// When this connection came up: the scale's timer is only followed
+    /// after a moment, so one already running isn't taken for a start.
+    private(set) var connectedSince: Date?
 
     /// Each reading, as it arrives.
     var onReading: ((ScaleReading, Date) -> Void)?
@@ -87,6 +90,7 @@ final class ScaleSession: NSObject {
         grams = nil
         readAt = nil
         timer = ScaleTimerWatch()
+        connectedSince = nil
         PullBluetoothVisit.release(self)
         state = message.map(State.failed) ?? .idle
     }
@@ -230,6 +234,7 @@ extension ScaleSession: @preconcurrency CBPeripheralDelegate {
         deadline?.cancel()
         deadline = nil
         state = .connected
+        connectedSince = .now
         UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.rememberedKey)
         #if os(watchOS)
         log.notice("Scale connected: \(self.model ?? "scale", privacy: .public)")

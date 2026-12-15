@@ -335,7 +335,9 @@ final class PullWebLibrary {
     }
 
     func recentShots(_ shots: [WebShot], inserting shot: WebShot, limit: Int = PullWebAPI.historyLimit) -> [WebShot] {
-        Array(([shot] + shots.filter { $0.id != shot.id }).sorted {
+        // Only into a list that shows its kind (All, or its own filter).
+        if let historyMode, (historyMode == .brew) != shot.isBrew { return shots.filter { $0.id != shot.id } }
+        return Array(([shot] + shots.filter { $0.id != shot.id }).sorted {
             if $0.date == $1.date { return $0.id > $1.id }
             return $0.date > $1.date
         }.prefix(limit))
