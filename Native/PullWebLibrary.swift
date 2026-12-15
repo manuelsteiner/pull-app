@@ -73,6 +73,16 @@ final class PullWebLibrary {
     }
 
     init() {
+        #if DEBUG
+        // Screenshots against a local stand-in server, without pairing:
+        // `-PullDebugOrigin http://127.0.0.1:8099`. Kept in memory only.
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-PullDebugOrigin"), arguments.indices.contains(index + 1),
+           let origin = try? PullWebAPI.origin(arguments[index + 1]) {
+            credential = PullWebCredential(origin: origin, deviceID: "debug", token: "debug")
+            return
+        }
+        #endif
         do {
             credential = try PullWebKeychain.load()
             if let credential, let data = UserDefaults.standard.data(forKey: Self.beanCacheKey),
