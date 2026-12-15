@@ -32,7 +32,7 @@ struct WebBeanArtwork: View {
     let library: PullWebLibrary
     let beanID: String?
     let size: CGFloat
-    @State private var displayed: (key: ArtworkKey, image: UIImage)?
+    @State private var displayed: (key: ArtworkKey, image: UIImage, cutout: Bool)?
 
     private struct ArtworkKey: Equatable {
         let session: UUID
@@ -43,7 +43,8 @@ struct WebBeanArtwork: View {
     var body: some View {
         let active = library.snapshot?.beans.first { $0.id == beanID }
         let key = ArtworkKey(session: library.sessionID, beanID: beanID, activePath: active?.artwork?.url)
-        WebBeanArtFrame(image: displayed?.key == key ? displayed?.image : nil, size: size)
+        let shown = displayed?.key == key ? displayed : nil
+        WebBeanArtFrame(image: shown?.image, cutout: shown?.cutout ?? false, size: size)
         .task(id: key) {
             guard let beanID, let origin = library.credential?.origin,
                   let bean = try? await library.historicalBean(beanID),
@@ -51,34 +52,48 @@ struct WebBeanArtwork: View {
                   !Task.isCancelled, library.sessionID == key.session,
                   let image = try? await PullWebAPI.thumbnail(origin: origin, path: artwork.url, cutout: bean.cutout != nil),
                   !Task.isCancelled, library.sessionID == key.session else { return }
-            displayed = (key, image)
+            displayed = (key, image, bean.cutout != nil)
         }
     }
 }
 
-/// A bag's art in its fixed square: the image fitted inside (a tall cutout
-/// keeps its shape and never leaves the box), else the bag placeholder.
+/// A bag's art in its fixed square, as Pull Web's lists. A cutout (a
+/// transparent PNG) stands on the card itself, fitted whole inside the box
+/// with a little inset, never cropped or stretched. A cover photo fills a
+/// rounded tile; without art, the bag placeholder sits on the same tile.
 struct WebBeanArtFrame: View {
     let image: UIImage?
+    var cutout = false
     let size: CGFloat
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12).fill(Palette.text.opacity(0.055))
-            if let image {
+        Group {
+            if let image, cutout {
                 Image(uiImage: image)
-                    .resizable().scaledToFit().padding(4)
+                    .resizable().scaledToFit()
+                    .padding(max(2, size * 0.05))
                     .frame(width: size, height: size)
-                    .accessibilityIdentifier("web-bag-image")
+                    .accessibilityIdentifier("web-bag-cutout")
             } else {
-                Image("BeanBag").resizable().scaledToFit()
-                    .frame(width: size * 0.43, height: size * 0.43)
-                    .foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("web-bag-placeholder")
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(Palette.text.opacity(0.055))
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable().scaledToFill()
+                            .frame(width: size, height: size)
+                            .accessibilityIdentifier("web-bag-image")
+                    } else {
+                        Image("BeanBag").resizable().scaledToFit()
+                            .frame(width: size * 0.43, height: size * 0.43)
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("web-bag-placeholder")
+                    }
+                }
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: 12))
             }
         }
         .frame(width: size, height: size)
-        .clipShape(.rect(cornerRadius: 12))
         .accessibilityHidden(true)
     }
 }
