@@ -9,15 +9,18 @@ enum Palette {
     static let text = srgb(0xF2EEE7)
     static let muted = srgb(0x8C877F)
     static let crema = srgb(0xC9A97A)
+    /// Brew mode's running accent, where Pull uses crema (design/tokens.md).
+    static let straw = srgb(0xD6C08F)
     static let line = srgb(0x2E2D2B)
     static let watchControl = srgb(0x8F603A)
-    static let watchStartHold = crema.opacity(0.30)
     static let watchStopHold = srgb(0xD9574A).opacity(0.30)
     #else
     static let background = Color("Background")
     static let text = Color("Ink")
     static let muted = Color("Muted")
     static let crema = Color("Crema")
+    /// Brew mode's running accent, where Pull uses crema (design/tokens.md).
+    static let straw = Color("Straw")
     static let line = Color("Hairline")
     #endif
     /// Confirmed by the other side: saved on the server (design/tokens.md).
@@ -53,6 +56,16 @@ enum Palette {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(srgb(dark)) : UIColor(srgb(light)) })
         #endif
     }
+}
+
+extension EnvironmentValues {
+    /// The running accent: crema in Pull, straw in Brew. The hold fill and
+    /// every "running" mark read it (design/README.md "Modes").
+    @Entry var pullAccent: Color = Palette.crema
+}
+
+extension PullMode {
+    var accent: Color { self == .pull ? Palette.crema : Palette.straw }
 }
 
 #if os(watchOS)

@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(watchOS)
+import WatchKit
+#endif
 
 @main
 struct PullApp: App {
@@ -44,6 +47,7 @@ private struct PullRoot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showWake = true
     @State private var ownedObserver = ShotStopperObserver()
+    @State private var brew = BrewController()
 
     #if os(watchOS)
     @State private var watchBeans: [WebBean] = []
@@ -72,7 +76,7 @@ private struct PullRoot: View {
     private enum PadFocus: Hashable { case pull, shots }
     #endif
 
-    private var wakeVisible: Bool { showWake && !ownedObserver.controlExecution && !reduceMotion }
+    private var wakeVisible: Bool { showWake && !ownedObserver.controlExecution && !brew.busy && !reduceMotion }
 
     var body: some View {
         ZStack {
@@ -145,7 +149,7 @@ private struct PullRoot: View {
         }
         .onOpenURL { url in
             guard let request = PullWebAPI.pairingLink(url), pairing == nil,
-                  !ownedObserver.controlExecution else { return }
+                  !ownedObserver.controlExecution, !brew.busy else { return }
             showWake = false
             presentPairing(.confirm(request))
         }
@@ -172,14 +176,53 @@ private struct PullRoot: View {
         NavigationStack { watchControls }
     }
 
+    /// A run keeps its mode on screen even if the phone switched.
+    private var watchMode: PullMode {
+        if brew.busy { return .brew }
+        if ownedObserver.pullScreenBusy { return .pull }
+        return PullModeStore.shared.mode
+    }
+
+    private func openWatchSettings() {
+        if !ownedObserver.controlExecution && !ownedObserver.controlBusy && !brew.busy {
+            showingWatchSettings = true
+        }
+    }
+
+    @ViewBuilder private var watchModeScreen: some View {
+        let credential = WatchPairingLink.shared.inbox.credential
+        let visible = !showingWatchSettings && !wakeVisible
+        switch watchMode {
+        case .pull:
+            OwnedPullControls(observer: ownedObserver, credential: credential,
+                              beans: WebBean.carousel(watchBeans, mode: .pull), visible: visible,
+                              openSettings: openWatchSettings)
+        case .brew:
+            BrewControls(brew: brew, observer: ownedObserver, credential: credential,
+                         beans: WebBean.carousel(watchBeans, mode: .brew), visible: visible,
+                         openSettings: openWatchSettings)
+        }
+    }
+
     private var watchControls: some View {
-        OwnedPullControls(observer: ownedObserver, credential: WatchPairingLink.shared.inbox.credential,
-                          beans: WebBean.carousel(watchBeans), visible: !showingWatchSettings && !wakeVisible,
-                          openSettings: {
-                              if !ownedObserver.controlExecution && !ownedObserver.controlBusy {
-                                  showingWatchSettings = true
-                              }
-                          })
+        watchModeScreen
+            .toolbar {
+                // Each mode's screen puts the gear top leading; the mode
+                // glyph top trailing toggles Pull and Brew (design/watchos.md
+                // "Modes"). It hides with the bar while a run is on screen.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        let next: PullMode = watchMode == .pull ? .brew : .pull
+                        PullModeStore.shared.set(next)
+                        WKInterfaceDevice.current().play(.click)
+                    } label: {
+                        PullModeGlyph(mode: watchMode, size: 18)
+                    }
+                    .disabled(ownedObserver.pullScreenBusy || brew.busy)
+                    .accessibilityLabel(watchMode == .pull ? "Pull mode" : "Brew mode")
+                    .accessibilityHint(watchMode == .pull ? "Switch to Brew" : "Switch to Pull")
+                }
+            }
             .task(id: WatchPairingLink.shared.inbox.credential) {
                 guard let credential = WatchPairingLink.shared.inbox.credential else {
                     watchBeans = []
@@ -244,7 +287,9 @@ private struct PullRoot: View {
     private var compactTabs: some View {
         TabView(selection: $tab) {
             // Outline icons, filled when selected (the sliders fill their knobs).
-            Tab("Pull", image: tab == .pull ? "PullTabMarkFill" : "PullTabMark", value: PullTab.pull) { pullContent(visible: tab == .pull) }
+            Tab(PullModeStore.shared.mode.title, image: pullTabImage(selected: tab == .pull), value: PullTab.pull) {
+                pullContent(visible: tab == .pull)
+            }
             Tab("Beans", image: tab == .beans ? "BeanBagFill" : "BeanBag", value: PullTab.beans) { beansContent }
             Tab(value: PullTab.shots) { historyContent } label: { shotsTabLabel(selected: tab == .shots) }
             Tab("Stats", image: tab == .stats ? "StatsBarsFill" : "StatsBars", value: PullTab.stats) { statsContent }
@@ -256,8 +301,14 @@ private struct PullRoot: View {
     /// The tab bar fills SF Symbols by itself, which kept the drop filled
     /// when not selected; the outline is asked for explicitly here.
     private func shotsTabLabel(selected: Bool) -> some View {
-        Label("Shots", systemImage: selected ? "drop.fill" : "drop")
+        Label("Brews", systemImage: selected ? "drop.fill" : "drop")
             .environment(\.symbolVariants, .none)
+    }
+
+    /// The first tab follows the mode: the drop (filled when selected) or
+    /// the dripper, which has no hollow variant.
+    private func pullTabImage(selected: Bool) -> String {
+        PullModeStore.shared.mode == .brew ? "BrewTabMark" : selected ? "PullTabMarkFill" : "PullTabMark"
     }
 
     private var settingsContent: some View {
@@ -269,8 +320,8 @@ private struct PullRoot: View {
     }
 
     private func pullContent(visible: Bool) -> some View {
-        WebPullView(library: library, ownedObserver: ownedObserver,
-                    visible: !wakeVisible && pairing == nil && visible)
+        PullModeContainer(library: library, observer: ownedObserver, brew: brew,
+                          visible: !wakeVisible && pairing == nil && visible)
     }
 
     private var beansContent: some View {
@@ -312,10 +363,10 @@ private struct PullRoot: View {
             }
         }
         .background {
-            // Keyboard: ⌘1 the Pull column, ⌘2 Shots, ⌘3 Beans, ⌘4 Stats, ⌘, Settings.
+            // Keyboard: ⌘1 the Pull column, ⌘2 Brews, ⌘3 Beans, ⌘4 Stats, ⌘, Settings.
             Group {
                 Button("Pull") { padFocus = .pull }.keyboardShortcut("1", modifiers: .command)
-                Button("Shots") { padTab = .shots; padFocus = .shots }.keyboardShortcut("2", modifiers: .command)
+                Button("Brews") { padTab = .shots; padFocus = .shots }.keyboardShortcut("2", modifiers: .command)
                 Button("Beans") { padTab = .beans }.keyboardShortcut("3", modifiers: .command)
                 Button("Stats") { padTab = .stats }.keyboardShortcut("4", modifiers: .command)
                 Button("Settings") { padTab = .settings }.keyboardShortcut(",", modifiers: .command)

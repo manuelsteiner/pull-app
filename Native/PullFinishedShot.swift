@@ -324,7 +324,8 @@ enum PullCurveStrip {
 }
 
 /// Sizes and timings per platform (design/components.md, "Pull curve").
-private enum Done {
+/// Brew's done screen (BrewFinished) uses the same.
+enum Done {
     /// The logic goes back to Pull here.
     static let end = 7.1
     /// The drop's outline is gone a beat before that (the hub's runs to
@@ -395,7 +396,7 @@ private enum Done {
 }
 
 /// A CSS cubic-bezier timing function, evaluated at elapsed time.
-private struct Bezier {
+struct Bezier {
     let x1, y1, x2, y2: Double
 
     init(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) {
@@ -425,7 +426,7 @@ private struct Bezier {
     }
 }
 
-private extension View {
+extension View {
     /// Fade in from below (CSS ease, 600 ms).
     func rise(_ t: Double, at start: Double, reduceMotion: Bool) -> some View {
         let p = Done.ease.at(t, from: start, over: 0.6)

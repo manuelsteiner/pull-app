@@ -181,6 +181,11 @@ final class ShotStopperObserver: NSObject {
     }
 
     var controlExecution: Bool { startingCleaning != nil || ownedCleaning != nil || pendingCommand != nil || ownsRunningShot || capture.isCapturing || externalCleaning?.active == true }
+    /// Pull's screen shows a run or its result: the Pull | Brew switch hides.
+    var pullScreenBusy: Bool {
+        controlExecution || controlBusy || capture.phase == .complete || capture.phase == .interrupted ||
+            cleaningResult != nil
+    }
     func preferGoal(_ goal: Int?, beanID: String?) {
         preferredBeanID = beanID
         guard preferredGoal != goal else { return }

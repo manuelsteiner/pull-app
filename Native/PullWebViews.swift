@@ -83,17 +83,6 @@ struct WebBeanArtFrame: View {
     }
 }
 
-struct WebPullView: View {
-    let library: PullWebLibrary
-    let ownedObserver: ShotStopperObserver
-    var visible = true
-
-    var body: some View {
-        OwnedPullControls(observer: ownedObserver, credential: library.credential,
-                          beans: WebBean.carousel(library.pullBeans), visible: visible)
-    }
-}
-
 struct WebHubNextBean: View {
     let library: PullWebLibrary
     let hubID: String

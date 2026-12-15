@@ -11,6 +11,7 @@
 		100000000000000000000001 /* LiveActivity/PullActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000004 /* LiveActivity/PullActivityWidget.swift */; };
 		100000000000000000000002 /* Native/PullActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000005 /* Native/PullActivityAttributes.swift */; };
 		100000000000000000000003 /* Pull Live Activity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 100000000000000000000006 /* Pull Live Activity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		10000000000000000000000F /* Native/BrewDripper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000010 /* Native/BrewDripper.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,6 +62,7 @@
 		100000000000000000000004 /* LiveActivity/PullActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivity/PullActivityWidget.swift; sourceTree = SOURCE_ROOT; };
 		100000000000000000000005 /* Native/PullActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Native/PullActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
 		100000000000000000000006 /* Pull Live Activity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = "Pull Live Activity.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000010 /* Native/BrewDripper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Native/BrewDripper.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -106,6 +108,7 @@
 				000000000000000000000002 /* Products */,
 				100000000000000000000004 /* LiveActivity/PullActivityWidget.swift */,
 				100000000000000000000005 /* Native/PullActivityAttributes.swift */,
+				100000000000000000000010 /* Native/BrewDripper.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -237,6 +240,7 @@
 			files = (
 				100000000000000000000001 /* LiveActivity/PullActivityWidget.swift in Sources */,
 				100000000000000000000002 /* Native/PullActivityAttributes.swift in Sources */,
+				10000000000000000000000F /* Native/BrewDripper.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

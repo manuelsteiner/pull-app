@@ -58,6 +58,25 @@ final class WatchPairingLink: NSObject {
 
     #endif
 
+    /// Pull or Brew, for the other device's mode switch. Merged into the
+    /// application context, which also carries the tank reading (iPhone)
+    /// or the pairing state (watch).
+    func publishMode(_ mode: PullMode, at: Double) {
+        guard activated else { return }
+        #if os(iOS)
+        guard hasWatchApp else { return }
+        #endif
+        var context = WCSession.default.applicationContext
+        context["pullMode"] = ["mode": mode.rawValue, "at": at] as [String: Any]
+        try? WCSession.default.updateApplicationContext(context)
+    }
+
+    private static func receiveMode(_ value: Any?) {
+        guard let value = value as? [String: Any], let raw = value["mode"] as? String,
+              let mode = PullMode(rawValue: raw), let at = value["at"] as? Double else { return }
+        PullModeStore.shared.receive(mode, at: at)
+    }
+
     func activate() {
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
@@ -117,9 +136,17 @@ final class WatchPairingLink: NSObject {
     #else
     func publishState() {
         guard activated, let data = try? JSONEncoder().encode(inbox.savedState) else { return }
-        try? WCSession.default.updateApplicationContext(["pullPairingState": data])
+        var context = WCSession.default.applicationContext
+        context["pullPairingState"] = data
+        try? WCSession.default.updateApplicationContext(context)
     }
     #endif
+}
+
+/// The context's plist dictionary, carried to the main actor.
+private struct ModeValue: @unchecked Sendable {
+    let value: Any?
+    init(_ value: Any?) { self.value = value }
 }
 
 extension WatchPairingLink: WCSessionDelegate {
@@ -132,6 +159,9 @@ extension WatchPairingLink: WCSessionDelegate {
             publishState()
             receiveTank(WCSession.default.receivedApplicationContext["pullTankReading"] as? Data)
             #endif
+            Self.receiveMode(WCSession.default.receivedApplicationContext["pullMode"])
+            let mirror = PullModeStore.shared.mirror
+            if mirror.at > 0 { publishMode(mirror.mode, at: mirror.at) }
         }
     }
 
@@ -159,12 +189,20 @@ extension WatchPairingLink: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         let data = applicationContext["pullPairingState"] as? Data
-        Task { @MainActor in receiveState(data) }
+        let mode = ModeValue(applicationContext["pullMode"])
+        Task { @MainActor in
+            receiveState(data)
+            Self.receiveMode(mode.value)
+        }
     }
     #else
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         let data = applicationContext["pullTankReading"] as? Data
-        Task { @MainActor in receiveTank(data) }
+        let mode = ModeValue(applicationContext["pullMode"])
+        Task { @MainActor in
+            receiveTank(data)
+            Self.receiveMode(mode.value)
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data, replyHandler: @escaping (Data) -> Void) {

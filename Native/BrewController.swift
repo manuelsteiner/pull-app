@@ -1,0 +1,591 @@
+import Foundation
+import Observation
+#if os(watchOS)
+import WatchKit
+#else
+import UIKit
+#endif
+
+/// Brews this device recorded, waiting for `POST /brews` (OwnedBrewQueue
+/// on disk, its own directory so queued shots keep decoding).
+@MainActor
+@Observable
+final class OwnedBrewOutbox {
+    enum Status: Equatable {
+        case queued(retryNeeded: Bool)
+        case saved(withoutCurve: Bool)
+    }
+
+    struct UploadReceipt: Equatable {
+        let id = UUID()
+        let origin: URL
+        let deviceID: String
+    }
+
+    private let queue: OwnedBrewQueue?
+    private var latest: (id: String, status: Status)?
+    private var flushing = false
+    private(set) var lastUpload: UploadReceipt?
+
+    init(queue: OwnedBrewQueue? = try? .standard()) {
+        self.queue = queue
+    }
+
+    func status(for id: String) -> Status? {
+        latest?.id == id ? latest?.status : nil
+    }
+
+    func enqueue(_ brew: OwnedBrew, credential: PullWebCredential) throws {
+        guard let queue else { throw CocoaError(.fileWriteUnknown) }
+        try queue.save(.init(origin: credential.origin, deviceID: credential.deviceID, brew: brew))
+        latest = (brew.id, .queued(retryNeeded: false))
+    }
+
+    /// Rating and note from the done screen: into the queued brew while it
+    /// waits, else straight to the server.
+    func rate(_ id: String, rating: Int?, note: String, credential: PullWebCredential) async throws {
+        let amended = try queue?.amend(id) { brew in
+            brew.rating = rating
+            brew.note = note
+        } ?? false
+        if amended { return }
+        try await PullWebAPI.rateBrew(credential, id: id, rating: rating, note: note)
+    }
+
+    func flush(_ credential: PullWebCredential) async {
+        guard !flushing, let queue else { return }
+        flushing = true
+        defer { flushing = false }
+        do {
+            for entry in try queue.entries(origin: credential.origin, deviceID: credential.deviceID) {
+                do {
+                    let withoutCurve = try await PullWebAPI.uploadOwnedBrew(entry.brew, credential: credential)
+                    if latest?.id == entry.brew.id { latest?.status = .saved(withoutCurve: withoutCurve) }
+                } catch PullWebError.status(409) {
+                    // The id belongs to a shot: it can never go up. Drop it
+                    // rather than block the queue (ids are random; this is a bug).
+                }
+                try queue.remove(entry.brew.id)
+                lastUpload = UploadReceipt(origin: credential.origin, deviceID: credential.deviceID)
+            }
+        } catch {
+            if !Task.isCancelled, let latest, case .queued = latest.status {
+                self.latest?.status = .queued(retryNeeded: true)
+            }
+        }
+    }
+}
+
+/// What the next brew starts from: the carry-over from `/brews/defaults`,
+/// then whatever was changed on the ready screen.
+struct BrewSetup: Equatable {
+    var brewerID: String?
+    var method: String?
+    var doseDg: Int?
+    var waterDg: Int?
+    var grinderID: String?
+    var grind: String?
+    var waterTempC: Double?
+    var recipeID: String?
+    var recipeText: String?
+    var prep: [WebPrepStep] = []
+
+    init() {}
+
+    init(_ defaults: WebBrewDefaults) {
+        brewerID = defaults.brewerId
+        method = defaults.method
+        doseDg = defaults.doseDg
+        waterDg = defaults.waterDg
+        grinderID = defaults.grinderId
+        grind = defaults.grind
+        waterTempC = defaults.waterTempC
+        recipeID = defaults.recipeId
+        recipeText = defaults.recipeText
+        prep = defaults.prep ?? []
+    }
+
+    var ratio: Double? { brewRatio(waterDg: waterDg, doseDg: doseDg) }
+}
+
+/// Brew mode on the iPhone, iPad and watch: the scale link, the run, the
+/// next brew's setup, the done screen's record and its upload.
+@MainActor
+@Observable
+final class BrewController {
+    enum Screen: Equatable { case ready, armed, running, done }
+
+    let scale = ScaleSession()
+    let outbox = OwnedBrewOutbox()
+
+    private(set) var run: BrewRun?
+    /// The record the done screen shows, saved in the outbox.
+    private(set) var finished: OwnedBrew?
+    private(set) var finishedBeanName: String?
+    private(set) var finishedRating: Int?
+    var finishedNote = ""
+    private(set) var storageFailed = false
+    /// "Pour to start" ran out, or the scale went away while armed.
+    private(set) var message: String?
+
+    var setup = BrewSetup()
+    /// The brewer picked on the ready screen: sent with `/brews/defaults`.
+    private(set) var pinnedBrewerID: String? = UserDefaults.standard.string(forKey: "brewPinnedBrewer")
+    var startOnPour = UserDefaults.standard.bool(forKey: "brewStartOnPour") {
+        didSet { UserDefaults.standard.set(startOnPour, forKey: "brewStartOnPour") }
+    }
+
+    private(set) var brewers: [WebBrewer] = []
+    private(set) var recipes: [WebRecipe] = []
+    private(set) var prepTools: [WebPrepTool] = []
+    private(set) var defaultsFor: DefaultsKey?
+    private(set) var serverFailed = false
+
+    /// The bean and the credential of the brew being run.
+    private var runBean: (id: String, name: String)?
+    private var runCredential: PullWebCredential?
+    private var runSetup = BrewSetup()
+    private var lastCue: Int?
+    private var ownTimerCommandUntil: Date?
+    private var connectedAt: Date?
+    private var ticker: Task<Void, Never>?
+    #if os(iOS)
+    var liveActivity: PullLiveActivity?
+    #else
+    private let runtime = BrewRuntime()
+    #endif
+
+    struct DefaultsKey: Equatable {
+        let credential: PullWebCredential
+        let beanID: String?
+        let brewerID: String?
+    }
+
+    init() {
+        scale.onReading = { [weak self] reading, date in self?.receive(reading, at: date) }
+        scale.onTimer = { [weak self] change, date in self?.scaleTimer(change, at: date) }
+    }
+
+    var screen: Screen {
+        guard let run else { return finished == nil ? .ready : .done }
+        switch run.phase {
+        case .armed: return .armed
+        case .running: return .running
+        case .stopped: return .done
+        }
+    }
+
+    /// Something runs: the mode switch hides and the bag can't change.
+    var busy: Bool { screen != .ready }
+
+    var cues: [BrewCue] {
+        let text = (run == nil ? setup : runSetup).recipeText ?? ""
+        return BrewCue.parse(text)
+    }
+
+    /// The water the recipe was written for, to scale its cues.
+    var recipeWaterG: Double? {
+        let id = (run == nil ? setup : runSetup).recipeID
+        return recipes.first { $0.id == id }?.waterDg.map { Double($0) / 10 }
+    }
+
+    var waterTargetG: Double? { (run == nil ? setup : runSetup).waterDg.map { Double($0) / 10 } }
+
+    var currentCue: Int? {
+        guard let run, run.phase == .running else { return nil }
+        return BrewCue.current(cues, elapsed: run.elapsed(at: .now))
+    }
+
+    func cueText(_ index: Int) -> String {
+        cues[index].display(recipeWaterG: recipeWaterG, waterG: waterTargetG)
+    }
+
+    var brewer: WebBrewer? { brewers.first { $0.id == setup.brewerID } }
+    var recipe: WebRecipe? { recipes.first { $0.id == setup.recipeID } }
+
+    // MARK: Server
+
+    func loadLists(_ credential: PullWebCredential) async {
+        async let brewers = try? PullWebAPI.brewers(credential)
+        async let recipes = try? PullWebAPI.recipes(credential)
+        async let tools = try? PullWebAPI.prepTools(credential)
+        let (b, r, t) = await (brewers, recipes, tools)
+        if let b { self.brewers = b }
+        if let r { self.recipes = r }
+        if let t { self.prepTools = t }
+        serverFailed = b == nil && r == nil
+    }
+
+    /// The carry-over for the bag on screen (and the pinned brewer).
+    func loadDefaults(_ credential: PullWebCredential, beanID: String?) async {
+        let key = DefaultsKey(credential: credential, beanID: beanID, brewerID: pinnedBrewerID)
+        guard key != defaultsFor, !busy else { return }
+        do {
+            let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
+            guard !busy, !Task.isCancelled else { return }
+            var next = BrewSetup(defaults)
+            // The water stays as set when the server has none to suggest.
+            if next.waterDg == nil { next.waterDg = setup.waterDg ?? 2500 }
+            if next.doseDg == nil { next.doseDg = setup.doseDg ?? 150 }
+            setup = next
+            defaultsFor = key
+            serverFailed = false
+        } catch {
+            if !Task.isCancelled { serverFailed = true }
+            if setup.waterDg == nil { setup.waterDg = 2500 }
+            if setup.doseDg == nil { setup.doseDg = 150 }
+        }
+    }
+
+    func pinBrewer(_ brewer: WebBrewer, credential: PullWebCredential?, beanID: String?) {
+        guard !busy else { return }
+        pinnedBrewerID = brewer.id
+        UserDefaults.standard.set(brewer.id, forKey: "brewPinnedBrewer")
+        setup.brewerID = brewer.id
+        setup.method = brewer.method
+        if let credential { Task { await loadDefaults(credential, beanID: beanID) } }
+    }
+
+    func pickRecipe(_ recipe: WebRecipe?) {
+        guard !busy else { return }
+        setup.recipeID = recipe?.id
+        setup.recipeText = recipe?.text
+        // A recipe's own dose, water and temperature, scaled to nothing: as written.
+        if let recipe {
+            if let dose = recipe.doseDg { setup.doseDg = dose }
+            if let water = recipe.waterDg { setup.waterDg = water }
+            if let temp = recipe.waterTempC { setup.waterTempC = temp }
+        }
+    }
+
+    // MARK: Scale
+
+    /// Keeps the scale connected while the screen is up or a brew runs.
+    func maintainScale(active: Bool) async {
+        while !Task.isCancelled {
+            if active || busy {
+                switch scale.state {
+                case .idle, .failed: scale.connect()
+                default: break
+                }
+            } else if scale.state != .idle, !busy {
+                scale.disconnect()
+                return
+            }
+            do { try await Task.sleep(for: .seconds(active ? 4 : 2)) } catch { break }
+        }
+        if !busy { scale.disconnect() }
+    }
+
+    private func receive(_ reading: ScaleReading, at date: Date) {
+        if connectedAt == nil { connectedAt = date }
+        guard var run else { return }
+        switch run.phase {
+        case .armed:
+            switch run.armedReading(grams: reading.grams, at: date) {
+            case .waiting:
+                self.run = run
+            case .retare:
+                self.run = run
+                scale.send(.tare)
+            case let .start(at):
+                self.run = run
+                sendTimer(.startTimer)
+                began(at: at)
+            }
+        case .running:
+            run.reading(grams: reading.grams, at: date)
+            self.run = run
+            #if os(iOS)
+            liveActivity?.brewSample(weightDecigrams: run.weightDg, step: stepLine)
+            #endif
+        case .stopped:
+            break
+        }
+    }
+
+    /// The scale's own button: a timer started on the scale starts the brew
+    /// (just started, not one already running when we connected), and
+    /// stopped on the scale stops it. Our own commands are ignored.
+    private func scaleTimer(_ change: ScaleTimerWatch.Change, at date: Date) {
+        if let until = ownTimerCommandUntil, date < until { return }
+        guard let connectedAt, date.timeIntervalSince(connectedAt) > 2 else { return }
+        switch change {
+        case let .started(atMs):
+            guard screen == .ready || screen == .armed, atMs < 3000, let context = readyContext else { return }
+            if screen == .armed { run = nil }
+            start(context, at: date.addingTimeInterval(-Double(atMs) / 1000), tare: false)
+        case .stopped:
+            if screen == .running { stop(sendToScale: false) }
+        }
+    }
+
+    private func sendTimer(_ command: ScaleCommand) {
+        ownTimerCommandUntil = .now.addingTimeInterval(1.5)
+        scale.send(command)
+    }
+
+    // MARK: Run
+
+    /// What a start from the scale needs; set by the ready screen.
+    struct ReadyContext {
+        let credential: PullWebCredential
+        let beanID: String?
+        let beanName: String?
+    }
+
+    var readyContext: ReadyContext?
+
+    /// Hold to brew: starts now (tare and start the scale timer), or arms
+    /// "start on first pour" when that is on and a scale is connected.
+    func hold(_ context: ReadyContext) {
+        guard screen == .ready else { return }
+        message = nil
+        if startOnPour, scale.connected {
+            prepare(context)
+            run = .armed(at: .now, intervalDs: scale.intervalDs)
+            scale.send(.tare)
+            beginRuntime()
+            startTicker()
+        } else {
+            start(context, at: .now, tare: true)
+        }
+    }
+
+    private func prepare(_ context: ReadyContext) {
+        runCredential = context.credential
+        runBean = context.beanID.map { ($0, context.beanName ?? "") }
+        runSetup = setup
+        finished = nil
+        finishedRating = nil
+        finishedNote = ""
+        storageFailed = false
+        lastCue = nil
+    }
+
+    private func start(_ context: ReadyContext, at date: Date, tare: Bool) {
+        prepare(context)
+        // From the scale's own button its timer runs already, and the
+        // weight is whatever the person tared to.
+        let tared = tare && scale.connected
+        run = .started(at: date, tared: tared, intervalDs: scale.intervalDs)
+        if tared { sendTimer(.tareAndStart) }
+        beginRuntime()
+        began(at: date)
+    }
+
+    private func began(at date: Date) {
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = true
+        liveActivity?.beginBrew(startedAt: date, waterTargetGrams: runSetup.waterDg.map { $0 / 10 },
+                                brewer: brewers.first { $0.id == runSetup.brewerID }?.name, step: stepLine)
+        #endif
+        BrewHaptics.play(.start)
+        startTicker()
+    }
+
+    /// Cancels an armed brew (hold again, or the 2-minute limit).
+    func disarm(_ reason: String? = nil) {
+        guard screen == .armed else { return }
+        run = nil
+        message = reason
+        endRuntime()
+    }
+
+    /// Hold to stop: the record goes into the outbox and up.
+    func stop(sendToScale: Bool = true) {
+        guard var run, run.phase == .running else { return }
+        run.stop(at: .now)
+        self.run = run
+        if sendToScale { sendTimer(.stopTimer) }
+        ticker?.cancel()
+        ticker = nil
+        #if os(iOS)
+        liveActivity?.end()
+        #endif
+        BrewHaptics.play(.stop)
+        guard let durationDs = run.durationDs, let startedAt = run.startedAt else { return }
+        var brew = OwnedBrew(id: newRecordID(), startedAt: Int(startedAt.timeIntervalSince1970), durationDs: durationDs)
+        let setup = runSetup
+        brew.method = setup.method ?? brewers.first { $0.id == setup.brewerID }?.method ?? BrewMethod.pourover.rawValue
+        brew.brewerId = setup.brewerID
+        brew.beanId = runBean?.id
+        brew.waterDg = run.waterDg ?? setup.waterDg
+        brew.doseDg = setup.doseDg
+        brew.grinderId = setup.grinderID
+        brew.grind = setup.grind.flatMap { $0.isEmpty ? nil : $0 }
+        brew.waterTempC = setup.waterTempC
+        brew.recipeId = setup.recipeID
+        brew.recipeText = setup.recipeText.flatMap { $0.isEmpty ? nil : $0 }
+        brew.prep = setup.prep.isEmpty ? nil : setup.prep.map { WebPrepStep(toolId: $0.toolId, setting: $0.setting) }
+        if !run.samples.isEmpty {
+            brew.samples = run.uploadSamples()
+            brew.samplesTotal = run.uploadTotal()
+        }
+        brew.marks = run.marks.isEmpty ? nil : run.marks
+        finished = brew
+        finishedBeanName = runBean?.name
+        save()
+        endRuntime()
+    }
+
+    func save() {
+        guard let brew = finished, let credential = runCredential else { return }
+        do {
+            try outbox.enqueue(brew, credential: credential)
+            storageFailed = false
+            Task { await outbox.flush(credential) }
+        } catch {
+            storageFailed = true
+        }
+    }
+
+    func mark(_ kind: BrewMark.Kind) {
+        guard var run, run.phase == .running else { return }
+        run.mark(kind, at: .now)
+        self.run = run
+        BrewHaptics.play(.tick)
+    }
+
+    func rate(_ rating: Int?) async throws {
+        finishedRating = rating
+        guard let brew = finished, let credential = runCredential else { return }
+        try await outbox.rate(brew.id, rating: rating, note: finishedNote, credential: credential)
+    }
+
+    /// Done: the note (and rating) go with the record, back to ready.
+    func acknowledge() {
+        if let brew = finished, let credential = runCredential,
+           finishedRating != nil || !finishedNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let rating = finishedRating
+            let note = finishedNote.trimmingCharacters(in: .whitespacesAndNewlines)
+            let outbox = outbox
+            Task {
+                try? await outbox.rate(brew.id, rating: rating, note: note, credential: credential)
+                await outbox.flush(credential)
+            }
+        }
+        run = nil
+        finished = nil
+        finishedRating = nil
+        finishedNote = ""
+        storageFailed = false
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
+        // The next brew's carry-over includes this one.
+        defaultsFor = nil
+    }
+
+    var saveStatus: OwnedBrewOutbox.Status? { finished.flatMap { outbox.status(for: $0.id) } }
+
+    /// "Bloom to 50 g" while a brew runs, for the Live Activity.
+    private var stepLine: String? {
+        currentCue.map(cueText)
+    }
+
+    private func startTicker() {
+        ticker?.cancel()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            }
+        }
+    }
+
+    private func tick() {
+        guard let run else { return }
+        if run.armedTooLong(at: .now) { disarm("No pour in two minutes") ; return }
+        if run.phase == .armed, !scale.connected { disarm("Scale disconnected"); return }
+        guard run.phase == .running else { return }
+        let cue = currentCue
+        if cue != lastCue {
+            // The first cue at 0:00 starts with the brew; the start already buzzed.
+            if let cue, lastCue != nil || cues[cue].atS > 0 { BrewHaptics.play(.cue) }
+            lastCue = cue
+            #if os(iOS)
+            liveActivity?.brewSample(weightDecigrams: run.weightDg, step: stepLine, force: true)
+            #endif
+        }
+        if run.elapsed(at: .now) >= Double(BrewRun.maximumDs) / 10 { stop() }
+    }
+
+    private func beginRuntime() {
+        #if os(watchOS)
+        runtime.begin()
+        #else
+        UIApplication.shared.isIdleTimerDisabled = true
+        #endif
+    }
+
+    private func endRuntime() {
+        #if os(watchOS)
+        runtime.end()
+        #else
+        if screen != .done { UIApplication.shared.isIdleTimerDisabled = false }
+        #endif
+    }
+}
+
+/// Brew haptics (design/haptics.md "Brew").
+enum BrewHaptics {
+    enum Event { case start, stop, cue, tick, success, warning }
+
+    @MainActor
+    static func play(_ event: Event) {
+        #if os(watchOS)
+        let type: WKHapticType = switch event {
+        case .start: .start
+        case .stop: .stop
+        case .cue: .notification
+        case .tick: .click
+        case .success: .success
+        case .warning: .failure
+        }
+        WKInterfaceDevice.current().play(type)
+        #else
+        switch event {
+        case .start, .stop: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case .cue: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        case .tick: UISelectionFeedbackGenerator().selectionChanged()
+        case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case .warning: UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
+        #endif
+    }
+}
+
+#if os(watchOS)
+/// Keeps the watch app running with the wrist down while a brew is armed
+/// or runs (a self-care extended runtime session, WKBackgroundModes).
+@MainActor
+final class BrewRuntime: NSObject, WKExtendedRuntimeSessionDelegate {
+    private var session: WKExtendedRuntimeSession?
+
+    func begin() {
+        guard session == nil || session?.state == .invalid else { return }
+        let session = WKExtendedRuntimeSession()
+        session.delegate = self
+        session.start()
+        self.session = session
+    }
+
+    func end() {
+        session?.invalidate()
+        session = nil
+    }
+
+    nonisolated func extendedRuntimeSession(_ extendedRuntimeSession: WKExtendedRuntimeSession,
+                                            didInvalidateWith reason: WKExtendedRuntimeSessionInvalidationReason,
+                                            error: Error?) {
+        Task { @MainActor in
+            if self.session === extendedRuntimeSession { self.session = nil }
+        }
+    }
+
+    nonisolated func extendedRuntimeSessionDidStart(_ extendedRuntimeSession: WKExtendedRuntimeSession) {}
+
+    nonisolated func extendedRuntimeSessionWillExpire(_ extendedRuntimeSession: WKExtendedRuntimeSession) {}
+}
+#endif
