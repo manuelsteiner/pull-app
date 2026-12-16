@@ -42,13 +42,8 @@ struct OwnedPullControls: View {
     /// The done screen's curve once it was drawn, kept until the screen
     /// leaves: the capture behind it may change while the shot is saved.
     @State private var keptTrend: ShotTrend?
-    @State private var issueArrivals: [Issue: Date] = [:]
-    /// Issues as last read while the controls were watching. Kept across a
-    /// Bluetooth release (wrist down) so a reconnect does not report them anew.
-    @State private var knownIssues: Set<Issue>?
-    @State private var issuesExpanded = false
-    @State private var lastIssueLabel: String?
-    @State private var issueAnnouncement = UUID()
+    /// The status row's issues (PullReadyIssues, shared with Brew).
+    @State private var readyIssues = PullReadyIssues()
     @State private var serverFailureFor: PullWebCredential?
 
     @State private var tankMachine: PullTankMachine?
@@ -72,30 +67,12 @@ struct OwnedPullControls: View {
     @State private var wakeRequest: UUID?
     @State private var wakeMessage: String?
     @State private var confirmingWake = false
-    private struct BagVisit: Equatable {
-        let device: PullWebCredential
-        let beanID: String
-    }
-
-    private struct BagPresentation: Equatable {
-        let entry: BagVisit?
-        let dragging: Bool
-    }
-
-    private struct ReadyBag {
-        let visit: BagVisit
-        let key: BeanArtworkKey
-        let image: UIImage
-        var fadeID: UUID?
-    }
-
-    @State private var readyBag: ReadyBag?
-    @State private var skippedBagVisit: BagVisit?
+    /// The bag over the target while the carousel moves (PullReadyBag, shared with Brew).
+    @State private var readyBag = PullReadyBag()
     #if os(watchOS)
     @State private var draggingBeans = false
     #else
     @GestureState private var draggingBeans = false
-    @State private var beanDragSettling: UUID?
     #endif
     @State private var targetTapArea: CGRect = .null
     @State private var cleaningProgram: ShotStopperObserver.CleaningProgram?
@@ -181,20 +158,7 @@ struct OwnedPullControls: View {
         tankWater == false || micraStatus?.blocksStart == true || wakeRequest != nil
     }
 
-    private enum Issue: String, CaseIterable {
-        case stopper, scale, server, water
-
-        var title: String {
-            switch self {
-            case .stopper: "Stopper not found"
-            case .scale: "Scale not found"
-            case .server: "Server offline"
-            case .water: "No water"
-            }
-        }
-
-        var icon: String { "PullProblem" + rawValue.capitalized }
-    }
+    private typealias Issue = PullReadyIssue
 
     private struct DoneCountdown: Equatable {
         let shownAt: Date?
@@ -409,46 +373,15 @@ struct OwnedPullControls: View {
         .onDisappear {
             wakeRequest = nil
             observer.controlViewVisible(false)
-            knownIssues = nil
-            issueArrivals = [:]
+            readyIssues.reset()
         }
         .onChange(of: issues, initial: true) { _, current in
             guard visit.active, !dimmed, !result, !running else { return }
-            let previous = knownIssues ?? []
-            knownIssues = current
-            let added = current.subtracting(previous)
-            issueArrivals = issueArrivals.filter { current.contains($0.key) }
-            for issue in added { issueArrivals[issue] = .now }
-            if !added.isEmpty {
-                if !issuesExpanded || issueLabel(for: previous) != issueLabel(for: current) {
-                    announceIssues()
-                }
-                playCue(.problem)
-            } else if current != previous,
-                      previous.subtracting(current) != [.water] || tankWater == true {
-                playCue(.resolved)
-            }
+            readyIssues.update(current, waterBack: tankWater == true)?.play()
         }
-        .task(id: issueArrivals) {
-            guard let earliest = issueArrivals.values.min() else { return }
-            do { try await Task.sleep(for: .seconds(max(0, earliest.addingTimeInterval(3).timeIntervalSinceNow))) }
-            catch { return }
-            issueArrivals = issueArrivals.filter { Date.now.timeIntervalSince($0.value) < 3 }
-        }
-        .task(id: issueAnnouncement) {
-            guard issuesExpanded else { return }
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            issuesExpanded = false
-        }
+        .pullReadyIssueTimers(readyIssues)
         .onChange(of: visit.active) { _, active in
-            if !active {
-                issueArrivals = [:]
-            } else {
-                let added = issues.subtracting(knownIssues ?? [])
-                for issue in added { issueArrivals[issue] = .now }
-                knownIssues = issues
-                if !added.isEmpty { announceIssues() }
-            }
+            readyIssues.activeChanged(active, current: issues)
         }
         .onChange(of: observer.capture.phase) { _, phase in
             if phase == .complete, observer.captureOrigin == .local, visit.active, !dimmed {
@@ -547,18 +480,7 @@ struct OwnedPullControls: View {
             serverFailureFor = nil
         } catch {
             guard !Task.isCancelled, credential == device else { return }
-            if let error = error as? URLError {
-                switch error.code {
-                case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
-                     .dnsLookupFailed, .networkConnectionLost, .timedOut:
-                    serverFailureFor = device
-                default: serverFailureFor = nil
-                }
-            } else if case let PullWebError.status(status) = error, (502...504).contains(status) {
-                serverFailureFor = device
-            } else {
-                serverFailureFor = nil
-            }
+            serverFailureFor = PullServerReach.offline(error) ? device : nil
             return
         }
         let next = PullTankMachine.onlyMicra(machines)
@@ -730,78 +652,24 @@ struct OwnedPullControls: View {
         }
     }
 
-    private var bagVisit: BagVisit? { bagVisit(for: bean) }
+    private var bagVisit: PullReadyBagVisit? { bagVisit(for: bean) }
 
-    private func bagVisit(for bean: WebBean?) -> BagVisit? {
-        guard visit.active, !reduceMotion, !dimmed, let bean, let credential else { return nil }
-        return BagVisit(device: credential, beanID: bean.id)
+    private func bagVisit(for bean: WebBean?) -> PullReadyBagVisit? {
+        PullReadyBag.visit(for: bean, credential: credential, active: visit.active && !reduceMotion && !dimmed)
     }
 
-    private func cachedBag(for bean: WebBean?) -> ReadyBag? {
-        guard let entry = bagVisit(for: bean), skippedBagVisit != entry,
-              let key = BeanArtworkKey(bean: bean, origin: entry.device.origin),
-              let image = PullWebAPI.cachedThumbnail(origin: key.origin, path: key.path, cutout: key.cutout) else {
-            return nil
-        }
-        return ReadyBag(visit: entry, key: key, image: image)
-    }
+    private var beanPaging: Bool { readyBag.paging(dragging: draggingBeans) }
 
-    private var beanPaging: Bool {
-        #if os(watchOS)
-        draggingBeans
-        #else
-        draggingBeans || beanDragSettling != nil
-        #endif
-    }
-
-    private func readyArtwork(for bean: WebBean?) -> ReadyBag? {
-        if beanPaging, let bag = cachedBag(for: bean) { return bag }
-        guard let readyBag, readyBag.visit == bagVisit, bean?.id == readyBag.visit.beanID,
-              BeanArtworkKey(bean: bean, origin: credential?.origin) == readyBag.key else { return nil }
-        return readyBag
-    }
-
-    private func presentReadyBag(_ presentation: BagPresentation) async {
-        guard !Task.isCancelled else { return }
-        guard let entry = presentation.entry,
-              let key = BeanArtworkKey(bean: bean, origin: entry.device.origin) else {
-            readyBag = nil
-            skippedBagVisit = nil
-            return
-        }
-        if skippedBagVisit != entry { skippedBagVisit = nil }
-        if readyBag?.visit != entry { readyBag = cachedBag(for: bean) }
-        ReadyBeanArtwork.shared.prioritize(key)
-        do {
-            if readyBag == nil {
-                let bag: ReadyBag? = try await PullReadyBagTiming.waitForArtwork {
-                    guard bagVisit == entry else { return nil }
-                    return cachedBag(for: bean)
-                }
-                guard bagVisit == entry, skippedBagVisit != entry else { return }
-                readyBag = bag
-            }
-            guard !presentation.dragging, readyBag?.visit == entry else { return }
-            try await PullReadyBagTiming.waitForQuiet()
-            guard bagVisit == entry, !beanPaging else { return }
-            fadeReadyBag(for: entry)
-        } catch { return }
-    }
-
-    private func fadeReadyBag(for entry: BagVisit) {
-        guard readyBag?.visit == entry, readyBag?.fadeID == nil else { return }
-        withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4)) {
-            readyBag?.fadeID = UUID()
-        }
+    private func readyArtwork(for bean: WebBean?) -> PullReadyBag.Bag? {
+        readyBag.artwork(for: bean, entry: bagVisit(for: bean), current: bagVisit, paging: beanPaging)
     }
 
     private func tapReadyTarget() {
         guard !beanPaging else { return }
         if let bag = readyArtwork(for: bean) {
-            skippedBagVisit = bag.visit
-            fadeReadyBag(for: bag.visit)
+            readyBag.skip(bag)
         } else {
-            skippedBagVisit = bagVisit
+            readyBag.markSkipped(bagVisit)
             toggleManual()
         }
     }
@@ -827,37 +695,18 @@ struct OwnedPullControls: View {
             #endif
         }
         .accessibilityIdentifier("pull-ready")
-        .task(id: BagPresentation(entry: bagVisit, dragging: beanPaging)) {
-            await presentReadyBag(BagPresentation(entry: bagVisit, dragging: beanPaging))
-        }
-        #if os(iOS)
-        .onChange(of: draggingBeans) { _, active in
-            beanDragSettling = active ? nil : UUID()
-        }
-        .task(id: beanDragSettling) {
-            guard let settling = beanDragSettling else { return }
-            do { try await Task.sleep(for: PullReadyBagTiming.pageAnimation) } catch { return }
-            if beanDragSettling == settling { beanDragSettling = nil }
-        }
-        #endif
-        .task(id: readyBag?.fadeID) {
-            guard let fadeID = readyBag?.fadeID else { return }
-            do { try await Task.sleep(for: PullReadyBagTiming.morph) } catch { return }
-            if readyBag?.fadeID == fadeID { readyBag = nil }
+        .pullReadyBag(readyBag, entry: bagVisit, dragging: draggingBeans) {
+            PullReadyBag.Inputs(entry: bagVisit, bean: bean, paging: beanPaging)
         }
         .onChange(of: observer.manualMode) { previous, current in
             if let previous, let current, previous != current {
-                skippedBagVisit = bagVisit
-                readyBag = nil
+                readyBag.hide(skipping: bagVisit)
             }
         }
         .onDisappear {
-            readyBag = nil
-            skippedBagVisit = nil
+            readyBag.reset()
             #if os(watchOS)
             draggingBeans = false
-            #else
-            beanDragSettling = nil
             #endif
         }
     }
@@ -1027,8 +876,7 @@ struct OwnedPullControls: View {
         var times = selectionTimes
         times[selectionKey] = Date.now.timeIntervalSince1970
         if let data = try? JSONEncoder().encode(updated), let timeData = try? JSONEncoder().encode(times) {
-            skippedBagVisit = nil
-            readyBag = cachedBag(for: beans[position])
+            readyBag.select(bagVisit(for: beans[position]), bean: beans[position])
             storedSelectionTimes = timeData
             storedSelections = data
         }
@@ -1042,7 +890,7 @@ struct OwnedPullControls: View {
         if credential != nil, serverFailureFor == credential { current.insert(.server) }
         // A released or still connecting ShotStopper has no reading yet; that
         // is not a fix. Keep what was last read until a new reading replaces it.
-        guard let known = knownIssues, !observer.connectionFailed else { return current }
+        guard let known = readyIssues.known, !observer.connectionFailed else { return current }
         if !observer.subscribed, known.contains(.stopper) { current.formUnion([.stopper, .scale]) }
         if observer.scaleConnected == nil, known.contains(.scale), !known.contains(.stopper) {
             current.insert(.scale)
@@ -1059,73 +907,8 @@ struct OwnedPullControls: View {
                                       target: observer.targetGrams, canStart: canStart)
     }
 
-    private func announceIssues() {
-        issuesExpanded = true
-        issueAnnouncement = UUID()
-    }
-
-    private func issueLabel(for issues: Set<Issue>) -> String? {
-        if issues.count == 1 { return issues.first?.title }
-        if issues.contains(.water) { return Issue.water.title }
-        return issues.isEmpty ? nil : "Connection issues"
-    }
-
     private var statusRow: some View {
-        let active = Issue.allCases.filter { issues.contains($0) }
-        let label = issueLabel(for: issues)
-        let showLabel = label != nil && (issuesExpanded || issues.contains(.water))
-        return Button(action: announceIssues) {
-            // Brew's problem line sits in the same text row (PullReadyStatus).
-            PullReadyStatus(text: label ?? lastIssueLabel ?? " ", showsText: showLabel, iconSize: issueIconSize,
-                            fade: reduceMotion || dimmed ? nil : .easeInOut(duration: 0.25)) {
-                ForEach(active, id: \.self) { issue in
-                    issueGlyph(issue)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .font(.caption2)
-        .foregroundStyle(amber)
-        .allowsHitTesting(!active.isEmpty)
-        .accessibilityHidden(active.isEmpty)
-        .accessibilityLabel(active.map(\.title).joined(separator: ", "))
-        .accessibilityIdentifier("pull-issues")
-        .onChange(of: label, initial: true) { _, value in
-            if let value { lastIssueLabel = value }
-        }
-    }
-
-    #if os(watchOS)
-    private var issueIconSize: CGFloat { WatchReadyLayout.metrics.iconSize }
-    #else
-    private let issueIconSize = PhoneReadyLayout.iconSize
-    #endif
-
-    private func issueGlyph(_ issue: Issue) -> some View {
-        TimelineView(.animation(paused: reduceMotion || dimmed || issueArrivals[issue] == nil)) { context in
-            let elapsed = issueArrivals[issue].map { context.date.timeIntervalSince($0) } ?? 3
-            Image(issue.icon).resizable().scaledToFit()
-                .frame(width: issueIconSize, height: issueIconSize)
-                .opacity(reduceMotion || dimmed ? 1 : Self.issueOpacity(elapsed))
-        }
-    }
-
-    private static func issueOpacity(_ elapsed: TimeInterval) -> Double {
-        guard (0..<3).contains(elapsed) else { return 1 }
-        let cycle = elapsed.truncatingRemainder(dividingBy: 1.5) / 1.5
-        let half = 1 - abs(2 * cycle - 1)
-        // The Hub uses the CSS ease-in-out curve (.42, 0, .58, 1) for each half.
-        var lower = 0.0
-        var upper = 1.0
-        for _ in 0..<14 {
-            let t = (lower + upper) / 2
-            let inverse = 1 - t
-            let x = 3 * inverse * t * (0.42 * inverse + 0.58 * t) + t * t * t
-            if x < half { lower = t } else { upper = t }
-        }
-        let t = (lower + upper) / 2
-        return 1 - 0.65 * t * t * (3 - 2 * t)
+        PullReadyIssueRow(issues: issues, model: readyIssues, dimmed: dimmed, identifier: "pull-issues")
     }
 
     @ViewBuilder private var startActionContext: some View {
@@ -1421,14 +1204,8 @@ struct OwnedPullControls: View {
         }
     }
 
-    private enum Cue { case problem, resolved, success }
-
-    private func playCue(_ cue: Cue) {
-        #if os(watchOS)
-        WKInterfaceDevice.current().play(cue == .problem ? .failure : .success)
-        #else
-        PullFeedback.shared.play(cue == .problem ? "problem" : cue == .resolved ? "resolved" : "success")
-        #endif
+    private func playCue(_ cue: PullCue) {
+        cue.play()
     }
 }
 

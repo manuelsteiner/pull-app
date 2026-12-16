@@ -36,6 +36,11 @@ final class OwnedBrewOutbox {
         latest?.id == id ? latest?.status : nil
     }
 
+    /// Brews from this device still waiting to go up.
+    func queued(_ credential: PullWebCredential) -> [OwnedBrew] {
+        ((try? queue?.entries(origin: credential.origin, deviceID: credential.deviceID)) ?? []).map(\.brew)
+    }
+
     func enqueue(_ brew: OwnedBrew, credential: PullWebCredential) throws {
         guard let queue else { throw CocoaError(.fileWriteUnknown) }
         try queue.save(.init(origin: credential.origin, deviceID: credential.deviceID, brew: brew))
@@ -66,8 +71,10 @@ final class OwnedBrewOutbox {
     }
 }
 
-/// What the next brew starts from: the carry-over from `/brews/defaults`,
-/// then whatever was changed on the ready screen.
+/// What the next brew starts from: the brewer, grind, prep and recipe from
+/// `/brews/defaults`, the coffee, water and temperature from the recipe or
+/// this brewer's own targets (BrewTargets), then whatever was changed on
+/// the ready screen.
 struct BrewSetup: Equatable {
     var brewerID: String?
     var method: String?
@@ -82,20 +89,28 @@ struct BrewSetup: Equatable {
 
     init() {}
 
+    /// Only what the person chose last time: the carry-over's dose, water
+    /// and temperature are a past brew's and never become targets.
     init(_ defaults: WebBrewDefaults) {
         brewerID = defaults.brewerId
         method = defaults.method
-        doseDg = defaults.doseDg
-        waterDg = defaults.waterDg
         grinderID = defaults.grinderId
         grind = defaults.grind
-        waterTempC = defaults.waterTempC
         recipeID = defaults.recipeId
         recipeText = defaults.recipeText
         prep = defaults.prep ?? []
     }
 
     var ratio: Double? { brewRatio(waterDg: waterDg, doseDg: doseDg) }
+
+    var targets: BrewTargets {
+        get { BrewTargets(doseDg: doseDg, waterDg: waterDg, waterTempC: waterTempC) }
+        set {
+            doseDg = newValue.doseDg
+            waterDg = newValue.waterDg
+            waterTempC = newValue.waterTempC
+        }
+    }
 }
 
 /// Brew mode on the iPhone, iPad and watch: the scale link, the run, the
@@ -133,6 +148,18 @@ final class BrewController {
     private(set) var prepTools: [WebPrepTool] = []
     private(set) var defaultsFor: DefaultsKey?
     private(set) var serverFailed = false
+    /// The targets last set from the recipe or the brewer's own: lists that
+    /// arrive later may set them again while nobody changed them.
+    private var appliedTargets: BrewTargets?
+
+    /// The last brew like the next one (the same bag, brewer and recipe), its
+    /// time, for the done screen's difference; loaded on the ready screen.
+    private(set) var previous: (key: ComparisonKey, durationDs: Int?)?
+    /// The previous brew's time for the brew on screen, taken at its start.
+    private(set) var finishedPreviousDs: Int?
+    private var runPreviousDs: Int?
+    /// The brew just finished, until the server lists it.
+    private var lastFinished: (credential: PullWebCredential, comparable: BrewComparable)?
 
     /// The bean and the credential of the brew being run.
     private var runBean: (id: String, name: String)?
@@ -162,6 +189,17 @@ final class BrewController {
         let beanID: String?
         let brewerID: String?
     }
+
+    struct ComparisonKey: Equatable {
+        let credential: PullWebCredential
+        let beanID: String?
+        let brewerID: String?
+        let recipeID: String?
+        /// Bumped by each finished brew, so the next one compares with it.
+        let generation: Int
+    }
+
+    private(set) var comparisonGeneration = 0
 
     init() {
         scale.onReading = { [weak self] reading, date in self?.receive(reading, at: date) }
@@ -202,6 +240,16 @@ final class BrewController {
         cues[index].display(recipeWaterG: recipeWaterG, waterG: waterTargetG)
     }
 
+    /// The brewers and recipes the pickers list, after "None" where there
+    /// is one: the same on the watch, iPhone and iPad (`brewChoices`).
+    var brewerChoices: [WebBrewer] {
+        brewChoices(brewers, selected: setup.brewerID, id: \.id, archived: { $0.archivedAt != nil })
+    }
+
+    var recipeChoices: [WebRecipe] {
+        brewChoices(recipes, selected: setup.recipeID, id: \.id, archived: { $0.archivedAt != nil })
+    }
+
     var brewer: WebBrewer? { brewers.first { $0.id == setup.brewerID } }
     var recipe: WebRecipe? { recipes.first { $0.id == setup.recipeID } }
 
@@ -216,6 +264,17 @@ final class BrewController {
         if let r { self.recipes = r }
         if let t { self.prepTools = t }
         serverFailed = b == nil && r == nil
+        // The recipe's numbers, when the defaults came before the recipes.
+        if r != nil, !busy, defaultsFor != nil, setup.targets == appliedTargets { applyTargets() }
+    }
+
+    /// Coffee, water and temperature from the recipe, else the brewer's own targets.
+    private func applyTargets() {
+        let recipe = recipes.first { $0.id == setup.recipeID }
+            .map { BrewTargets(doseDg: $0.doseDg, waterDg: $0.waterDg, waterTempC: $0.waterTempC) }
+        let next = BrewTargets.next(recipe: recipe, own: Self.ownTargets(brewerID: setup.brewerID))
+        setup.targets = next
+        appliedTargets = next
     }
 
     /// The carry-over for the bag on screen (and the pinned brewer).
@@ -225,41 +284,78 @@ final class BrewController {
         do {
             let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
             guard !busy, !Task.isCancelled else { return }
-            var next = BrewSetup(defaults)
-            // The server's water is the last brew's measured water; the target
-            // comes from the recipe, else this brewer's last target here.
-            next.waterDg = carriedWater(next, measured: defaults.waterDg)
-            if next.doseDg == nil { next.doseDg = setup.doseDg ?? 150 }
-            setup = next
+            setup = BrewSetup(defaults)
+            applyTargets()
             defaultsFor = key
             serverFailed = false
         } catch {
             if !Task.isCancelled { serverFailed = true }
-            if setup.waterDg == nil { setup.waterDg = 2500 }
-            if setup.doseDg == nil { setup.doseDg = 150 }
+            if setup.waterDg == nil || setup.doseDg == nil { applyTargets() }
         }
     }
 
-    /// The water target for the next brew: the recipe's water when a recipe
-    /// is set, else the target last used with this brewer on this device,
-    /// else the server's (a measured value, rounded to the gram), else 250 g.
-    private func carriedWater(_ next: BrewSetup, measured: Int?) -> Int {
-        if let id = next.recipeID, let water = recipes.first(where: { $0.id == id })?.waterDg { return water }
-        if let target = Self.savedTarget(brewerID: next.brewerID) { return target }
-        if let measured, measured > 0 { return Int((Double(measured) / 10).rounded()) * 10 }
-        return setup.waterDg ?? 2500
-    }
-
     private static func targetKey(_ brewerID: String?) -> String { "brewWaterTarget.\(brewerID ?? "none")" }
+    private static func doseKey(_ brewerID: String?) -> String { "brewDoseTarget.\(brewerID ?? "none")" }
+    private static func temperatureKey(_ brewerID: String?) -> String { "brewTempTarget.\(brewerID ?? "none")" }
 
-    static func savedTarget(brewerID: String?) -> Int? {
-        let value = UserDefaults.standard.integer(forKey: targetKey(brewerID))
-        return value > 0 ? value : nil
+    /// What was set in Next brew for this brewer's last brew without a recipe.
+    static func ownTargets(brewerID: String?) -> BrewTargets? {
+        let defaults = UserDefaults.standard
+        let water = defaults.integer(forKey: targetKey(brewerID))
+        let dose = defaults.integer(forKey: doseKey(brewerID))
+        let temperature = defaults.double(forKey: temperatureKey(brewerID))
+        let own = BrewTargets(doseDg: dose > 0 ? dose : nil, waterDg: water > 0 ? water : nil,
+                              waterTempC: temperature > 0 ? temperature : nil)
+        return own == BrewTargets() ? nil : own
     }
 
-    private static func saveTarget(_ waterDg: Int?, brewerID: String?) {
-        guard let waterDg, waterDg > 0 else { return }
-        UserDefaults.standard.set(waterDg, forKey: targetKey(brewerID))
+    private static func saveOwnTargets(_ targets: BrewTargets?, brewerID: String?) {
+        guard let targets else { return }
+        let defaults = UserDefaults.standard
+        if let water = targets.waterDg, water > 0 { defaults.set(water, forKey: targetKey(brewerID)) }
+        if let dose = targets.doseDg, dose > 0 { defaults.set(dose, forKey: doseKey(brewerID)) }
+        if let temperature = targets.waterTempC, temperature > 0 { defaults.set(temperature, forKey: temperatureKey(brewerID)) }
+    }
+
+    // MARK: The last comparable brew
+
+    func comparisonKey(_ credential: PullWebCredential, beanID: String?) -> ComparisonKey {
+        ComparisonKey(credential: credential, beanID: beanID, brewerID: setup.brewerID,
+                      recipeID: setup.recipeID, generation: comparisonGeneration)
+    }
+
+    /// The last brew with this bag, brewer and recipe (`GET /brews?mode=brew&
+    /// bean_id&brewer_id`, the recipe matched here), with this device's
+    /// brews still waiting to go up: loaded before the brew, as a shot's
+    /// last time on the bag is, so the done screen has it at once.
+    func loadPrevious(_ key: ComparisonKey) async {
+        guard previous?.key != key else { return }
+        guard let beanID = key.beanID else {
+            previous = (key, nil)
+            return
+        }
+        var candidates: [BrewComparable] = []
+        do {
+            let list = try await PullWebAPI.brewTimes(key.credential, beanID: beanID, brewerID: key.brewerID, limit: 50)
+            candidates = list.compactMap { brew in
+                guard let duration = brew.durationDs else { return nil }
+                return BrewComparable(id: brew.id, beanID: brew.bean?.id, brewerID: brew.brewer?.id,
+                                      recipeID: brew.recipe?.id, at: brew.startedAt ?? brew.createdAt ?? 0,
+                                      durationDs: duration)
+            }
+        } catch {
+            if Task.isCancelled { return }
+        }
+        guard !Task.isCancelled else { return }
+        candidates += outbox.queued(key.credential).map(Self.comparable)
+        if let lastFinished, lastFinished.credential == key.credential { candidates.append(lastFinished.comparable) }
+        let found = BrewComparable.previous(candidates, beanID: beanID, brewerID: key.brewerID, recipeID: key.recipeID)
+        previous = (key, found?.durationDs)
+    }
+
+    private static func comparable(_ brew: OwnedBrew) -> BrewComparable {
+        BrewComparable(id: brew.id, beanID: brew.beanId, brewerID: brew.brewerId, recipeID: brew.recipeId,
+                       at: Double(brew.startedAt), durationDs: brew.durationDs)
     }
 
     func pinBrewer(_ brewer: WebBrewer, credential: PullWebCredential?, beanID: String?) {
@@ -275,12 +371,9 @@ final class BrewController {
         guard !busy else { return }
         setup.recipeID = recipe?.id
         setup.recipeText = recipe?.text
-        // A recipe's own dose, water and temperature, scaled to nothing: as written.
-        if let recipe {
-            if let dose = recipe.doseDg { setup.doseDg = dose }
-            if let water = recipe.waterDg { setup.waterDg = water }
-            if let temp = recipe.waterTempC { setup.waterTempC = temp }
-        }
+        // A recipe's own dose, water and temperature, as written; no recipe:
+        // the brewer's own targets.
+        applyTargets()
     }
 
     // MARK: Scale
@@ -413,7 +506,17 @@ final class BrewController {
         finishedScaleRestarted = false
         storageFailed = false
         lastCue = nil
-        Self.saveTarget(setup.waterDg, brewerID: setup.brewerID)
+        // What was set for a brew without a recipe becomes the brewer's own target.
+        Self.saveOwnTargets(BrewTargets.own(after: setup.targets, withRecipe: setup.recipeID != nil,
+                                            before: Self.ownTargets(brewerID: setup.brewerID)),
+                            brewerID: setup.brewerID)
+        // The last brew like this one, if it was loaded for this bag, brewer and recipe.
+        if let previous, previous.key.credential == context.credential, previous.key.beanID == context.beanID,
+           previous.key.brewerID == setup.brewerID, previous.key.recipeID == setup.recipeID {
+            runPreviousDs = previous.durationDs
+        } else {
+            runPreviousDs = nil
+        }
     }
 
     private func start(_ context: ReadyContext, at date: Date, tare: Bool) {
@@ -492,6 +595,11 @@ final class BrewController {
         brew.marks = run.marks.isEmpty ? nil : run.marks
         finished = brew
         finishedBeanName = runBean?.name
+        finishedPreviousDs = runPreviousDs
+        if let credential = runCredential {
+            lastFinished = (credential, Self.comparable(brew))
+        }
+        comparisonGeneration += 1
         finishedScaleRestarted = run.scaleRestarted
         finishedUnpoured = runUsesScale && !run.poured
         // A brew the scale saw no pour for waits for Keep or Discard.
@@ -509,6 +617,7 @@ final class BrewController {
     /// Throw away a brew the scale saw no pour for, back to ready.
     func discardUnpoured() {
         guard finishedUnpoured else { return }
+        if lastFinished?.comparable.id == finished?.id { lastFinished = nil }
         finished = nil
         acknowledge()
     }
@@ -789,6 +898,15 @@ extension BrewController {
         if screen == .done {
             run.mark(.drawdown, at: start.addingTimeInterval(150))
             self.run = run
+            // The last brew like this one (3:16 now): "longer" 3:00 (+16 s),
+            // "shorter" 3:30 (−14 s), "minute" 2:00 (+1:16), "same" 3:16.9.
+            runPreviousDs = switch variant {
+            case "longer": 1800
+            case "shorter": 2100
+            case "minute": 1200
+            case "same": 1969
+            default: nil
+            }
             stop(sendToScale: false)
         }
     }

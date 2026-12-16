@@ -91,6 +91,95 @@ func brewWater(_ dg: Int) -> String {
     dg % 10 == 0 ? String(dg / 10) : brewGrams(dg)
 }
 
+// MARK: - The next brew
+
+/// The next brew's targets: coffee, water and temperature. They come from
+/// the recipe when there is one, else from this brewer's own last targets
+/// (what was set in Next brew for a brew without a recipe), else 15 g and
+/// 250 g. A brew's measured water, its time or anything else it measured
+/// never becomes a target; the server's carry-over gives only the brewer,
+/// the grind, the prep and the recipe.
+struct BrewTargets: Codable, Equatable, Sendable {
+    var doseDg: Int?
+    var waterDg: Int?
+    var waterTempC: Double?
+
+    static let defaultDoseDg = 150
+    static let defaultWaterDg = 2500
+
+    /// Each part from the recipe, else the brewer's own target, else the default.
+    static func next(recipe: BrewTargets?, own: BrewTargets?) -> BrewTargets {
+        BrewTargets(doseDg: recipe?.doseDg ?? own?.doseDg ?? defaultDoseDg,
+                    waterDg: recipe?.waterDg ?? own?.waterDg ?? defaultWaterDg,
+                    waterTempC: recipe?.waterTempC ?? own?.waterTempC)
+    }
+
+    /// What a brew leaves as the brewer's own targets: what was set for a
+    /// brew without a recipe; a recipe's numbers are the recipe's, not the
+    /// person's, so they leave the targets as they were.
+    static func own(after brewed: BrewTargets, withRecipe: Bool, before: BrewTargets?) -> BrewTargets? {
+        withRecipe ? before : brewed
+    }
+}
+
+/// What the brewer and recipe pickers list after their "None" row, on the
+/// watch, iPhone and iPad alike: the live ones in the server's order (by
+/// name; recipes by method, then name), and the picked one even when it is
+/// archived, where the server has it (archived last).
+func brewChoices<Item>(_ items: [Item], selected: String?, id: (Item) -> String,
+                       archived: (Item) -> Bool) -> [Item] {
+    items.filter { !archived($0) || id($0) == selected }
+}
+
+// MARK: - The time against the last comparable brew
+
+/// A past brew to compare the time with: the same bag, brewer and recipe
+/// (no recipe matches only no recipe). Dose and water don't matter, as for
+/// a shot's last time on the bag.
+struct BrewComparable: Equatable, Sendable {
+    let id: String
+    let beanID: String?
+    let brewerID: String?
+    let recipeID: String?
+    /// Unix seconds; the newest wins.
+    let at: Double
+    let durationDs: Int
+
+    /// The newest brew like this one, if any. Without a bag nothing compares.
+    static func previous(_ brews: [BrewComparable], beanID: String?, brewerID: String?,
+                         recipeID: String?) -> BrewComparable? {
+        guard let beanID else { return nil }
+        return brews
+            .filter { $0.beanID == beanID && $0.brewerID == brewerID && $0.recipeID == recipeID && $0.durationDs > 0 }
+            .max { $0.at != $1.at ? $0.at < $1.at : $0.id < $1.id }
+    }
+}
+
+/// This brew's time against the previous one, in whole seconds as the
+/// clocks show them (both truncated, like the scale): nil when there is
+/// nothing to compare or the clocks read the same.
+func brewTimeDifference(_ durationDs: Int?, previous: Int?) -> Int? {
+    guard let durationDs, let previous, durationDs > 0, previous > 0 else { return nil }
+    let difference = durationDs / 10 - previous / 10
+    return difference == 0 ? nil : difference
+}
+
+/// "+12 s", "−8 s" under a minute; "+1:05" from a minute (a real minus, as
+/// for a shot). The value and its unit, for PullMetric.
+func brewDifferenceText(_ seconds: Int) -> (value: String, unit: String) {
+    let sign = seconds > 0 ? "+" : "\u{2212}"
+    let s = abs(seconds)
+    if s < 60 { return (sign + String(s), "s") }
+    return (sign + "\(s / 60):" + String(format: "%02d", s % 60), "")
+}
+
+/// "12 seconds longer than the last brew like it".
+func brewDifferenceSpoken(_ seconds: Int) -> String {
+    let s = abs(seconds)
+    let amount = s < 60 ? "\(s) seconds" : "\(s / 60) minutes \(s % 60) seconds"
+    return "\(amount) \(seconds > 0 ? "longer" : "shorter") than the last brew like it"
+}
+
 // MARK: - Recipe cues
 
 /// One cue from a recipe's text: a line that starts with a time.

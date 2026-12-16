@@ -8,7 +8,10 @@ import SwiftUI
 /// (Pull's ready screen, to line it up with Brew's, and on the watch for
 /// the toolbar; La Palma has a
 /// 36 g target) or, on the watch, `mirror` (a brew running on the
-/// iPhone). `-BrewSnapshotDimmed` on the watch: as with the wrist
+/// iPhone). `bag` and `pull-bag`: the carousel held mid-swipe, the bag's
+/// art over the number; `bag-settle` and `pull-bag-settle`: the bag, then
+/// its morph into the numbers. Done: `longer`, `shorter`, `minute`, `same`
+/// (the last brew like it was 3:00, 3:30, 2:00, 3:16.9). `-BrewSnapshotDimmed` on the watch: as with the wrist
 /// down (isLuminanceReduced).
 struct BrewScreenSnapshot: View {
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
@@ -44,15 +47,15 @@ struct BrewScreenSnapshot: View {
                 Group {
                     if Self.variant == "mirror" {
                         NavigationStack { BrewMirrorScreen(mirror: Self.mirror) }
-                    } else if Self.variant == "pull" {
+                    } else if Self.pull {
                         NavigationStack {
-                            OwnedPullControls(observer: observer, credential: Self.credential, beans: Self.beans,
+                            OwnedPullControls(observer: observer, credential: Self.credential, beans: Self.shownBeans,
                                               openSettings: {})
                                 .toolbar { ToolbarItem(placement: .topBarTrailing) { WatchModeButton(current: .pull, dimmed: Self.dimmed) {} } }
                         }
                     } else {
                         NavigationStack {
-                            BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.beans,
+                            BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.shownBeans,
                                          openSettings: {})
                                 .toolbar { ToolbarItem(placement: .topBarTrailing) { WatchModeButton(current: .brew, dimmed: Self.dimmed) {} } }
                         }
@@ -63,17 +66,17 @@ struct BrewScreenSnapshot: View {
                 .environment(\.isLuminanceReduced, Self.dimmed)
                 #else
                 VStack(spacing: 0) {
-                    Picker("Mode", selection: .constant(Self.variant == "pull" ? PullMode.pull : .brew)) {
+                    Picker("Mode", selection: .constant(Self.pull ? PullMode.pull : .brew)) {
                         ForEach(PullMode.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 200)
                     .padding(.top, 6)
                     .opacity(brew.busy ? 0 : 1)
-                    if Self.variant == "pull" {
-                        OwnedPullControls(observer: observer, credential: Self.credential, beans: Self.beans)
+                    if Self.pull {
+                        OwnedPullControls(observer: observer, credential: Self.credential, beans: Self.shownBeans)
                     } else {
-                        BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.beans)
+                        BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.shownBeans)
                     }
                 }
                 .environment(\.colorScheme, Self.arguments.contains("-BrewSnapshotDark") ? .dark : .light)
@@ -85,6 +88,8 @@ struct BrewScreenSnapshot: View {
         }
         .onAppear {
             brew.debugStage(Self.requested ?? .ready, variant: Self.variant)
+            if Self.bags { Self.seedBags() }
+            PullReadyBag.debugPaging = Self.variant == "bag" || Self.variant == "pull-bag"
             #if os(iOS)
             // `-BrewSnapshotActivity`: a brew's Live Activity, 1:22 in, to check
             // the Lock Screen card and the Dynamic Island's timer.
@@ -111,6 +116,39 @@ struct BrewScreenSnapshot: View {
         step: "Pour to 250 g in slow circles, then swirl so the bed lies flat (drawdown 2:30 to 3:00)",
         next: "1:45 Stir, then let it draw down", bean: "Kiamba Ridge")
     #endif
+
+    /// Pull's ready screen in place of Brew's.
+    private static var pull: Bool { variant?.hasPrefix("pull") == true }
+    /// The beans have bag art (seeded, no server).
+    private static var bags: Bool { variant?.contains("bag") == true }
+
+    private static var shownBeans: [WebBean] { bags ? bagBeans : beans }
+
+    static let bagBeans: [WebBean] = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let json = """
+        [{"id": "filterbag000001", "name": "Kiamba Ridge", "origin": "Kenya, washed", "roasting_type": "omni",
+          "brews": 3, "last_brewed_at": 1795150000, "target_g": 36, "cutout": {"url": "/files/debugbagart0001"}},
+         {"id": "omnibag00000001", "name": "La Palma", "origin": "Colombia, honey", "roasting_type": "omni",
+          "brews": 0, "target_g": 40, "cutout": {"url": "/files/debugbagart0002"}}]
+        """
+        return (try? decoder.decode([WebBean].self, from: Data(json.utf8))) ?? []
+    }()
+
+    /// A bag for each bean: the bag glyph in a colour of its own.
+    @MainActor private static func seedBags() {
+        for (path, color) in [("/files/debugbagart0001", Color(red: 0.55, green: 0.32, blue: 0.22)),
+                              ("/files/debugbagart0002", Color(red: 0.30, green: 0.45, blue: 0.38))] {
+            let art = Image("BeanBagFill").resizable().renderingMode(.template).scaledToFit()
+                .foregroundStyle(color).frame(width: 120, height: 150)
+            let renderer = ImageRenderer(content: art)
+            renderer.scale = 2
+            guard let image = renderer.cgImage else { continue }
+            PullWebAPI.debugSeedThumbnail(origin: credential.origin, path: path, cutout: true,
+                                          image: UIImage(cgImage: image, scale: 2, orientation: .up))
+        }
+    }
 
     /// Nowhere: the lists and defaults fail fast, the staged setup stays.
     static let credential = PullWebCredential(origin: URL(string: "http://127.0.0.1:9")!, deviceID: "debug", token: "debug")

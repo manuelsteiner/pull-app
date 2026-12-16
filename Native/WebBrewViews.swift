@@ -507,7 +507,7 @@ struct WebBrewEditor: View {
                         if let current = brew?.brewer, !brewers.contains(where: { $0.id == current.id }) {
                             Text(current.name ?? "Unknown brewer").tag(Optional(current.id))
                         }
-                        ForEach(brewers.filter { $0.archivedAt == nil || $0.id == brew?.brewer?.id }) {
+                        ForEach(brewChoices(brewers, selected: brew?.brewer?.id, id: \.id, archived: { $0.archivedAt != nil })) {
                             Text($0.name).tag(Optional($0.id))
                         }
                     }
@@ -564,7 +564,7 @@ struct WebBrewEditor: View {
                         if let current = brew?.recipe, !recipes.contains(where: { $0.id == current.id }) {
                             Text(current.name ?? "Unknown recipe").tag(Optional(current.id))
                         }
-                        ForEach(recipes.filter { $0.archivedAt == nil || $0.id == brew?.recipe?.id }) {
+                        ForEach(brewChoices(recipes, selected: brew?.recipe?.id, id: \.id, archived: { $0.archivedAt != nil })) {
                             Text($0.name).tag(Optional($0.id))
                         }
                     }

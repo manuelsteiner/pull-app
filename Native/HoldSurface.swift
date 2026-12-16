@@ -32,6 +32,7 @@ struct HoldSurface<Label: View>: View {
 
     #endif
     @Environment(\.pullAccent) private var accent
+    @Environment(\.pullHoldFill) private var holdFill
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var origin: CGPoint?
@@ -58,7 +59,7 @@ struct HoldSurface<Label: View>: View {
                                 center: CGPoint(x: origin.x - frame.minX, y: origin.y - frame.minY),
                                 progress: filled ? 1 : 0
                             )
-                            .fill(stopping ? Palette.watchStopHold : accent.opacity(0.30))
+                            .fill(stopping ? Palette.watchStopHold : accent.opacity(holdFill.fullScreen))
                         }
                     }
                     .ignoresSafeArea()
@@ -66,7 +67,7 @@ struct HoldSurface<Label: View>: View {
                 }
                 #else
                 GeometryReader { geometry in
-                    Rectangle().fill((stopping ? Palette.muted : accent).opacity(0.22))
+                    Rectangle().fill(stopping ? Palette.muted.opacity(0.22) : accent.opacity(holdFill.pill))
                         .frame(width: filled ? geometry.size.width : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

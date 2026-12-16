@@ -197,12 +197,74 @@ struct CheckBrewCore {
         check(restarted.waterDg == 1500, "restart: water includes the carried weight")
     }
 
+    static func nextBrew() {
+        let recipe = BrewTargets(doseDg: 180, waterDg: 3000, waterTempC: 93)
+        let own = BrewTargets(doseDg: 160, waterDg: 2600, waterTempC: 96)
+        check(BrewTargets.next(recipe: recipe, own: own) == recipe, "a recipe's numbers win")
+        check(BrewTargets.next(recipe: BrewTargets(doseDg: 180), own: own)
+              == BrewTargets(doseDg: 180, waterDg: 2600, waterTempC: 96), "what the recipe lacks: the brewer's own target")
+        check(BrewTargets.next(recipe: nil, own: own) == own, "no recipe: the brewer's own target")
+        check(BrewTargets.next(recipe: nil, own: nil) == BrewTargets(doseDg: 150, waterDg: 2500, waterTempC: nil),
+              "nothing set: 15 g and 250 g")
+        // A recipe brew leaves the own targets alone; one without a recipe sets them.
+        let set = BrewTargets(doseDg: 170, waterDg: 2800, waterTempC: 95)
+        check(BrewTargets.own(after: set, withRecipe: true, before: own) == own, "recipe brew: own targets kept")
+        check(BrewTargets.own(after: set, withRecipe: false, before: own) == set, "own brew: what was set")
+        // Repeated brews with a recipe start from the recipe each time (no drift).
+        var targets = BrewTargets.next(recipe: recipe, own: own)
+        for _ in 0..<3 {
+            let saved = BrewTargets.own(after: targets, withRecipe: true, before: own)
+            targets = BrewTargets.next(recipe: recipe, own: saved)
+        }
+        check(targets == recipe, "no drift with a recipe")
+
+        struct Item { let id: String; let archived: Bool }
+        let items = [Item(id: "a", archived: false), Item(id: "b", archived: false), Item(id: "z", archived: true)]
+        check(brewChoices(items, selected: nil, id: \.id, archived: \.archived).map(\.id) == ["a", "b"], "live only")
+        check(brewChoices(items, selected: "z", id: \.id, archived: \.archived).map(\.id) == ["a", "b", "z"],
+              "the picked archived one stays, last")
+    }
+
+    static func comparable() {
+        func brew(_ id: String, bean: String? = "bag", brewer: String? = "v60", recipe: String? = nil,
+                  at: Double, ds: Int) -> BrewComparable {
+            BrewComparable(id: id, beanID: bean, brewerID: brewer, recipeID: recipe, at: at, durationDs: ds)
+        }
+        let brews = [
+            brew("old", at: 100, ds: 1800),
+            brew("new", at: 300, ds: 1900),
+            brew("recipe", recipe: "r1", at: 400, ds: 2000),
+            brew("other-bag", bean: "bag2", at: 500, ds: 2100),
+            brew("other-brewer", brewer: "kalita", at: 600, ds: 2200),
+            brew("no-brewer", brewer: nil, at: 650, ds: 2250),
+        ]
+        check(BrewComparable.previous(brews, beanID: "bag", brewerID: "v60", recipeID: nil)?.id == "new",
+              "newest with the same bag, brewer and no recipe")
+        check(BrewComparable.previous(brews, beanID: "bag", brewerID: "v60", recipeID: "r1")?.id == "recipe",
+              "a recipe matches only that recipe")
+        check(BrewComparable.previous(brews, beanID: "bag", brewerID: "v60", recipeID: "r2") == nil, "no brew with that recipe")
+        check(BrewComparable.previous(brews, beanID: "bag", brewerID: nil, recipeID: nil)?.id == "no-brewer",
+              "no brewer matches only no brewer")
+        check(BrewComparable.previous(brews, beanID: nil, brewerID: "v60", recipeID: nil) == nil, "no bag: nothing")
+        check(BrewComparable.previous([brew("zero", at: 900, ds: 0)] + brews, beanID: "bag", brewerID: "v60",
+                                      recipeID: nil)?.id == "new", "a brew without a time doesn't count")
+        // Truncated like the clocks: 3:22.9 against 3:22.0 is the same time.
+        check(brewTimeDifference(2029, previous: 2020) == nil, "same clock: no difference")
+        check(brewTimeDifference(2039, previous: 2029) == 1, "3:23.9 vs 3:22.9: +1 s, not rounded")
+        check(brewTimeDifference(2020, previous: 2039) == -1, "3:22.0 vs 3:23.9: -1 s")
+        check(brewTimeDifference(2000, previous: nil) == nil, "nothing to compare")
+        check(brewDifferenceText(12) == ("+12", "s") && brewDifferenceText(-8) == ("\u{2212}8", "s"), "under a minute")
+        check(brewDifferenceText(65) == ("+1:05", "") && brewDifferenceText(-60) == ("\u{2212}1:00", ""), "a minute or more")
+    }
+
     static func main() {
         scale()
         cues()
         formats()
         armedStart()
         running()
-        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples)")
+        nextBrew()
+        comparable()
+        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples, next brew, comparable brew)")
     }
 }

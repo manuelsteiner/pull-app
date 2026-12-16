@@ -62,6 +62,10 @@ extension EnvironmentValues {
     /// The running accent: crema in Pull, straw in Brew. The hold fill and
     /// every "running" mark read it (design/README.md "Modes").
     @Entry var pullAccent: Color = Palette.crema
+    /// The hold fill's opacity, full screen on the watch and in the pill:
+    /// Pull's Crema at 30 % and 22 %. Brew's lighter Straw is laid thinner
+    /// so the text on it keeps Pull's contrast (BrewControls).
+    @Entry var pullHoldFill: (fullScreen: Double, pill: Double) = (0.30, 0.22)
 }
 
 extension PullMode {

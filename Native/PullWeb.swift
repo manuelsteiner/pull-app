@@ -603,6 +603,32 @@ struct PullWebAPI {
 
     struct LastShot: Decodable { let lastShotDs: Int? }
 
+    /// A filter brew's times and what it was made with, for the done
+    /// screen's comparison (BrewComparable), on the watch too.
+    struct BrewTime: Decodable {
+        struct Ref: Decodable { let id: String? }
+        let id: String
+        let bean: Ref?
+        let brewer: Ref?
+        let recipe: Ref?
+        let startedAt: TimeInterval?
+        let createdAt: TimeInterval?
+        let durationDs: Int?
+    }
+
+    private struct BrewTimes: Decodable { let brews: [BrewTime] }
+
+    /// The last filter brews with this bag (and brewer, when set), newest
+    /// first (`GET /brews?mode=brew&bean_id&brewer_id&limit`).
+    static func brewTimes(_ credential: PullWebCredential, beanID: String, brewerID: String?,
+                          limit: Int) async throws -> [BrewTime] {
+        var query = [URLQueryItem(name: "mode", value: "brew"), URLQueryItem(name: "limit", value: String(limit)),
+                     URLQueryItem(name: "bean_id", value: try recordID(beanID))]
+        if let brewerID { query.append(.init(name: "brewer_id", value: try recordID(brewerID))) }
+        let reply: BrewTimes = try await read(credential, ["brews"], query: query)
+        return reply.brews
+    }
+
     /// The bag's `last_shot_ds` now (null: no shot yet), for the done screen's
     /// comparison. Read when a shot starts, so it can't be that shot.
     static func lastShot(_ credential: PullWebCredential, beanID: String) async throws -> LastShot {
@@ -643,6 +669,14 @@ struct PullWebAPI {
     }
 
     @MainActor private static var thumbnailRequests: [URL: Task<UIImage?, Error>] = [:]
+
+    #if DEBUG
+    /// Screenshots (BrewScreenSnapshot): a bag's art without a server.
+    @MainActor static func debugSeedThumbnail(origin: URL, path: String, cutout: Bool, image: UIImage) {
+        guard let url = try? thumbnailURL(origin: origin, path: path, cutout: cutout) else { return }
+        thumbnails.setObject(image, forKey: url as NSURL, cost: 1)
+    }
+    #endif
 
     @MainActor static func thumbnail(origin: URL, path: String, cutout: Bool) async throws -> UIImage? {
         guard let url = try thumbnailURL(origin: origin, path: path, cutout: cutout) else { return nil }

@@ -31,6 +31,17 @@ struct BrewControls: View {
     #endif
     @State private var editingSetup = false
     @State private var doneShownAt: Date?
+    /// The status row's issues, as in Pull (PullReadyIssues).
+    @State private var readyIssues = PullReadyIssues()
+    /// The server didn't answer Pull's 10 s check (PullServerReach).
+    @State private var serverOfflineFor: PullWebCredential?
+    /// The bag over the dose while the carousel moves, as in Pull (PullReadyBag).
+    @State private var readyBag = PullReadyBag()
+    #if os(watchOS)
+    @State private var draggingBeans = false
+    #else
+    @GestureState private var draggingBeans = false
+    #endif
     @State private var confirming: Command?
 
     private enum Command { case start, stop, disarm }
@@ -73,8 +84,39 @@ struct BrewControls: View {
         var times = selectionTimes
         times[selectionKey] = Date.now.timeIntervalSince1970
         if let data = try? JSONEncoder().encode(updated), let timeData = try? JSONEncoder().encode(times) {
+            readyBag.select(bagVisit(for: beans[position]), bean: beans[position])
             storedSelectionTimes = timeData
             storedSelections = data
+        }
+    }
+
+    private var bagVisit: PullReadyBagVisit? { bagVisit(for: bean) }
+
+    private func bagVisit(for bean: WebBean?) -> PullReadyBagVisit? {
+        PullReadyBag.visit(for: bean, credential: credential, active: visit.active && !reduceMotion && !dimmed)
+    }
+
+    private var beanPaging: Bool { readyBag.paging(dragging: draggingBeans) }
+
+    private func readyArtwork(for bean: WebBean?) -> PullReadyBag.Bag? {
+        readyBag.artwork(for: bean, entry: bagVisit(for: bean), current: bagVisit, paging: beanPaging)
+    }
+
+    /// The bags near the one on screen first, as in Pull.
+    private var artworkRoster: [BeanArtworkKey] {
+        guard visible, let origin = credential?.origin else { return [] }
+        return beans.compactMap { BeanArtworkKey(bean: $0, origin: origin) }
+    }
+
+    /// A tap on the dose: the bag shows the dose at once, as in Pull; on the
+    /// dose, the next brew's setup.
+    private func tapDose() {
+        guard !beanPaging else { return }
+        if let bag = readyArtwork(for: bean) {
+            readyBag.skip(bag)
+        } else {
+            readyBag.markSkipped(bagVisit)
+            editDose()
         }
     }
 
@@ -95,10 +137,32 @@ struct BrewControls: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
             .environment(\.pullAccent, Palette.straw)
+            // Straw is lighter than Crema: 26 % and 19 % keep the text on the
+            // filled hold at Pull's contrast (design/README.md "Hold fill").
+            .environment(\.pullHoldFill, (0.26, 0.19))
             #if os(watchOS)
             .toolbarVisibility(openSettings != nil && brew.screen == .ready ? .visible : .hidden, for: .navigationBar)
             #endif
             .task(id: visit) { await brew.maintainScale(active: visit.active) }
+            // The server check Pull's ready screen makes: at once, then every 10 s.
+            .task(id: Visit(active: visit.active && !dimmed, device: credential)) {
+                guard visit.active, !dimmed, let device = credential else { return }
+                while !Task.isCancelled {
+                    guard let offline = try? await PullServerReach.probe(device) else { return }
+                    if credential == device { serverOfflineFor = offline ? device : nil }
+                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                }
+            }
+            .onChange(of: issues, initial: true) { _, current in
+                guard visit.active, !dimmed, brew.screen == .ready else { return }
+                readyIssues.update(current, waterBack: false)?.play()
+            }
+            .pullReadyIssueTimers(readyIssues)
+            .onChange(of: visit.active) { _, active in
+                readyIssues.activeChanged(active, current: issues)
+            }
+            .onChange(of: credential) { _, _ in serverOfflineFor = nil }
+            .onDisappear { readyIssues.reset() }
             .task(id: visit) {
                 guard visit.active, let device = visit.device else { return }
                 await brew.loadLists(device)
@@ -114,10 +178,17 @@ struct BrewControls: View {
                 guard visit.active, let credential else { return }
                 await brew.loadDefaults(credential, beanID: bean?.id)
             }
+            // The last brew like the next one, ready for the done screen's
+            // difference before the brew ends (as a shot's last time on the bag).
+            .task(id: ComparisonRequest(key: credential.map { brew.comparisonKey($0, beanID: bean?.id) },
+                                        ready: visit.active && brew.screen == .ready)) {
+                guard visit.active, brew.screen == .ready, let credential else { return }
+                await brew.loadPrevious(brew.comparisonKey(credential, beanID: bean?.id))
+            }
             .onChange(of: context?.beanID, initial: true) { _, _ in brew.readyContext = canStart ? context : nil }
             .onChange(of: canStart) { _, _ in brew.readyContext = canStart ? context : nil }
-            .onChange(of: brew.screen) { previous, screen in
-                if screen == .done { doneShownAt = .now }
+            .onChange(of: brew.screen, initial: true) { previous, screen in
+                if screen == .done, previous != .done || doneShownAt == nil { doneShownAt = .now }
                 if screen == .ready { doneShownAt = nil }
                 if screen != .ready { editingSetup = false }
                 if previous == .armed, screen == .ready, brew.message != nil { BrewHaptics.play(.warning) }
@@ -133,6 +204,11 @@ struct BrewControls: View {
                 BrewWatchSetupSheet(brew: brew, credential: credential, beanID: bean?.id)
                 #endif
             }
+    }
+
+    private struct ComparisonRequest: Equatable {
+        let key: BrewController.ComparisonKey?
+        let ready: Bool
     }
 
     private struct DefaultsRequest: Equatable {
@@ -212,6 +288,19 @@ struct BrewControls: View {
         }
         #endif
         .accessibilityIdentifier("brew-ready")
+        .pullReadyBag(readyBag, entry: bagVisit, dragging: draggingBeans) {
+            PullReadyBag.Inputs(entry: bagVisit, bean: bean, paging: beanPaging)
+        }
+        .onChange(of: artworkRoster, initial: true) { _, roster in
+            guard !roster.isEmpty else { return }
+            PullReadyBag.preload(beans, index: index, origin: credential?.origin)
+        }
+        .onDisappear {
+            readyBag.reset()
+            #if os(watchOS)
+            draggingBeans = false
+            #endif
+        }
     }
 
     @ViewBuilder private var carousel: some View {
@@ -239,6 +328,9 @@ struct BrewControls: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                .simultaneousGesture(DragGesture(minimumDistance: 10).updating($draggingBeans) { drag, state, _ in
+                    state = abs(drag.translation.width) > abs(drag.translation.height)
+                })
                 .frame(height: 230)
                 dots
             } else {
@@ -272,17 +364,22 @@ struct BrewControls: View {
     }
     #endif
 
+    /// The dose, or the bag over it (as Pull's target): a tap shows the dose,
+    /// or opens the next brew's setup.
     private func doseButton(_ shown: WebBean?, setup: BrewSetup, size: CGFloat) -> some View {
         let dose = setup.doseDg.map(brewGrams) ?? "—"
-        return Button(action: editDose) {
-            PullReadyTargetSlot(showsBag: false) { EmptyView() } grams: {
+        let bag = readyArtwork(for: shown)
+        return Button(action: tapDose) {
+            PullReadyTargetSlot(showsBag: bag != nil && bag?.fadeID == nil) {
+                if let bag { Image(uiImage: bag.image).resizable().scaledToFit() }
+            } grams: {
                 PullMetric(value: dose, unit: "g", size: size)
             }
         }
         .buttonStyle(.plain)
         .disabled(!visit.active || dimmed || shown?.id != bean?.id)
         .accessibilityLabel("Dose \(dose) grams")
-        .accessibilityHint("Change the dose, water, brewer and recipe")
+        .accessibilityHint(bag != nil ? "Show the dose" : "Change the dose, water, brewer and recipe")
     }
 
     #if os(iOS)
@@ -328,7 +425,7 @@ struct BrewControls: View {
     private var chips: some View {
         HStack(spacing: 8) {
             Menu {
-                ForEach(brew.brewers.filter { $0.archivedAt == nil || $0.id == brew.setup.brewerID }) { brewer in
+                ForEach(brew.brewerChoices) { brewer in
                     Button {
                         brew.pinBrewer(brewer, credential: credential, beanID: bean?.id)
                     } label: {
@@ -340,6 +437,8 @@ struct BrewControls: View {
             } label: {
                 chip(brew.brewer?.name ?? BrewMethod.label(brew.setup.method) ?? "Brewer")
             }
+            // As listed, on every device: a menu opening upwards keeps its order.
+            .menuOrder(.fixed)
             .accessibilityLabel("Brewer")
             Menu {
                 Button {
@@ -347,7 +446,7 @@ struct BrewControls: View {
                 } label: {
                     if brew.setup.recipeID == nil { Label("No recipe", systemImage: "checkmark") } else { Text("No recipe") }
                 }
-                ForEach(brew.recipes.filter { $0.archivedAt == nil || $0.id == brew.setup.recipeID }) { recipe in
+                ForEach(brew.recipeChoices) { recipe in
                     Button {
                         brew.pickRecipe(recipe)
                     } label: {
@@ -358,6 +457,8 @@ struct BrewControls: View {
             } label: {
                 chip(brew.recipe?.name ?? (brew.setup.recipeText?.isEmpty == false ? "Recipe" : "No recipe"))
             }
+            // "No recipe" first, as on the watch, even when the menu opens upwards.
+            .menuOrder(.fixed)
             .accessibilityLabel("Recipe")
             // Start on first pour, one tap from the ready screen (it was only in Next brew).
             Button {
@@ -390,23 +491,24 @@ struct BrewControls: View {
     }
     #endif
 
-    /// Problems only, in amber, as on Pull's ready screen.
+    /// Brew's issues: the scale in the ShotStopper's place, and the server.
+    /// A scale that is looked for again after failing stays an issue until
+    /// it connects, as Pull keeps a ShotStopper that is reconnecting.
+    private var issues: Set<PullReadyIssue> {
+        var current: Set<PullReadyIssue> = []
+        switch brew.scale.state {
+        case .failed: current.insert(.scale)
+        case .scanning, .connecting:
+            if readyIssues.known?.contains(.scale) == true { current.insert(.scale) }
+        case .idle, .connected: break
+        }
+        if credential != nil, serverOfflineFor == credential { current.insert(.server) }
+        return current
+    }
+
+    /// The same row as Pull's ready screen (PullReadyIssueRow).
     private var statusRow: some View {
-        let problem: String? = if case let .failed(message) = brew.scale.state, credential != nil {
-            message == "No scale found" ? "Scale not found" : message
-        } else if brew.serverFailed, credential != nil {
-            "Server offline"
-        } else { nil }
-        #if os(watchOS)
-        // In the status slot's text line, where Pull's issue label sits.
-        let iconSize = WatchReadyLayout.metrics.iconSize
-        #else
-        // In the text line under Pull's issue icons (PhoneReadyLayout).
-        let iconSize = PhoneReadyLayout.iconSize
-        #endif
-        return PullReadyStatus(text: problem ?? " ", showsText: problem != nil, iconSize: iconSize) { EmptyView() }
-            .foregroundStyle(Palette.amber)
-            .accessibilityHidden(problem == nil)
+        PullReadyIssueRow(issues: issues, model: readyIssues, dimmed: dimmed, identifier: "brew-issues")
     }
 
     /// Under the hold pill when it can't start, or what the scale is doing.
@@ -612,12 +714,21 @@ struct BrewControls: View {
         let stopping = command != .start
         let title = command == .start ? holdLabel : command == .stop ? "Hold to stop" : "Hold to cancel"
         #if os(watchOS)
-        let tap: (() -> Void)? = command == .start && visit.active && !dimmed ? { editDose() } : nil
+        // As Pull's target: a tap on the bag shows the dose, on the dose the setup.
+        let bag = readyArtwork(for: bean)
+        let tap: (() -> Void)? = if command == .start && visit.active && !dimmed {
+            if let bag {
+                { if readyArtwork(for: bean)?.visit == bag.visit { tapDose() } }
+            } else {
+                { if readyArtwork(for: bean) == nil { tapDose() } }
+            }
+        } else { nil }
         let swipe: ((CGSize) -> Void)? = command == .start && beans.count > 1 && !editingSetup
             ? { select(index + ($0.width < 0 ? 1 : -1)) } : nil
         return HoldSurface(
             stopping: stopping, fullScreen: true, enabled: enabled, action: { perform(command) },
             tapExcludedArea: tap, selectBySwipe: swipe,
+            swipeChanged: swipe == nil ? nil : { draggingBeans = $0 },
             tappedArea: tap == nil ? .null : doseTapArea, selectionID: bean?.id,
             completionHaptic: command != .stop
         ) { holding in
@@ -703,6 +814,9 @@ struct BrewFinished: View {
     /// A touch on the screen: the result waits for Done.
     @State private var interacted = false
     @State private var settled = false
+    /// The difference to the last brew like this one, when it was known
+    /// before the morph (as for a shot: one arriving later is not slid in).
+    @State private var difference: Int?
 
     private var countsDown: Bool {
         !interacted && !brew.finishedUnpoured && !brew.storageFailed && brew.saveStatus != .queued(retryNeeded: true)
@@ -714,10 +828,23 @@ struct BrewFinished: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: settled || dimmed)) { timeline in
-            let t = dimmed || settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt)
-            content(t)
+        Group {
+            if dimmed {
+                // As a finished shot: the dimmed screen redraws once more when
+                // the time turns into the difference (a cut, as it can't fade).
+                TimelineView(.explicit([shownAt, shownAt.addingTimeInterval(Done.morphAt)])) { timeline in
+                    content(Done.end + 1, clock: settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt))
+                }
+            } else {
+                TimelineView(.animation(minimumInterval: nil, paused: settled)) { timeline in
+                    let t = settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt)
+                    content(t, clock: t)
+                }
+            }
         }
+        .onAppear(perform: takePrevious)
+        .onChange(of: brew.finishedPreviousDs) { _, _ in takePrevious() }
+        .onChange(of: brew.finished?.durationDs) { _, _ in takePrevious() }
         .simultaneousGesture(TapGesture().onEnded { interacted = true })
         .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in interacted = true })
         .task(id: shownAt) {
@@ -743,20 +870,51 @@ struct BrewFinished: View {
         return false
     }
 
-    private func content(_ t: Double) -> some View {
+    /// The time turns into the difference late in the countdown (a shot's
+    /// `takePrevious`): only when it is known before the morph.
+    private func takePrevious() {
+        guard difference == nil, Date.now.timeIntervalSince(shownAt) < Done.morphAt,
+              let found = brewTimeDifference(brew.finished?.durationDs, previous: brew.finishedPreviousDs) else { return }
+        difference = found
+    }
+
+    /// `t` drives the draw-in; `clock` is the time since the screen appeared,
+    /// which the time turns into the difference on (dimmed: the last redraw's).
+    private func content(_ t: Double, clock: Double) -> some View {
         let finished = brew.finished
         let samples = finished?.samples ?? []
         let duration = finished?.durationDs ?? 0
         let facts = BrewFacts(samples: samples, stopDs: duration)
+        let morph = difference.map { _ in Done.morph(dimmed ? (clock < Done.morphAt ? 0 : Done.end + 1) : clock) }
         return GeometryReader { geo in ScrollView {
             VStack(spacing: 0) {
                 Spacer(minLength: Self.top)
-                Text(brewClock(duration))
-                    .font(.system(size: metricSize).monospacedDigit())
-                    .tracking(-metricSize * 0.02)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .accessibilityLabel("Brew time \(brewClock(duration))")
+                Group {
+                    if let difference, let morph, morph.swapped {
+                        let text = brewDifferenceText(difference)
+                        Group {
+                            if text.unit.isEmpty {
+                                Text(text.value)
+                                    .font(.system(size: metricSize).monospacedDigit())
+                                    .tracking(-metricSize * 0.02)
+                            } else {
+                                PullMetric(value: text.value, unit: text.unit, size: metricSize)
+                            }
+                        }
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(brewDifferenceSpoken(difference))
+                    } else {
+                        Text(brewClock(duration))
+                            .font(.system(size: metricSize).monospacedDigit())
+                            .tracking(-metricSize * 0.02)
+                            .accessibilityLabel("Brew time \(brewClock(duration))")
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .opacity(morph?.opacity ?? 1)
+                .offset(y: reduceMotion ? 0 : morph?.offset ?? 0)
                 VStack(spacing: 1) {
                     if !summary.isEmpty {
                         Text(summary).lineLimit(1).minimumScaleFactor(0.7)
@@ -1048,13 +1206,13 @@ struct BrewWatchSetupSheet: View {
             List {
                 NavigationLink {
                     BrewCrownValue(title: "Coffee", unit: "g", range: 30...1000, step: 1, text: brewGrams,
-                                   value: Binding(get: { brew.setup.doseDg ?? 150 }, set: { brew.setup.doseDg = $0 }))
+                                   color: Palette.straw, value: Binding(get: { brew.setup.doseDg ?? 150 }, set: { brew.setup.doseDg = $0 }))
                 } label: {
                     row("Coffee", brew.setup.doseDg.map { "\(brewGrams($0)) g" } ?? "—")
                 }
                 NavigationLink {
                     BrewCrownValue(title: "Water", unit: "g", range: 200...20000, step: 10, text: brewWater,
-                                   value: Binding(get: { brew.setup.waterDg ?? 2500 }, set: { brew.setup.waterDg = $0 }))
+                                   color: Palette.text, value: Binding(get: { brew.setup.waterDg ?? 2500 }, set: { brew.setup.waterDg = $0 }))
                 } label: {
                     row("Water", brew.setup.waterDg.map { "\(brewWater($0)) g" + (brew.setup.ratio.map { " · " + brewRatioText($0) } ?? "") } ?? "—")
                 }
@@ -1087,11 +1245,11 @@ struct BrewWatchSetupSheet: View {
     }
 
     private var brewers: [(id: String, name: String)] {
-        brew.brewers.filter { $0.archivedAt == nil || $0.id == brew.setup.brewerID }.map { ($0.id, $0.name) }
+        brew.brewerChoices.map { ($0.id, $0.name) }
     }
 
     private var recipes: [(id: String, name: String)] {
-        brew.recipes.filter { $0.archivedAt == nil || $0.id == brew.setup.recipeID }.map { ($0.id, $0.name) }
+        brew.recipeChoices.map { ($0.id, $0.name) }
     }
 
     private func row(_ title: String, _ value: String) -> some View {
@@ -1102,20 +1260,32 @@ struct BrewWatchSetupSheet: View {
     }
 }
 
-/// One number on the Crown, big, in Straw.
+/// One number on the Crown, big: the coffee in Straw, the water in the
+/// text colour. A finger dragged up or down on the number moves it too, in
+/// the Crown's steps and limits, a click for each step.
 private struct BrewCrownValue: View {
     let title: String
     let unit: String
     let range: ClosedRange<Int>
     let step: Int
     let text: (Int) -> String
+    let color: Color
     @Binding var value: Int
+    /// The value when the finger went down.
+    @State private var dragStart: Int?
+
+    /// How far the finger moves for one step.
+    static let dragStep: CGFloat = 8
 
     var body: some View {
         VStack(spacing: 4) {
             PullMetric(value: text(value), unit: unit, size: 44)
-                .foregroundStyle(Palette.straw)
-            Text("Turn the Crown").font(.caption2).foregroundStyle(Palette.muted)
+                .foregroundStyle(color)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(drag)
+            Text("Turn the Crown or drag").font(.caption2).foregroundStyle(Palette.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .focusable()
@@ -1134,6 +1304,27 @@ private struct BrewCrownValue: View {
             @unknown default: break
             }
         }
+    }
+
+    /// Up raises the value: one step per `dragStep` points, from where the
+    /// finger went down, within the range.
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { drag in
+                let start = dragStart ?? min(max(value, range.lowerBound), range.upperBound)
+                if dragStart == nil { dragStart = start }
+                let steps = Int((-drag.translation.height / Self.dragStep).rounded(.towardZero))
+                let next = BrewCrownValue.dragged(start, steps: steps, step: step, range: range)
+                if next != value {
+                    value = next
+                    WKInterfaceDevice.current().play(.click)
+                }
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+
+    static func dragged(_ start: Int, steps: Int, step: Int, range: ClosedRange<Int>) -> Int {
+        min(max(start + steps * step, range.lowerBound), range.upperBound)
     }
 }
 
