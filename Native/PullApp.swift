@@ -63,6 +63,8 @@ private struct PullRoot: View {
         let beans: [WebBean]
     }
     @State private var showingWatchSettings = false
+    /// The send time of a phone brew mirror that went quiet too long.
+    @State private var expiredMirror: Date?
     #else
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var library = PullWebLibrary()
@@ -193,9 +195,24 @@ private struct PullRoot: View {
         }
     }
 
+    /// A brew running on the iPhone, while this watch runs nothing itself.
+    private var phoneBrew: BrewMirror? {
+        guard let mirror = WatchPairingLink.shared.brewMirror, mirror.live(), mirror.sentAt != expiredMirror,
+              !brew.busy, !ownedObserver.pullScreenBusy else { return nil }
+        return mirror
+    }
+
     @ViewBuilder private var watchModeScreen: some View {
         let credential = WatchPairingLink.shared.inbox.credential
         let visible = !showingWatchSettings && !wakeVisible
+        if let phoneBrew {
+            BrewMirrorScreen(mirror: phoneBrew)
+        } else {
+            watchOwnScreen(credential: credential, visible: visible)
+        }
+    }
+
+    @ViewBuilder private func watchOwnScreen(credential: PullWebCredential?, visible: Bool) -> some View {
         switch watchMode {
         case .pull:
             OwnedPullControls(observer: ownedObserver, credential: credential,
@@ -222,10 +239,17 @@ private struct PullRoot: View {
                     } label: {
                         PullModeGlyph(mode: watchMode, size: 18)
                     }
-                    .disabled(ownedObserver.pullScreenBusy || brew.busy)
+                    .disabled(ownedObserver.pullScreenBusy || brew.busy || phoneBrew != nil)
                     .accessibilityLabel(watchMode == .pull ? "Pull mode" : "Brew mode")
                     .accessibilityHint(watchMode == .pull ? "Switch to Brew" : "Switch to Pull")
                 }
+            }
+            // A phone brew that stops sending (the phone app quit) goes away.
+            .task(id: WatchPairingLink.shared.brewMirror?.sentAt) {
+                guard let mirror = WatchPairingLink.shared.brewMirror, mirror.phase == .running else { return }
+                let quiet = min(mirror.sentAt.addingTimeInterval(300), mirror.startedAt.addingTimeInterval(3600))
+                do { try await Task.sleep(for: .seconds(max(0, quiet.timeIntervalSinceNow))) } catch { return }
+                expiredMirror = mirror.sentAt
             }
             .task(id: WatchPairingLink.shared.inbox.credential) {
                 guard let credential = WatchPairingLink.shared.inbox.credential else {

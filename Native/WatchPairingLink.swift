@@ -48,9 +48,31 @@ final class WatchPairingLink: NSObject {
         context["pullTankReading"] = reading.flatMap { try? JSONEncoder().encode($0) }
         try? WCSession.default.updateApplicationContext(context)
     }
+    /// A brew running on this phone, for the watch (BrewMirror). A message
+    /// while the watch app is reachable; the context too when `durable`
+    /// (start, step, end), so a watch app opened later finds it.
+    func publishBrew(_ mirror: BrewMirror, durable: Bool) {
+        guard activated, hasWatchApp, let data = mirror.encoded() else { return }
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage([BrewMirror.key: data], replyHandler: nil, errorHandler: nil)
+        }
+        if durable {
+            var context = WCSession.default.applicationContext
+            context[BrewMirror.key] = data
+            try? WCSession.default.updateApplicationContext(context)
+        }
+    }
     #else
     let inbox = WatchPairingInbox()
     private(set) var tankReading: PullTankReading?
+    /// The iPhone's running brew, mirrored (the newest by its send time).
+    private(set) var brewMirror: BrewMirror?
+
+    private func receiveBrew(_ value: Any?) {
+        guard let mirror = BrewMirror.decode(value) else { return }
+        if let current = brewMirror, current.sentAt > mirror.sentAt { return }
+        brewMirror = mirror
+    }
 
     private func receiveTank(_ data: Data?) {
         tankReading = data.flatMap { try? JSONDecoder().decode(PullTankReading.self, from: $0) }
@@ -158,6 +180,7 @@ extension WatchPairingLink: WCSessionDelegate {
             #else
             publishState()
             receiveTank(WCSession.default.receivedApplicationContext["pullTankReading"] as? Data)
+            receiveBrew(WCSession.default.receivedApplicationContext[BrewMirror.key])
             #endif
             Self.receiveMode(WCSession.default.receivedApplicationContext["pullMode"])
             let mirror = PullModeStore.shared.mirror
@@ -199,10 +222,17 @@ extension WatchPairingLink: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         let data = applicationContext["pullTankReading"] as? Data
         let mode = ModeValue(applicationContext["pullMode"])
+        let brew = applicationContext[BrewMirror.key] as? Data
         Task { @MainActor in
             receiveTank(data)
             Self.receiveMode(mode.value)
+            receiveBrew(brew)
         }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        let brew = message[BrewMirror.key] as? Data
+        Task { @MainActor in receiveBrew(brew) }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data, replyHandler: @escaping (Data) -> Void) {
