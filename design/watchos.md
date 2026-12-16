@@ -305,6 +305,21 @@ PULL on the web"); the watch has no browser, so it shows only the status
 line. The same Bluetooth-only rule holds on the iPhone and the iPad (the
 user, 30 Nov 2026).
 
+What ships today (Dec 2026) is the Pull Web cloud version of this screen
+(Settings → Machine settings → the machine): Coffee target with − value +
+and Apply, then **Machine** and **Steam boiler** as the watch's `Toggle`
+(the line under Machine says what it reported: Standby, Ready, Heating) and
+**Steam level** as a `Picker` (Level 1 · 2 · 3). The same rules as the
+iPhone: a switch shows the state the machine confirmed, a change asks
+first ("Change Linea Micra?"), the switch is disabled with "Switching on…"
+and a spinner under its label while the command is on its way, and moves
+only on the machine's answer; a failure clears the reading and says "The
+machine did not confirm the change. Read again before retrying." Changes
+need a paired watch and a fresh read of the idle machine, as before.
+Debug: `-BrewSnapshot machine -PullDebugOrigin <stand-in>` opens it on the
+first machine (`-WatchMachineSnapshotSend` sends the power change as if
+confirmed).
+
 Pre-infusion: the hub changes it through the server, not over Bluetooth
 (`machine.rs:7-8`, `PreChange`), because the Micra's Bluetooth commands
 don't cover it. Under a Bluetooth-only rule the watch can't change it. Until

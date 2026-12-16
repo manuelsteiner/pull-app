@@ -27,7 +27,7 @@ target membership, or a small Swift package that both targets import.
 | `Amber` | `#E3A65B` | `#A85F16` | Problems only: status-row icons and words, refusal lines, amber dots in Info. |
 | `Chamfer` | `#5A5752` | `#A39D93` | The chamfer line on the paddle drawing. |
 | `DotInactive` | `#3A3936` | `#D2CCC1` | Empty cycle drops on the cleaning screen (firmware uses this, not `Hairline`: `clean.rs:81`). |
-| `Card` | `#141413` | `#FFFDF8` | Sheet background, the bean card in shot detail, row press highlight. Raised in both themes. |
+| `Card` | `#141413` | `#FFFDF8` | Sheet background, the bean card in shot detail, row press highlight, the rows of every Form and List (Settings, editors, sheets) on `Background`. Raised in both themes. |
 | `CardBorder` | `#2A2927` | `#E3DDD2` | Card and field borders. |
 | `SheetEdge` | `#211F1D` | `#E3DDD2` | The 1 pt top edge of a sheet (the mockup draws it darker than `CardBorder` in dark). |
 | `Divider` | `#1A1918` | `#ECE7DE` | List separators, the tab bar's top line, the close button's circle. |
@@ -53,7 +53,11 @@ extension Color {
 ```
 
 Don't use `Color.primary`, `.secondary` or the system grouped backgrounds
-anywhere. They are blue-grey and would break the warm palette. Set
+anywhere. They are blue-grey and would break the warm palette. A grouped
+Form or List hides its scroll background and puts `Background` behind it
+and `Card` under its rows: `PullForm { … }`, or `.pullForm()` plus
+`.pullRows()` (`PullStyle.swift`). `listRowBackground` set on the Form
+itself reaches no row; it has to sit on the content. Set
 `.tint(.pullText)` on the root view, so system controls (toggles, text
 cursors, swipe actions) pick up the text colour instead of system blue.
 

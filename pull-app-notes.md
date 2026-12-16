@@ -554,6 +554,35 @@ is built:
   scale, the power-cycle offset, the Live Activity on the Lock Screen and
   in Always On, and the watch mirror.
 
+## Settings and controls (16 Dec 2026)
+
+- **Next brew sheet.** The Water temperature row wrapped to three lines
+  ("tempera-ture") because the decimal-pad field had a fixed 90 pt width
+  and a fixed-size field is as wide as its placeholder (the row's title),
+  so the label got what was left beside the unit and the stepper. The
+  field has no placeholder now and sizes to its number; the three number
+  rows measure what one line needs and all stack (label above value and
+  stepper) when any of them doesn't fit. Grind got its label back (it
+  showed only the value once typed).
+- **Backgrounds.** Every Form and List on iPhone and iPad is on
+  `Background` with `Card` rows (`PullForm`, `pullForm()`/`pullRows()`).
+- **Switches.** Every on/off setting is a Toggle, every small choice a
+  segmented Picker; see design/README.md, "Settings, forms and controls".
+  Machine controls show what the machine confirmed: the switch waits
+  (disabled, "Switching on…") for Pull Web's answer, and a refusal leaves
+  it where it was. Start on first pour is a chip on the ready screen and a
+  toggle in Next brew, one setting.
+- **Testing without the machine.** `scripts/stand-in-machine.py`, a stand-in for Pull Web's machine API
+  (`-PullDebugOrigin http://127.0.0.1:8099` on the iPhone, iPad and watch;
+  on the watch with `-BrewSnapshot machine`) answers machines, settings,
+  pre-extraction and care, applies a PUT after a delay, or fails it with
+  `{"error": "timeout"}`. Tested 16 Dec 2026 in the simulators: power with
+  its confirmation, steam, steam level, smart standby, plumb-in's
+  confirmation (cancelled), success and failure; no switch moved before
+  the stand-in answered. Not tested against the real machine.
+- **Brew tab.** Outline dripper when not selected, filled
+  (`BrewTabMarkFill`) when selected, like the drop.
+
 ## Left out on purpose
 
 - **Timing without the ShotStopper and scale.** The phone has no reed switch;

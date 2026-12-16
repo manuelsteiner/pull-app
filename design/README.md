@@ -102,14 +102,22 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   filled drop beneath: outline `M10 12 H54 L40 40 H24 Z`, drop
   `M32 47 C32 47 25.5 55.5 25.5 60 a6.5 6.5 0 0 0 13 0 C38.5 55.5 32 47
   32 47 Z`, on the drop's 64 × 72 box, stroked at 4.4 like the tab drop.
-  One asset (`BrewTabMark`), no hollow variant: the drop is the dripper's
-  filled part. In the app it is `BrewGlyph`, the drop in Straw.
+  `BrewTabMark` is the tab's outline; `BrewTabMarkFill` the selected tab,
+  as the drop and the other tabs fill when selected: the dripper filled
+  (the outline path filled and stroked at 4.4, so its edge matches) over a
+  slightly larger drop (`M32 45.6 … a7.6 7.6`), with the gap kept. In the
+  app it is `BrewGlyph`, the drop in Straw. The watch shows the glyph only
+  as the mode button's destination, never as a selected/unselected pair.
 - **Accent.** Straw replaces crema for "running" in Brew (tokens.md).
 - **Carousel.** Brew shows filter, omni and untyped bags; Pull espresso,
   omni and untyped. Brew counts a bag as opened by its brews and starts at
   the bag brewed last; the order is the same outward-from-the-middle rule.
 - **Ready.** The bag, the dose big (a tap edits it: a sheet on the phone
-  where coffee, water and temperature take the decimal pad or a stepper;
+  where coffee, water and temperature take the decimal pad or a stepper,
+  each row "label · value unit · stepper" on one line, or, when any of the
+  three doesn't fit (narrow sheet, larger text), all three with the label
+  above the value and stepper; Grind is a labelled field, Ratio a read-only
+  value, Start on first pour a toggle, the same setting as the chip;
   on the watch a Next brew menu with dose and water on the Crown, brewer,
   recipe and Start on first pour), water and ratio under it, grind and
   temperature; on the phone a brewer chip, a recipe chip and a "First
@@ -148,6 +156,40 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
 - **Brews tab.** Shots became Brews: one list with All · Pull · Brew. Shot
   rows keep the drop; brew rows get the dripper and read `3:22 · 250 g ·
   1:16.7`.
+
+## Settings, forms and controls
+
+- **Paper and cards.** Every Form and List in Settings, its sub-pages,
+  editors and sheets (Next brew included) sits on `Background` with its
+  rows on `Card`, as Pull Web's beige page and cream cards: `PullForm { … }`
+  (or `.pullForm()` on a List plus `.pullRows()` on its rows). The system's
+  grouped greys never show, in light or dark. Beans and Brews keep
+  `pullList()`. The watch stays black.
+- **On/off is a switch.** A binary setting is a `Toggle`: the label says
+  what it controls, the switch shows the state, no "On"/"Off" text next to
+  it and no separate "Switch on" button. A few exclusive choices are a
+  segmented `Picker` (Steam level 1 · 2 · 3, Count from Power on · Last
+  brew, Count by Shots · Days, a prep tool's Espresso · Filter · Both).
+  Actions stay buttons (Read again, Request cloud backflush, Add wake-up
+  schedule, Pull, Flush).
+- **Switches that reach a device** (Machine, Steam boiler, Plumb-in, Smart
+  standby, Early start; the steam level too) show what the machine last
+  confirmed, never the tap. A tap that needs a confirmation (Machine,
+  Plumb-in) asks first and the switch stays put; while the command is on
+  its way the switch is disabled and a line under the label says
+  "Switching on…" with a small spinner; the switch moves only when the
+  answer says so. A refusal leaves it where it was and shows the error at
+  the top of the page, as before.
+- **Machine, not Power.** "Off" is standby on the Micra, so the switch is
+  labelled Machine and the line under it says what it does: Standby,
+  Heating · ready around 07:42, Ready ("Last reported: …" from an old read).
+- **Steam.** The machine keeps the steam level while the boiler is off and
+  takes the two as separate commands (Pull Web too: an Off/On choice and a
+  Level choice), so the boiler is a switch and the level a segmented
+  control under it, not one Off · 1 · 2 · 3 control.
+- **Read-only states** stay text (the Micra's Bluetooth readings, a wake-up
+  schedule's "Disabled"). Automatic updates, which Pull Web can't change,
+  is a disabled switch with "Set in the La Marzocco app" under it.
 
 ## Where the phone differs from the hub
 
