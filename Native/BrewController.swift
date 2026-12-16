@@ -246,8 +246,28 @@ final class BrewController {
         brewChoices(brewers, selected: setup.brewerID, id: \.id, archived: { $0.archivedAt != nil })
     }
 
+    /// Only the recipes for the brewer's method (`brewRecipeFits`); none
+    /// fitting leaves just "No recipe".
     var recipeChoices: [WebRecipe] {
-        brewChoices(recipes, selected: setup.recipeID, id: \.id, archived: { $0.archivedAt != nil })
+        let method = nextMethod
+        return brewChoices(recipes.filter { brewRecipeFits($0.method, method: method) },
+                           selected: setup.recipeID, id: \.id, archived: { $0.archivedAt != nil })
+    }
+
+    /// The next brew's method: the brewer's, else the carried-over one.
+    private var nextMethod: String? { brewers.first { $0.id == setup.brewerID }?.method ?? setup.method }
+
+    /// Drops a recipe written for another method than the brewer's (after a
+    /// brewer change, or a carry-over from before recipes were filtered).
+    /// True when it did; the caller sets the targets again so the recipe's
+    /// dose and water don't stay.
+    @discardableResult
+    private func dropMismatchedRecipe() -> Bool {
+        guard !busy, let id = setup.recipeID, let recipe = recipes.first(where: { $0.id == id }),
+              !brewRecipeFits(recipe.method, method: nextMethod) else { return false }
+        setup.recipeID = nil
+        setup.recipeText = nil
+        return true
     }
 
     var brewer: WebBrewer? { brewers.first { $0.id == setup.brewerID } }
@@ -264,8 +284,10 @@ final class BrewController {
         if let r { self.recipes = r }
         if let t { self.prepTools = t }
         serverFailed = b == nil && r == nil
-        // The recipe's numbers, when the defaults came before the recipes.
-        if r != nil, !busy, defaultsFor != nil, setup.targets == appliedTargets { applyTargets() }
+        let dropped = dropMismatchedRecipe()
+        // The recipe's numbers, when the defaults came before the recipes
+        // (or no recipe's, when it was for another method).
+        if r != nil || dropped, !busy, defaultsFor != nil, setup.targets == appliedTargets { applyTargets() }
     }
 
     /// Coffee, water and temperature from the recipe, else the brewer's own targets.
@@ -285,6 +307,7 @@ final class BrewController {
             let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
             guard !busy, !Task.isCancelled else { return }
             setup = BrewSetup(defaults)
+            dropMismatchedRecipe()
             applyTargets()
             defaultsFor = key
             serverFailed = false
@@ -364,6 +387,8 @@ final class BrewController {
         UserDefaults.standard.set(brewer.id, forKey: "brewPinnedBrewer")
         setup.brewerID = brewer.id
         setup.method = brewer.method
+        // A recipe for another method goes, and its dose and water with it.
+        if dropMismatchedRecipe() { applyTargets() }
         if let credential { Task { await loadDefaults(credential, beanID: beanID) } }
     }
 

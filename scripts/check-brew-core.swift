@@ -223,6 +223,9 @@ struct CheckBrewCore {
         check(brewChoices(items, selected: nil, id: \.id, archived: \.archived).map(\.id) == ["a", "b"], "live only")
         check(brewChoices(items, selected: "z", id: \.id, archived: \.archived).map(\.id) == ["a", "b", "z"],
               "the picked archived one stays, last")
+        check(brewRecipeFits("pourover", method: "pourover"), "same method fits")
+        check(!brewRecipeFits("aeropress", method: "pourover"), "another method does not")
+        check(brewRecipeFits("aeropress", method: nil) && brewRecipeFits("aeropress", method: ""), "no method: all fit")
     }
 
     static func comparable() {

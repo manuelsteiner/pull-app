@@ -131,6 +131,14 @@ func brewChoices<Item>(_ items: [Item], selected: String?, id: (Item) -> String,
     items.filter { !archived($0) || id($0) == selected }
 }
 
+/// A recipe fits the next brew when it is written for the brewer's method
+/// (`recipe.method == brewer.method`). With no method chosen every recipe
+/// fits. The recipe pickers list only fitting ones, after "No recipe".
+func brewRecipeFits(_ recipeMethod: String, method: String?) -> Bool {
+    guard let method, !method.isEmpty else { return true }
+    return recipeMethod == method
+}
+
 // MARK: - The time against the last comparable brew
 
 /// A past brew to compare the time with: the same bag, brewer and recipe
