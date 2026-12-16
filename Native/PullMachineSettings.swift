@@ -58,7 +58,7 @@ private struct PullMachineSettings: View {
     /// The control whose command is on its way (Command.key).
     @State private var sending: String?
 
-    private struct Command {
+    fileprivate struct Command {
         let title: String
         let detail: String
         let method: String
@@ -77,6 +77,26 @@ private struct PullMachineSettings: View {
         let unit: String
         let commit: (Double) -> Void
         var id: String { title }
+    }
+
+    /// The confirmation for one control, attached to that control so where
+    /// it shows as a popover (iPad, and iPhone from iOS 26) it points at the
+    /// switch or button that was tapped, not at the page. A switch row
+    /// anchors on the switch at its trailing edge; a button on itself.
+    private func confirms<Content: View>(_ key: String, atSwitch: Bool = true,
+                                         @ViewBuilder _ content: () -> Content) -> some View {
+        let presented = Binding(get: { confirmation?.key == key }, set: { if !$0 { confirmation = nil } })
+        return content()
+            .overlay(alignment: .trailing) {
+                if atSwitch {
+                    Color.clear.frame(width: 51, height: 31)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .modifier(MachineConfirmation(isPresented: presented, command: confirmation, issue: issue))
+                }
+            }
+            .modifier(MachineConfirmation(isPresented: atSwitch ? .constant(false) : presented,
+                                          command: confirmation, issue: issue))
     }
 
     private var canChange: Bool {
@@ -126,13 +146,6 @@ private struct PullMachineSettings: View {
             }
         }
         .refreshable { await read() }
-        .confirmationDialog(confirmation?.title ?? "", isPresented: Binding(
-            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-        ), titleVisibility: .visible, presenting: confirmation) { action in
-            Button(action.title) { issue(action) }
-        } message: { action in
-            Text(action.detail)
-        }
         .sheet(item: $numberEdit) { edit in
             MachineNumberForm(title: edit.title, value: edit.value, range: edit.range,
                               step: edit.step, unit: edit.unit, save: edit.commit)
@@ -181,20 +194,19 @@ private struct PullMachineSettings: View {
                 // state the machine reported; a tap asks first, then waits.
                 let switchable = ["BrewingMode", "StandBy"].contains(current) &&
                     cloud.status?.modes?.contains(current == "StandBy" ? "BrewingMode" : "StandBy") == true
-                machineToggle("Machine", key: "power", isOn: current == "BrewingMode",
-                              detail: powerDetail(cloud), pending: current == "StandBy" ? "Switching on…" : "Switching to standby…",
-                              enabled: switchable) { on in
-                    let title = on ? "Switch on" : "Switch to standby"
-                    confirmation = Command(title: title, detail: "Send this command to \(machine.name).",
-                                           method: "PUT", path: ["settings"], fields: ["power": on], key: "power")
+                confirms("power") {
+                    machineToggle("Machine", key: "power", isOn: current == "BrewingMode",
+                                  detail: powerDetail(cloud), pending: current == "StandBy" ? "Switching on…" : "Switching to standby…",
+                                  enabled: switchable) { on in
+                        let title = on ? "Switch on" : "Switch to standby"
+                        confirmation = Command(title: title, detail: "Send this command to \(machine.name).",
+                                               method: "PUT", path: ["settings"], fields: ["power": on], key: "power")
+                    }
                 }
             }
             if let coffee = cloud.coffeeBoiler, let target = coffee.target {
                 numberRow("Coffee target", value: target, lower: coffee.min, upper: coffee.max,
                           step: coffee.step, unit: "°C") { set(["coffee_target": $0], key: "coffee_target") }
-                if canChange, let status = coffee.status {
-                    LabeledContent("Coffee boiler", value: machineText(status))
-                }
             }
             if let steam = cloud.steamBoiler {
                 if let enabled = steam.enabled {
@@ -208,35 +220,48 @@ private struct PullMachineSettings: View {
                 }
             }
             if let plumb = cloud.plumbIn?.on {
-                machineToggle("Plumb-in", key: "plumb_in", isOn: plumb, detail: nil,
-                              pending: plumb ? "Disabling…" : "Enabling…", enabled: true) { on in
-                    confirmation = Command(title: on ? "Enable plumb-in" : "Disable plumb-in",
-                                           detail: "Check \(machine.name)’s water supply before changing this setting.",
-                                           method: "PUT", path: ["settings"], fields: ["plumb_in": on], key: "plumb_in")
+                confirms("plumb_in") {
+                    machineToggle("Plumb-in", key: "plumb_in", isOn: plumb, detail: nil,
+                                  pending: plumb ? "Disabling…" : "Enabling…", enabled: true) { on in
+                        confirmation = Command(title: on ? "Enable plumb-in" : "Disable plumb-in",
+                                               detail: "Check \(machine.name)’s water supply before changing this setting.",
+                                               method: "PUT", path: ["settings"], fields: ["plumb_in": on], key: "plumb_in")
+                    }
                 }
             }
             if let cleaning = cloud.backflush, let status = cleaning.status {
                 LabeledContent("Backflush program", value: machineText(status))
                 if cloud.status?.mode == "BrewingMode" {
-                    Button("Request cloud backflush") {
-                        confirmation = Command(title: "Request cloud backflush",
-                                               detail: "At \(machine.name), fit the blind basket, add detergent, and keep the machine clear.",
-                                               method: "POST", path: ["backflush"], fields: nil,
-                                               notice: "La Marzocco accepted the cloud request. Check the machine for progress.")
+                    confirms("backflush", atSwitch: false) {
+                        Button("Request cloud backflush") {
+                            confirmation = Command(title: "Request cloud backflush",
+                                                   detail: "At \(machine.name), fit the blind basket, add detergent, and keep the machine clear.",
+                                                   method: "POST", path: ["backflush"], fields: nil,
+                                                   notice: "La Marzocco accepted the cloud request. Check the machine for progress.",
+                                                   key: "backflush")
+                        }
+                        .disabled(!canChange || !canStartBackflush(cloud))
                     }
-                    .disabled(!canChange || !canStartBackflush(cloud))
                 }
             }
         }
     }
 
     /// What the machine is doing, under the Machine switch: "Standby",
-    /// "Heating · ready around 07:42", "Ready". From a stale reading it
-    /// says so ("Last reported: Standby").
+    /// "Heating · ready around 07:42", "Ready", from the machine's mode and
+    /// the coffee boiler's report (the boiler has no row of its own). From
+    /// a stale reading it says so ("Last reported: Standby").
     private func powerDetail(_ cloud: WebMachine.Cloud) -> String {
         let text: String
         if cloud.status?.mode != "BrewingMode" {
-            text = "Standby"
+            // The coffee boiler's own report only when it says more than
+            // standby (it had its own row before, mostly repeating this).
+            if let status = cloud.coffeeBoiler?.status,
+               !["standby", "off"].contains(status.lowercased()) {
+                text = "Standby · coffee boiler: " + machineText(status)
+            } else {
+                text = "Standby"
+            }
         } else if let coffee = cloud.coffeeBoiler, let status = coffee.status, status != "Ready" {
             let heating = status.localizedCaseInsensitiveContains("heat") ? "Heating" : machineText(status)
             if let ready = coffee.readyAt, ready > now.timeIntervalSince1970 {
@@ -286,13 +311,14 @@ private struct PullMachineSettings: View {
         if options.isEmpty {
             LabeledContent("Steam level", value: machineText(level))
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            PullSegmentedRow {
                 HStack(spacing: 6) {
                     Text("Steam level")
                     if sending == "steam_level" {
                         ProgressView().controlSize(.mini)
                     }
                 }
+            } control: {
                 Picker("Steam level", selection: Binding(get: { level }, set: { picked in
                     if picked != level { set(["steam_level": picked], key: "steam_level") }
                 })) {
@@ -349,11 +375,14 @@ private struct PullMachineSettings: View {
                             if schedule.enabled == false { Text("Disabled").font(.footnote).foregroundStyle(Palette.muted) }
                             if schedule.steam == true { Text("Steam on").font(.footnote).foregroundStyle(Palette.muted) }
                             if validScheduleID(schedule.id) {
-                                Button("Remove schedule", role: .destructive) {
-                                    confirmation = Command(title: "Remove schedule",
-                                                           detail: "Remove \(clock(schedule.onMinute))–\(clock(schedule.offMinute)) from \(machine.name).",
-                                                           method: "DELETE", path: ["wake-ups", schedule.id], fields: nil)
-                                }.disabled(!canChange)
+                                confirms("remove-" + schedule.id, atSwitch: false) {
+                                    Button("Remove schedule", role: .destructive) {
+                                        confirmation = Command(title: "Remove schedule",
+                                                               detail: "Remove \(clock(schedule.onMinute))–\(clock(schedule.offMinute)) from \(machine.name).",
+                                                               method: "DELETE", path: ["wake-ups", schedule.id], fields: nil,
+                                                               key: "remove-" + schedule.id)
+                                    }.disabled(!canChange)
+                                }
                             }
                         }
                     }
@@ -442,11 +471,12 @@ private struct PullMachineSettings: View {
                 set(["smart_standby": ["after": $0]], key: "smart_standby_after")
             }
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            PullSegmentedRow {
                 HStack(spacing: 6) {
                     Text("Count from")
                     if sending == "smart_standby_after" { ProgressView().controlSize(.mini) }
                 }
+            } control: {
                 Picker("Count from", selection: Binding(get: { after }, set: { picked in
                     if picked != after { set(["smart_standby": ["after": picked]], key: "smart_standby_after") }
                 })) {
@@ -541,6 +571,22 @@ private struct PullMachineSettings: View {
     private func validScheduleID(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= 120 && id.utf8.allSatisfy {
             (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+}
+
+/// The confirmation dialog of one machine control (see `confirms`).
+private struct MachineConfirmation: ViewModifier {
+    @Binding var isPresented: Bool
+    let command: PullMachineSettings.Command?
+    let issue: (PullMachineSettings.Command) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(command?.title ?? "", isPresented: $isPresented,
+                                   titleVisibility: .visible, presenting: command) { action in
+            Button(action.title) { issue(action) }
+        } message: { action in
+            Text(action.detail)
         }
     }
 }

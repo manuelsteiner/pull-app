@@ -61,8 +61,9 @@ struct WebInventoryEditor: View {
                 }
                 if draft.resource == .prep {
                     PullFieldRow(title: "Setting", text: $setting, prompt: "Optional")
-                    VStack(alignment: .leading, spacing: 8) {
+                    PullSegmentedRow {
                         Text("Used for")
+                    } control: {
                         Picker("Used for", selection: $mode) {
                             Text("Espresso").tag("espresso")
                             Text("Filter").tag("filter")

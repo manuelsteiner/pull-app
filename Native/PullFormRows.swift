@@ -64,4 +64,44 @@ struct PullOptionalDayRow: View {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }
+
+/// A few exclusive choices as a form row, laid out like a switch: the label
+/// leading, the segmented control trailing at its natural width (at least
+/// 150 pt), so on iPad it doesn't stretch across the row. When label and control don't fit on
+/// one line (a narrow phone, a long label, large Dynamic Type) the control
+/// goes under the label at the row's width, as before.
+struct PullSegmentedRow<Label: View, Control: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private let label: Label
+    private let control: Control
+
+    init(@ViewBuilder label: () -> Label, @ViewBuilder control: () -> Control) {
+        self.label = label()
+        self.control = control()
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    label
+                    Spacer(minLength: 12)
+                    // Natural width, but never narrower than about three
+                    // switches' worth, so "1 2 3" stays an easy target.
+                    control.frame(minWidth: 150).fixedSize()
+                }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label
+            control
+        }
+    }
+}
 #endif

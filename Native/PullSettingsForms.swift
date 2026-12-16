@@ -178,14 +178,15 @@ struct PullMachineCare: View {
                 Section("Reminders") {
                     if let due = care.due.backflush { dueRow("Backflush", due) }
                     if let due = care.due.detergent { dueRow("Detergent backflush", due) }
-                    LabeledContent("Count by") {
+                    PullSegmentedRow {
+                        Text("Count by")
+                    } control: {
                         Picker("Count by", selection: $unit) {
                             Text("Shots").tag("shots")
                             Text("Days").tag("days")
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .fixedSize()
                     }
                     PullFieldRow(title: "Backflush every", text: $water, prompt: "Off", unit: unit == "days" ? "days" : "shots")
                         .keyboardType(.numberPad)
