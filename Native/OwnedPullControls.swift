@@ -1194,11 +1194,11 @@ struct OwnedPullControls: View {
         if case let .measured(weight) = observer.capture.finalYield {
             details.append(shotTime(Double(weight) / 10) + " g")
         }
-        if observer.captureOrigin == .local, let shotBeanName { details.append(shotBeanName) }
+        let doneBean = observer.captureOrigin == .local ? shotBeanName : nil
         let liveTrend = duration.flatMap { observer.capture.doneTrend(duration: $0) }
         let trend = showCurve ? liveTrend ?? keptTrend : nil
         let retryNeeded = observer.finishedShotSaveStatus == .queued(retryNeeded: true)
-        return PullFinishedShot(duration: duration, details: details.joined(separator: ", "),
+        return PullFinishedShot(duration: duration, details: details.joined(separator: ", "), bean: doneBean,
                                 status: finishedShotStatus, trend: trend, previous: comparedDuration,
                                 metricSize: metricSize,
                                 countsDown: !observer.storageFailed && !retryNeeded,

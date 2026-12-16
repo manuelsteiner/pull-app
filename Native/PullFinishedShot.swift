@@ -20,8 +20,10 @@ struct PullFinishedShot<Actions: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let duration: Int?
-    /// "36.2 g, Kiamba Ridge"; empty without a yield or a bean.
+    /// "36.2 g"; empty without a yield.
     let details: String
+    /// The bean, on its own line under the details.
+    var bean: String? = nil
     let status: PullDoneStatus
     let trend: ShotTrend?
     /// The bag's previous shot (0.1 s): late in the countdown the time turns
@@ -92,8 +94,11 @@ struct PullFinishedShot<Actions: View>: View {
     private func content(_ t: Double, clock: Double) -> some View {
         GeometryReader { geo in
             let mid = geo.size.height / 2
-            let up = trend == nil ? 0 : Done.textUp
-            let lift = (trend == nil ? Done.lift : Done.liftWithCurve) *
+            // The bean's line moves the block up by its height, so the strip
+            // stays where the live curve was.
+            let beanLine = beanShown ? Done.detailsLine : 0
+            let up = (trend == nil ? 0 : Done.textUp) + beanLine
+            let lift = ((trend == nil ? Done.lift : Done.liftWithCurve) + beanLine) *
                 (reduceMotion ? 1 : Done.standard.at(t, from: 0.15, over: 0.8))
             ZStack(alignment: .top) {
                 let morph = difference.map { _ in Done.morph(dimmed ? (clock < Done.morphAt ? 0 : Done.end + 1) : clock) }
@@ -122,9 +127,20 @@ struct PullFinishedShot<Actions: View>: View {
                             .padding(.horizontal, 12)
                             .rise(t, at: 0.5, reduceMotion: reduceMotion)
                     }
+                    if beanShown, let bean {
+                        Text(bean)
+                            .font(.system(size: Done.detailsSize))
+                            .foregroundStyle(Palette.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .minimumScaleFactor(0.8)
+                            .frame(height: Done.detailsLine)
+                            .padding(.horizontal, 12)
+                            .rise(t, at: 0.55, reduceMotion: reduceMotion)
+                    }
                     savedRow(t)
                         .frame(height: Done.savedLine)
-                        .padding(.top, details.isEmpty ? Done.detailsLine + Done.savedGap : Done.savedGap)
+                        .padding(.top, details.isEmpty && !beanShown ? Done.detailsLine + Done.savedGap : Done.savedGap)
                         .rise(t, at: 0.75, reduceMotion: reduceMotion)
                     if let sub = status.sub {
                         Text(sub)
@@ -175,6 +191,8 @@ struct PullFinishedShot<Actions: View>: View {
         .ignoresSafeArea()
         #endif
     }
+
+    private var beanShown: Bool { bean.map { !$0.isEmpty } ?? false }
 
     private func takePrevious(_ previous: Int?) {
         guard difference == nil, let previous, let duration, previous != duration,
