@@ -264,6 +264,7 @@ func machineText(_ raw: String) -> String {
     case "Level2": "Level 2"
     case "Level3": "Level 3"
     case "Disabled": "Off"
+    case "HeatingUp", "Heating": "Heating"
     case "detergent": "Detergent backflush"
     default: raw.replacingOccurrences(of: "_", with: " ").capitalized
     }

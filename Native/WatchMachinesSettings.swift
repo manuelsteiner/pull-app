@@ -7,6 +7,9 @@ struct WatchMachinesSettings: View {
     @State private var machines: [WebMachine]?
     @State private var error: String?
     @State private var loading = false
+    #if DEBUG
+    @State private var snapshotOpen = false
+    #endif
 
     var body: some View {
         List {
@@ -27,7 +30,17 @@ struct WatchMachinesSettings: View {
             }
         }
         .navigationTitle("Machine settings")
-        .task(id: link.inbox.credential?.deviceID) { await load() }
+        .task(id: link.inbox.credential?.deviceID) {
+            await load()
+            #if DEBUG
+            if BrewScreenSnapshot.machine, machines?.isEmpty == false { snapshotOpen = true }
+            #endif
+        }
+        #if DEBUG
+        .navigationDestination(isPresented: $snapshotOpen) {
+            if let machine = machines?.first { WatchMachineControls(link: link, machine: machine, canEdit: canEdit) }
+        }
+        #endif
     }
 
     private func load() async {
@@ -56,9 +69,11 @@ private struct WatchMachineControls: View {
     @State private var busy = false
     @State private var visible = false
     @State private var message: String?
+    /// The control whose change is on its way (Change.key).
+    @State private var sending: String?
 
     private enum Change {
-        case power(Bool), steam(Bool), coffee(Double)
+        case power(Bool), steam(Bool), steamLevel(String), coffee(Double)
 
         var title: String {
             switch self {
@@ -66,7 +81,28 @@ private struct WatchMachineControls: View {
             case .power(false): "Switch to standby"
             case .steam(true): "Switch steam on"
             case .steam(false): "Switch steam off"
+            case .steamLevel(let level): "Set steam to \(machineText(level))"
             case .coffee(let value): "Set coffee to \(temperature(value))"
+            }
+        }
+
+        /// Which control waits for the change, for its progress line.
+        var key: String {
+            switch self {
+            case .power: "power"
+            case .steam: "steam"
+            case .steamLevel: "steam_level"
+            case .coffee: "coffee"
+            }
+        }
+
+        /// What the control's line says while the change is on its way.
+        var pending: String {
+            switch self {
+            case .power(true), .steam(true): "Switching on…"
+            case .power(false): "Switching to standby…"
+            case .steam(false): "Switching off…"
+            case .steamLevel, .coffee: "Sending…"
             }
         }
 
@@ -74,6 +110,7 @@ private struct WatchMachineControls: View {
             switch self {
             case .power(let on): ["power": on]
             case .steam(let on): ["steam": on]
+            case .steamLevel(let level): ["steam_level": level]
             case .coffee(let value): ["coffee_target": value]
             }
         }
@@ -85,6 +122,8 @@ private struct WatchMachineControls: View {
                     cloud.status?.modes?.contains(on ? "BrewingMode" : "StandBy") == true
             case .steam(let on):
                 cloud.steamBoiler?.canSwitch == true && cloud.steamBoiler?.enabled == !on
+            case .steamLevel(let level):
+                cloud.steamBoiler?.levels?.contains(level) == true && cloud.steamBoiler?.level != level
             case .coffee(let value):
                 if let coffee = cloud.coffeeBoiler, let (range, step) = Self.temperatureLimits(coffee) {
                     range.contains(value) && abs(value / step - (value / step).rounded()) < 0.000001
@@ -97,6 +136,7 @@ private struct WatchMachineControls: View {
             return switch self {
             case .power(let on): cloud.status?.mode == (on ? "BrewingMode" : "StandBy")
             case .steam(let on): cloud.steamBoiler?.enabled == on
+            case .steamLevel(let level): cloud.steamBoiler?.level == level
             case .coffee(let value): cloud.coffeeBoiler?.target.map { abs($0 - value) < 0.05 } == true
             }
         }
@@ -116,12 +156,26 @@ private struct WatchMachineControls: View {
                         coffeeControls(boiler, current: current, cloud: cloud)
                     }
                     if let mode = cloud.status?.mode {
-                        LabeledContent("Power", value: machineText(mode))
-                        control(.power(mode == "StandBy"), cloud: cloud)
+                        // Off is standby: the switch is the machine, the
+                        // line under it what the machine reported.
+                        toggle("Machine", isOn: mode == "BrewingMode", detail: machineText(mode == "BrewingMode" ? (cloud.coffeeBoiler?.status ?? mode) : mode),
+                               change: .power(mode == "StandBy"), cloud: cloud)
                     }
-                    if let enabled = cloud.steamBoiler?.enabled {
-                        LabeledContent("Steam", value: enabled ? "On" : "Off")
-                        control(.steam(!enabled), cloud: cloud)
+                    if let steam = cloud.steamBoiler, let enabled = steam.enabled {
+                        toggle("Steam boiler", isOn: enabled, detail: nil, change: .steam(!enabled), cloud: cloud)
+                        if let level = steam.level, let levels = steam.levels, !levels.isEmpty {
+                            Picker(selection: Binding(get: { level }, set: { picked in
+                                if picked != level { pending = .steamLevel(picked) }
+                            })) {
+                                ForEach(levels, id: \.self) { Text(machineText($0)).tag($0) }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Steam level")
+                                    if sending == "steam_level" { progressLine(Change.steamLevel(level).pending) }
+                                }
+                            }
+                            .disabled(busy || !canEdit || !Self.isIdle(cloud))
+                        }
                     }
 
                 }
@@ -157,7 +211,17 @@ private struct WatchMachineControls: View {
         .navigationTitle(machine.name)
         .onAppear { visible = true }
         .onDisappear { visible = false }
-        .task { if machine.lmUsername != nil { await perform() } }
+        .task {
+            if machine.lmUsername != nil { await perform() }
+            #if DEBUG
+            // `-WatchMachineSnapshotSend`: as if "Switch on"/"Switch to standby"
+            // was confirmed in the dialog, to watch the switch wait for the machine.
+            if ProcessInfo.processInfo.arguments.contains("-WatchMachineSnapshotSend"), let mode = cloud?.status?.mode {
+                try? await Task.sleep(for: .seconds(2))
+                await perform(.power(mode == "StandBy"))
+            }
+            #endif
+        }
         .confirmationDialog("Change \(machine.name)?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), titleVisibility: .visible, presenting: pending) { change in
@@ -217,11 +281,32 @@ private struct WatchMachineControls: View {
         .disabled(!range.contains(current + delta))
     }
 
-    @ViewBuilder private func control(_ change: Change, cloud: WebMachine.Cloud) -> some View {
-        if change.isSupported(by: cloud) {
-            Button(change.title) { pending = change }
-                .disabled(busy || !canEdit || !Self.isIdle(cloud))
+    /// A machine setting as the watch's switch. It shows what the machine
+    /// reported, never the tap: a tap asks first (the dialog below), the
+    /// switch is disabled while the change is on its way, and a refusal
+    /// leaves it where it was with the message under "Pull Web cloud".
+    private func toggle(_ title: String, isOn: Bool, detail: String?, change: Change,
+                        cloud: WebMachine.Cloud) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { if $0 != isOn { pending = change } })) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                if sending == change.key {
+                    progressLine(change.pending)
+                } else if let detail {
+                    Text(detail).font(.caption2).foregroundStyle(Palette.muted)
+                }
+            }
         }
+        .disabled(busy || !canEdit || !Self.isIdle(cloud) || !change.isSupported(by: cloud))
+    }
+
+    private func progressLine(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            ProgressView().frame(width: 14, height: 14)
+            Text(text)
+        }
+        .font(.caption2)
+        .foregroundStyle(Palette.muted)
     }
 
     private static func isIdle(_ cloud: WebMachine.Cloud) -> Bool {
@@ -238,8 +323,9 @@ private struct WatchMachineControls: View {
     private func perform(_ change: Change? = nil) async {
         guard !busy, let credential = link.inbox.credential, scenePhase == .active else { return }
         busy = true
+        sending = change?.key
         message = nil
-        defer { busy = false }
+        defer { busy = false; sending = nil }
         do {
             let path = try PullWebAPI.machinePath(machine.id, "settings")
             let fresh: WebMachine.Cloud = try await PullWebAPI.settingsValue(

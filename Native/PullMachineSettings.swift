@@ -8,7 +8,7 @@ struct PullMachinesSettings: View {
     @State private var machines: [WebMachine]?
 
     var body: some View {
-        List {
+        PullForm {
             WebSettingsFeedback(operation: operation)
             if let machines {
                 if machines.isEmpty { Text("No machines configured.").foregroundStyle(Palette.muted) }
@@ -55,6 +55,8 @@ private struct PullMachineSettings: View {
     @State private var numberEdit: NumberEdit?
     @State private var scheduling = false
     @State private var configuring = false
+    /// The control whose command is on its way (Command.key).
+    @State private var sending: String?
 
     private struct Command {
         let title: String
@@ -63,6 +65,8 @@ private struct PullMachineSettings: View {
         let path: [String]
         let fields: [String: Any]?
         var notice = "Machine confirmed the change."
+        /// Which control waits for this command, for its progress line.
+        var key = ""
     }
 
     private struct NumberEdit: Identifiable {
@@ -80,7 +84,7 @@ private struct PullMachineSettings: View {
     }
 
     var body: some View {
-        Form {
+        PullForm {
             cloudStatus
             if let cloud {
                 machineControls(cloud)
@@ -171,44 +175,45 @@ private struct PullMachineSettings: View {
 
     @ViewBuilder private func machineControls(_ cloud: WebMachine.Cloud) -> some View {
         Section("Machine controls") {
-            if let current = cloud.status?.mode { LabeledContent("Power", value: machineText(current)) }
-            if let current = cloud.status?.mode, ["BrewingMode", "StandBy"].contains(current),
-               cloud.status?.modes?.contains(current == "StandBy" ? "BrewingMode" : "StandBy") == true {
-                let on = current == "StandBy"
-                let title = on ? "Switch on" : "Switch to standby"
-                Button(title) {
+            if let current = cloud.status?.mode {
+                // "Off" is standby here, so the switch is the machine and the
+                // line under it says what it is doing. The switch shows the
+                // state the machine reported; a tap asks first, then waits.
+                let switchable = ["BrewingMode", "StandBy"].contains(current) &&
+                    cloud.status?.modes?.contains(current == "StandBy" ? "BrewingMode" : "StandBy") == true
+                machineToggle("Machine", key: "power", isOn: current == "BrewingMode",
+                              detail: powerDetail(cloud), pending: current == "StandBy" ? "Switching on…" : "Switching to standby…",
+                              enabled: switchable) { on in
+                    let title = on ? "Switch on" : "Switch to standby"
                     confirmation = Command(title: title, detail: "Send this command to \(machine.name).",
-                                           method: "PUT", path: ["settings"], fields: ["power": on])
+                                           method: "PUT", path: ["settings"], fields: ["power": on], key: "power")
                 }
-                .disabled(!canChange)
             }
             if let coffee = cloud.coffeeBoiler, let target = coffee.target {
                 numberRow("Coffee target", value: target, lower: coffee.min, upper: coffee.max,
-                          step: coffee.step, unit: "°C") { set(["coffee_target": $0]) }
+                          step: coffee.step, unit: "°C") { set(["coffee_target": $0], key: "coffee_target") }
                 if canChange, let status = coffee.status {
                     LabeledContent("Coffee boiler", value: machineText(status))
                 }
             }
             if let steam = cloud.steamBoiler {
                 if let enabled = steam.enabled {
-                    LabeledContent("Steam", value: enabled ? "On" : "Off")
-                    if steam.canSwitch == true {
-                        Button(enabled ? "Switch steam off" : "Switch steam on") { set(["steam": !enabled]) }
-                            .disabled(!canChange)
-                    }
+                    machineToggle("Steam boiler", key: "steam", isOn: enabled,
+                                  detail: enabled && canChange ? steam.status.map(machineText) : nil,
+                                  pending: enabled ? "Switching off…" : "Switching on…",
+                                  enabled: steam.canSwitch == true) { set(["steam": $0], key: "steam") }
                 }
                 if let level = steam.level {
-                    choice("Steam level", value: level, options: steam.levels ?? []) { set(["steam_level": $0]) }
+                    steamLevel(level, options: steam.levels ?? [])
                 }
             }
             if let plumb = cloud.plumbIn?.on {
-                LabeledContent("Plumb-in", value: plumb ? "On" : "Off")
-                Button(plumb ? "Disable plumb-in" : "Enable plumb-in") {
-                    confirmation = Command(title: plumb ? "Disable plumb-in" : "Enable plumb-in",
+                machineToggle("Plumb-in", key: "plumb_in", isOn: plumb, detail: nil,
+                              pending: plumb ? "Disabling…" : "Enabling…", enabled: true) { on in
+                    confirmation = Command(title: on ? "Enable plumb-in" : "Disable plumb-in",
                                            detail: "Check \(machine.name)’s water supply before changing this setting.",
-                                           method: "PUT", path: ["settings"], fields: ["plumb_in": !plumb])
+                                           method: "PUT", path: ["settings"], fields: ["plumb_in": on], key: "plumb_in")
                 }
-                .disabled(!canChange)
             }
             if let cleaning = cloud.backflush, let status = cleaning.status {
                 LabeledContent("Backflush program", value: machineText(status))
@@ -225,6 +230,85 @@ private struct PullMachineSettings: View {
         }
     }
 
+    /// What the machine is doing, under the Machine switch: "Standby",
+    /// "Heating · ready around 07:42", "Ready". From a stale reading it
+    /// says so ("Last reported: Standby").
+    private func powerDetail(_ cloud: WebMachine.Cloud) -> String {
+        let text: String
+        if cloud.status?.mode != "BrewingMode" {
+            text = "Standby"
+        } else if let coffee = cloud.coffeeBoiler, let status = coffee.status, status != "Ready" {
+            let heating = status.localizedCaseInsensitiveContains("heat") ? "Heating" : machineText(status)
+            if let ready = coffee.readyAt, ready > now.timeIntervalSince1970 {
+                text = heating + " · ready around " + Date(timeIntervalSince1970: ready).formatted(date: .omitted, time: .shortened)
+            } else {
+                text = heating == "Heating" ? "Heating…" : heating
+            }
+        } else if cloud.coffeeBoiler?.status == "Ready" {
+            text = "Ready"
+        } else {
+            text = "On"
+        }
+        return canChange ? text : "Last reported: " + text
+    }
+
+    /// A setting on the machine as a switch. It shows what the machine last
+    /// confirmed, never the tap: while the command is on its way the switch
+    /// is disabled and the line under it says what it waits for; if the
+    /// machine refuses, the switch stays where it was and the error shows
+    /// at the top, as before.
+    private func machineToggle(_ title: String, key: String, isOn: Bool, detail: String?, pending: String,
+                               enabled: Bool, change: @escaping (Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { if $0 != isOn { change($0) } })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if sending == key {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text(pending)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+                } else if let detail {
+                    Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+        }
+        .disabled(!canChange || !enabled)
+        .accessibilityIdentifier("machine-toggle-" + key)
+    }
+
+    /// Steam level: three levels, one segmented control (the HIG's control
+    /// for a few mutually exclusive choices). Off is the Steam boiler
+    /// switch above, because the machine keeps the level while the boiler
+    /// is off and the two are separate commands.
+    @ViewBuilder private func steamLevel(_ level: String, options: [String]) -> some View {
+        if options.isEmpty {
+            LabeledContent("Steam level", value: machineText(level))
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Steam level")
+                    if sending == "steam_level" {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
+                Picker("Steam level", selection: Binding(get: { level }, set: { picked in
+                    if picked != level { set(["steam_level": picked], key: "steam_level") }
+                })) {
+                    ForEach(options, id: \.self) { option in
+                        Text(option.hasPrefix("Level") ? String(option.dropFirst(5)) : machineText(option))
+                            .accessibilityLabel(machineText(option))
+                            .tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(!canChange)
+            }
+        }
+    }
+
     private func canStartBackflush(_ cloud: WebMachine.Cloud) -> Bool {
         guard cloud.status?.status == "PoweredOn", cloud.status?.mode == "BrewingMode",
               (cloud.status?.brewingSince ?? 0) <= 0,
@@ -237,25 +321,24 @@ private struct PullMachineSettings: View {
             Section("Standby and schedules") {
                 if let standby = cloud.smartStandby {
                     if let enabled = standby.enabled {
-                        Button(enabled ? "Disable smart standby" : "Enable smart standby") {
-                            set(["smart_standby": ["enabled": !enabled]])
-                        }.disabled(!canChange)
+                        machineToggle("Smart standby", key: "smart_standby", isOn: enabled,
+                                      detail: nil, pending: enabled ? "Switching off…" : "Switching on…",
+                                      enabled: true) { set(["smart_standby": ["enabled": $0]], key: "smart_standby") }
                     }
                     if let minutes = standby.minutes {
                         numberRow("Standby after", value: Double(minutes), lower: standby.min.map(Double.init),
                                   upper: standby.max.map(Double.init), step: 1, unit: "min") {
-                            set(["smart_standby": ["minutes": Int($0)]])
+                            set(["smart_standby": ["minutes": Int($0)]], key: "smart_standby_minutes")
                         }
                     }
                     if let after = standby.after {
-                        choice("Count from", value: after, options: standby.afters ?? []) {
-                            set(["smart_standby": ["after": $0]])
-                        }
+                        countFrom(after, options: standby.afters ?? [])
                     }
                 }
                 if let early = cloud.earlyStart?.enabled {
-                    Button(early ? "Disable early start" : "Enable early start") { set(["early_start": !early]) }
-                        .disabled(!canChange)
+                    machineToggle("Early start", key: "early_start", isOn: early, detail: nil,
+                                  pending: early ? "Switching off…" : "Switching on…",
+                                  enabled: true) { set(["early_start": $0], key: "early_start") }
                 }
                 if let wakeUps = cloud.wakeUps {
                     ForEach(wakeUps.schedules) { schedule in
@@ -310,7 +393,17 @@ private struct PullMachineSettings: View {
     private func machineDetails(_ cloud: WebMachine.Cloud) -> some View {
         Section("Machine report") {
             if let rssi = cloud.wifiRssi { LabeledContent("Wi-Fi signal", value: "\(rssi) dBm") }
-            if let auto = cloud.autoUpdate { LabeledContent("Automatic updates", value: auto ? "On" : "Off") }
+            if let auto = cloud.autoUpdate {
+                // Read only: Pull Web can't change it, so the switch shows
+                // the state and stays disabled.
+                Toggle(isOn: .constant(auto)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Automatic updates")
+                        Text("Set in the La Marzocco app").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                .disabled(true)
+            }
             if let count = cloud.counters?.coffees { LabeledContent("Coffees", value: count.formatted()) }
             if let count = cloud.counters?.flushes { LabeledContent("Flushes", value: count.formatted()) }
             if let at = cloud.status?.lastCoffeeAt, at > 0 {
@@ -338,6 +431,31 @@ private struct PullMachineSettings: View {
                 LabeledContent(label, value: machineText(value))
             }
             .disabled(!canChange)
+        }
+    }
+
+    /// Smart standby counts from power on or from the last brew: two
+    /// choices, a segmented control.
+    @ViewBuilder private func countFrom(_ after: String, options: [String]) -> some View {
+        if options.count < 2 || options.count > 3 {
+            choice("Count from", value: after, options: options) {
+                set(["smart_standby": ["after": $0]], key: "smart_standby_after")
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Count from")
+                    if sending == "smart_standby_after" { ProgressView().controlSize(.mini) }
+                }
+                Picker("Count from", selection: Binding(get: { after }, set: { picked in
+                    if picked != after { set(["smart_standby": ["after": picked]], key: "smart_standby_after") }
+                })) {
+                    ForEach(options, id: \.self) { Text(machineText($0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(!canChange)
+            }
         }
     }
 
@@ -372,8 +490,8 @@ private struct PullMachineSettings: View {
         }
     }
 
-    private func set(_ fields: [String: Any]) {
-        issue(Command(title: "", detail: "", method: "PUT", path: ["settings"], fields: fields))
+    private func set(_ fields: [String: Any], key: String) {
+        issue(Command(title: "", detail: "", method: "PUT", path: ["settings"], fields: fields, key: key))
     }
 
     private func issue(_ command: Command) {
@@ -381,6 +499,8 @@ private struct PullMachineSettings: View {
             guard canChange, cloud?.isCurrent(at: .now) == true else { return }
             if command.path == ["backflush"], let cloud, !canStartBackflush(cloud) { return }
             canUseReadback = false
+            sending = command.key
+            defer { sending = nil }
             await operation.run(library, session: session, notice: command.notice) { credential in
                 let base = try PullWebAPI.machinePath(machine.id)
                 let updated: WebMachine.Cloud? = try await PullWebAPI.updateSettings(

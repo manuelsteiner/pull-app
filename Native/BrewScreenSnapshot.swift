@@ -33,6 +33,12 @@ struct BrewScreenSnapshot: View {
 
     private static var dimmed: Bool { arguments.contains("-BrewSnapshotDimmed") }
 
+    /// The watch's machine settings against a stand-in server.
+    static var machine: Bool {
+        guard let index = arguments.firstIndex(of: "-BrewSnapshot"), arguments.indices.contains(index + 1) else { return false }
+        return arguments[index + 1] == "machine"
+    }
+
     @State private var brew = BrewController()
     #if os(iOS)
     @State private var activity = PullLiveActivity()
@@ -45,7 +51,15 @@ struct BrewScreenSnapshot: View {
             if staged {
                 #if os(watchOS)
                 Group {
-                    if Self.variant == "mirror" {
+                    if Self.machine {
+                        // `-BrewSnapshot machine -PullDebugOrigin <stand-in>`: Machine
+                        // settings, opened on the first machine.
+                        // The simulator reports the scene inactive; the reads and
+                        // commands only run while it is active.
+                        NavigationStack { WatchMachinesSettings(link: .shared, canEdit: true) }
+                            .environment(observer)
+                            .environment(\.scenePhase, .active)
+                    } else if Self.variant == "mirror" {
                         NavigationStack { BrewMirrorScreen(mirror: Self.mirror) }
                     } else if Self.pull {
                         NavigationStack {
