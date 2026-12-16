@@ -169,13 +169,19 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   what it controls, the switch shows the state, no "On"/"Off" text next to
   it and no separate "Switch on" button. A few exclusive choices are a
   segmented `Picker` (Steam level 1 · 2 · 3, Count from Power on · Last
-  brew, Count by Shots · Days, a prep tool's Espresso · Filter · Both).
+  brew, Count by Shots · Days, a prep tool's Espresso · Filter · Both),
+  laid out like a switch row (`PullSegmentedRow`): label leading, the
+  control trailing at its natural width (at least 150 pt), so it never
+  stretches across an iPad row. When the two don't fit on one line, and
+  always at accessibility text sizes, the control goes under the label.
   Actions stay buttons (Read again, Request cloud backflush, Add wake-up
   schedule, Pull, Flush).
 - **Switches that reach a device** (Machine, Steam boiler, Plumb-in, Smart
   standby, Early start; the steam level too) show what the machine last
   confirmed, never the tap. A tap that needs a confirmation (Machine,
-  Plumb-in) asks first and the switch stays put; while the command is on
+  Plumb-in) asks first and the switch stays put; the confirmation is
+  attached to that control, so its popover (iPad, and iPhone on iOS 26+)
+  points at the switch that was tapped (a button's at the button); while the command is on
   its way the switch is disabled and a line under the label says
   "Switching on…" with a small spinner; the switch moves only when the
   answer says so. A refusal leaves it where it was and shows the error at
@@ -183,6 +189,10 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
 - **Machine, not Power.** "Off" is standby on the Micra, so the switch is
   labelled Machine and the line under it says what it does: Standby,
   Heating · ready around 07:42, Ready ("Last reported: …" from an old read).
+  That line comes from the coffee boiler's report, so the boiler has no
+  status row of its own; in standby it adds the boiler's state only when it
+  says more than standby ("Standby · coffee boiler: No water"). The API
+  gives the boiler's target, not its temperature: that is Coffee target.
 - **Steam.** The machine keeps the steam level while the boiler is off and
   takes the two as separate commands (Pull Web too: an Off/On choice and a
   Level choice), so the boiler is a switch and the level a segmented

@@ -572,6 +572,13 @@ is built:
   (disabled, "Switching on…") for Pull Web's answer, and a refusal leaves
   it where it was. Start on first pour is a chip on the ready screen and a
   toggle in Next brew, one setting.
+- **Machine page details (16 Dec 2026).** Each confirmation (Switch on,
+  Plumb-in, cloud backflush, Remove schedule) hangs on its own control; it
+  used to hang on the page, so the iPad popover pointed near the top. The
+  Coffee boiler row is gone: it repeated the Machine line, which already
+  reads the boiler's status (and keeps an unusual standby state, such as
+  no water). Segmented choices sit trailing like switches
+  (`PullSegmentedRow`) and stack only when they don't fit.
 - **Testing without the machine.** `scripts/stand-in-machine.py`, a stand-in for Pull Web's machine API
   (`-PullDebugOrigin http://127.0.0.1:8099` on the iPhone, iPad and watch;
   on the watch with `-BrewSnapshot machine`) answers machines, settings,
