@@ -330,10 +330,13 @@ private struct PullRoot: View {
             .environment(\.symbolVariants, .none)
     }
 
-    /// The first tab follows the mode: the drop (filled when selected) or
-    /// the dripper, which has no hollow variant.
+    /// The first tab follows the mode: the drop or the dripper, each an
+    /// outline that fills when selected, like the other tabs.
     private func pullTabImage(selected: Bool) -> String {
-        PullModeStore.shared.mode == .brew ? "BrewTabMark" : selected ? "PullTabMarkFill" : "PullTabMark"
+        switch PullModeStore.shared.mode {
+        case .brew: selected ? "BrewTabMarkFill" : "BrewTabMark"
+        case .pull: selected ? "PullTabMarkFill" : "PullTabMark"
+        }
     }
 
     private var settingsContent: some View {
