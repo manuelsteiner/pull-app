@@ -300,6 +300,15 @@ struct PullWebCredential: Codable, Equatable {
     let token: String
 }
 
+/// A request the server refused with its own words (`{"status", "message"}`
+/// with 400 or 409): a validation message or a conflict, shown as written.
+struct WebServerRefusal: LocalizedError {
+    struct Body: Decodable { let message: String }
+    let status: Int
+    let message: String
+    var errorDescription: String? { message }
+}
+
 enum PullWebError: LocalizedError {
     case origin, code, rejectedOrigin, invalidResponse, keychain, status(Int)
 
@@ -320,6 +329,7 @@ enum PullWebError: LocalizedError {
     static func message(_ error: Error) -> String {
         if let error = error as? PullWebError { return error.localizedDescription }
         if let error = error as? WebMachineFailure { return error.localizedDescription }
+        if let error = error as? WebServerRefusal { return error.message }
         if (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection {
             return "This server needs HTTPS. Unencrypted HTTP is allowed for local network addresses."
         }
@@ -733,6 +743,28 @@ struct PullWebAPI {
         return reply.recipes
     }
 
+    #if os(iOS)
+    /// Settings' Brewers and Recipes: `POST /brewers`, `PATCH /brewers/{id}`
+    /// (and the same for recipes). Refusals come back with the server's own
+    /// words ("There is already a brewer named V60.").
+    static func saveGear<T: Decodable>(_ credential: PullWebCredential, resource: String, id: String?,
+                                      fields: [String: Any]) async throws -> T {
+        let path = try id.map { [resource, try recordID($0)] } ?? [resource]
+        let body = try JSONSerialization.data(withJSONObject: fields)
+        return try await request(origin: credential.origin, path: path, token: credential.token, body: body,
+                                 method: id == nil ? "POST" : "PATCH", serverMessages: true)
+    }
+
+    /// `DELETE /brewers/{id}` or `/recipes/{id}`. A brewer a brew used is
+    /// refused with 409 (`WebServerRefusal.status`): archive it instead.
+    static func deleteGear(_ credential: PullWebCredential, resource: String, id: String) async throws {
+        struct Empty: Decodable {}
+        let _: Empty = try await request(origin: credential.origin, path: [resource, try recordID(id)],
+                                         token: credential.token, method: "DELETE", noContent: Empty(),
+                                         serverMessages: true)
+    }
+    #endif
+
     /// Every prep tool with its mode; the forms filter (`WebPrepTool.offered`).
     static func prepTools(_ credential: PullWebCredential) async throws -> [WebPrepTool] {
         struct Reply: Decodable { let prepTools: [WebPrepTool] }
@@ -912,7 +944,8 @@ struct PullWebAPI {
 
     private static func request<Value: Decodable>(
         origin: URL, path: [String], query: [URLQueryItem] = [], token: String? = nil,
-        body: Data? = nil, method: String? = nil, contentType: String = "application/json", settingsErrors: Bool = false, noContent: Value? = nil
+        body: Data? = nil, method: String? = nil, contentType: String = "application/json", settingsErrors: Bool = false, noContent: Value? = nil,
+        serverMessages: Bool = false
     ) async throws -> Value {
         let origin = try Self.origin(origin.absoluteString)
         var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
@@ -933,6 +966,11 @@ struct PullWebAPI {
         guard (200..<300).contains(response.statusCode) else {
             if settingsErrors, let failure = try? JSONDecoder().decode(WebMachineFailure.self, from: data),
                failure.error != nil, [400, 409, 502].contains(response.statusCode) { throw failure }
+            if serverMessages, [400, 409].contains(response.statusCode),
+               let refusal = try? JSONDecoder().decode(WebServerRefusal.Body.self, from: data),
+               !refusal.message.isEmpty {
+                throw WebServerRefusal(status: response.statusCode, message: refusal.message)
+            }
             throw PullWebError.status(response.statusCode)
         }
         if let noContent {

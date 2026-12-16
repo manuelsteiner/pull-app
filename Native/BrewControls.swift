@@ -162,6 +162,13 @@ struct BrewControls: View {
                 readyIssues.activeChanged(active, current: issues)
             }
             .onChange(of: credential) { _, _ in serverOfflineFor = nil }
+            #if os(iOS)
+            // Brewers or recipes changed in Settings: the pickers show it at once.
+            .onReceive(NotificationCenter.default.publisher(for: .pullGearChanged)) { _ in
+                guard let credential else { return }
+                Task { await brew.loadLists(credential) }
+            }
+            #endif
             .onDisappear { readyIssues.reset() }
             .task(id: visit) {
                 guard visit.active, let device = visit.device else { return }
@@ -433,7 +440,7 @@ struct BrewControls: View {
                         else { Text(brewer.name) }
                     }
                 }
-                if brew.brewers.isEmpty { Text("Add brewers in Pull Web") }
+                if brew.brewers.isEmpty { Text("Add brewers in Settings") }
             } label: {
                 chip(brew.brewer?.name ?? BrewMethod.label(brew.setup.method) ?? "Brewer")
             }

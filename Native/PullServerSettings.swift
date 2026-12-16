@@ -41,6 +41,18 @@ struct PullServerSettings: View {
                 Label("Prep tools", systemImage: "wrench.and.screwdriver")
             }
         }
+        Section("Filter brewing") {
+            NavigationLink {
+                PullBrewersSettings(library: library, session: session)
+            } label: {
+                Label("Brewers", systemImage: "drop")
+            }
+            NavigationLink {
+                PullRecipesSettings(library: library, session: session)
+            } label: {
+                Label("Recipes", systemImage: "list.bullet.rectangle")
+            }
+        }
         Section {
             Toggle(isOn: $brewStepSound) {
                 Label("Sound for brew steps", systemImage: "speaker.wave.2")
