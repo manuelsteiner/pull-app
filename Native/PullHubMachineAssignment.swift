@@ -59,7 +59,7 @@ struct PullHubMachineAssignment: View {
     @State private var feedback: String?
 
     var body: some View {
-        Form {
+        PullForm {
             WebSettingsFeedback(operation: operation)
             if let feedback { Text(feedback).font(.footnote) }
             if saved == .unavailable {

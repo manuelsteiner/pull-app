@@ -51,7 +51,7 @@ struct WebInventoryEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 WebSettingsFeedback(operation: operation)
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
                 if draft.resource == .hub, let hub = draft.entry {
@@ -61,10 +61,15 @@ struct WebInventoryEditor: View {
                 }
                 if draft.resource == .prep {
                     PullFieldRow(title: "Setting", text: $setting, prompt: "Optional")
-                    Picker("Used for", selection: $mode) {
-                        Text("Espresso").tag("espresso")
-                        Text("Filter").tag("filter")
-                        Text("Both").tag("both")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Used for")
+                        Picker("Used for", selection: $mode) {
+                            Text("Espresso").tag("espresso")
+                            Text("Filter").tag("filter")
+                            Text("Both").tag("both")
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
                     }
                 }
                 if draft.resource != .hub { PullFieldRow(title: "Note", text: $note, prompt: "Optional") }

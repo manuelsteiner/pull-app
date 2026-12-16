@@ -491,7 +491,7 @@ struct WebBrewEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 if let kind { WebRecordKindPicker(kind: kind) }
                 if let error { Text(error).foregroundStyle(Palette.amber) }
                 Section("Brew") {
@@ -584,8 +584,6 @@ struct WebBrewEditor: View {
             }
             .disabled(saving)
             .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden)
-            .background(Palette.background)
             .navigationTitle(brew == nil ? "Add filter brew" : "Edit brew")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

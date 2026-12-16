@@ -20,7 +20,7 @@ struct PullRestingWindows: View {
     private let suggested = ["light": [10, 21], "medium": [7, 14], "dark": [3, 10]]
 
     var body: some View {
-        Form {
+        PullForm {
             Section {
                 Text("Set when beans are best for espresso, in days off roast. A bag can have its own window.")
                     .foregroundStyle(Palette.muted)
@@ -48,8 +48,6 @@ struct PullRestingWindows: View {
             }
         }
         .disabled(operation.busy)
-        .scrollContentBackground(.hidden)
-        .background(Palette.background)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Resting windows")
         .toolbar {

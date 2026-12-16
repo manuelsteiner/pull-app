@@ -60,7 +60,7 @@ struct PullPairingView: View {
                         step = .manual
                     }
                 case .manual:
-                    Form {
+                    PullForm {
                         Section("Server address") {
                             TextField("Server address", text: $host, prompt: Text(verbatim: "https://server.example"))
                                 .keyboardType(.URL)
@@ -228,7 +228,7 @@ struct PullSettingsView: View {
     @State private var error: String?
 
     var body: some View {
-        Form {
+        PullForm {
             Section("General") {
                 Picker(selection: $appearance) {
                     ForEach(PullAppearance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -274,8 +274,6 @@ struct PullSettingsView: View {
                 PullServerSettings(library: library, session: library.sessionID)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Palette.background)
         .navigationTitle("Settings")
         .confirmationDialog("Forget the pairing on this device?", isPresented: $confirmForget) {
             Button("Forget pairing", role: .destructive) {

@@ -90,7 +90,7 @@ struct PullTimeZoneSettings: View {
     @State private var query = ""
 
     var body: some View {
-        Form {
+        PullForm {
             WebSettingsFeedback(operation: operation)
             if let settings {
                 Section {
@@ -117,7 +117,9 @@ struct PullTimeZoneSettings: View {
                             Text(item.name).font(.footnote).foregroundStyle(Palette.muted)
                         }
                     }
+                    .pullRows()
                 }
+                .pullForm()
                 .searchable(text: $query)
                 .navigationTitle("Time zone")
                 .toolbar { Button("Cancel") { choosingZone = false } }
@@ -176,7 +178,7 @@ private struct PullSettingsInventory: View {
     @State private var deviceToRevoke: WebSettingsRoster.Entry?
 
     var body: some View {
-        List {
+        PullForm {
             WebSettingsFeedback(operation: operation)
             if loaded {
                 switch kind {
@@ -185,7 +187,7 @@ private struct PullSettingsInventory: View {
                         if entries.isEmpty { Text("None configured.").foregroundStyle(Palette.muted) }
                         ForEach(entries) { hub in
                             NavigationLink {
-                                List {
+                                PullForm {
                                     if let battery = hub.battery, let text = battery.text {
                                         Section {
                                             LabeledContent {

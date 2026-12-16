@@ -444,7 +444,7 @@ private struct WebComparePicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PullForm {
                 ForEach(scopes, id: \.self) { scope in section(scope) }
             }
             .navigationTitle("Compare with")

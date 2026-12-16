@@ -940,7 +940,7 @@ struct WebBeanEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 if let error { Text(error).foregroundStyle(Palette.crema) }
                 // Pull Web's form order: what it is, where it's from, the
                 // recipe, the bag, then price, score and the owner's take.
@@ -1026,8 +1026,6 @@ struct WebBeanEditor: View {
             }
             .disabled(saving)
             .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden)
-            .background(Palette.background)
             .navigationTitle(bean == nil ? "Add bean" : "Edit bean")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1210,7 +1208,7 @@ struct WebNewBagSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 Section {
                     DatePicker("Roasted", selection: Binding(
                         get: { roasted ?? today },

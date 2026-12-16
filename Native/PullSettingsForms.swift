@@ -26,7 +26,7 @@ struct MachineNumberForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 Stepper(value: $value, in: range, step: step) {
                     Text(value.formatted(.number.precision(.fractionLength(0...2))) + " " + unit)
                 }
@@ -57,7 +57,7 @@ struct MachineScheduleForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 Section("Machine local time") {
                     DatePicker("On", selection: $on, displayedComponents: .hourAndMinute)
                     DatePicker("Off", selection: $off, displayedComponents: .hourAndMinute)
@@ -115,7 +115,7 @@ struct MachineIdentityForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 WebSettingsFeedback(operation: operation)
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
                 PullFieldRow(title: "Model", text: $model, prompt: "Optional")
@@ -172,15 +172,20 @@ struct PullMachineCare: View {
     private let kinds = ["backflush", "detergent", "flush", "water_filter", "gasket", "shower_screen", "descale", "other"]
 
     var body: some View {
-        Form {
+        PullForm {
             WebSettingsFeedback(operation: operation)
             if let care {
                 Section("Reminders") {
                     if let due = care.due.backflush { dueRow("Backflush", due) }
                     if let due = care.due.detergent { dueRow("Detergent backflush", due) }
-                    Picker("Count by", selection: $unit) {
-                        Text("Shots").tag("shots")
-                        Text("Days").tag("days")
+                    LabeledContent("Count by") {
+                        Picker("Count by", selection: $unit) {
+                            Text("Shots").tag("shots")
+                            Text("Days").tag("days")
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
                     }
                     PullFieldRow(title: "Backflush every", text: $water, prompt: "Off", unit: unit == "days" ? "days" : "shots")
                         .keyboardType(.numberPad)
@@ -213,7 +218,7 @@ struct PullMachineCare: View {
         .toolbar { Button("Refresh") { Task { await load() } }.disabled(operation.busy) }
         .sheet(isPresented: $logging) {
             NavigationStack {
-                Form {
+                PullForm {
                     Picker("Care completed", selection: $kind) {
                         ForEach(kinds, id: \.self) { Text(machineText($0)).tag($0) }
                     }

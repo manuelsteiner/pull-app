@@ -14,7 +14,7 @@ struct PullMicraInspectionView: View {
     private var busy: Bool { request != nil || visit.busy }
 
     var body: some View {
-        Form {
+        PullForm {
             Section(machine.name) {
                 if machine.model.localizedCaseInsensitiveContains("Micra") == false {
                     Text("Local inspection is available for Linea Micra.")

@@ -314,6 +314,16 @@ func displayURL(_ url: URL) -> String {
     return text
 }
 
+/// A Form in Pull's colours: `Form { … }` with the app's paper behind it
+/// and every row on the card colour (see `pullForm()`).
+struct PullForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form { content.pullRows() }.pullForm()
+    }
+}
+
 extension Palette {
     /// A selected row in the iPad's side-by-side columns.
     static var selectedCard: Color { Palette.text.opacity(0.09) }
@@ -327,6 +337,21 @@ extension View {
             .scrollContentBackground(.hidden)
             .background(Palette.background)
             .listSectionSpacing(14)
+    }
+
+    /// Settings, editors and sheets: a grouped Form or List on the app's
+    /// paper with its rows on the card colour (Pull Web's beige page and
+    /// cream cards), never the system's grey grouped background.
+    /// (`listRowBackground` set on the Form itself reaches no row, so the
+    /// rows' colour comes from `pullRows()` on the content, or `PullForm`.)
+    func pullForm() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Palette.background.ignoresSafeArea())
+    }
+
+    /// The card colour for every row and section inside a Form or List.
+    func pullRows() -> some View {
+        listRowBackground(Palette.card)
     }
 
     /// A page of cards on the app background, as wide as reads well.

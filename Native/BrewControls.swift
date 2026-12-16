@@ -1104,30 +1104,42 @@ struct BrewSetupSheet: View {
     let brew: BrewController
     @Environment(\.dismiss) private var dismiss
     @FocusState private var typing: Field?
+    /// The rows' width and what each number row needs on one line.
+    @State private var rowWidth: CGFloat = 0
+    @State private var needed: [Field: CGFloat] = [:]
 
     private enum Field { case dose, water, temperature, grind }
 
+    /// All number rows switch together, so they stay alike.
+    private var stacked: Bool { rowWidth > 0 && (needed.values.max() ?? 0) > rowWidth }
+
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 Section {
                     numberRow("Coffee", value: dose, range: 3...100, step: 0.1, digits: 1, unit: "g", field: .dose)
                     numberRow("Water", value: water, range: 20...2000, step: 1, digits: 0...1, unit: "g", field: .water)
-                    LabeledContent("Ratio", value: brew.setup.ratio.map(brewRatioText) ?? "—")
-                        .foregroundStyle(Palette.muted)
+                    LabeledContent("Ratio") {
+                        Text(brew.setup.ratio.map(brewRatioText) ?? "—").monospacedDigit()
+                    }
                 } footer: {
                     Text("The water is the target; the scale measures what you pour.")
                 }
                 Section {
-                    TextField("Grind", text: Binding(get: { brew.setup.grind ?? "" }, set: { brew.setup.grind = $0 }))
-                        .focused($typing, equals: .grind)
+                    LabeledContent("Grind") {
+                        TextField("Grind", text: Binding(get: { brew.setup.grind ?? "" }, set: { brew.setup.grind = $0 }),
+                                  prompt: Text("Optional"))
+                            .multilineTextAlignment(.trailing)
+                            .focused($typing, equals: .grind)
+                    }
                     numberRow("Water temperature", value: temperature, range: 60...100, step: 0.5, digits: 0...1,
                               unit: "°C", field: .temperature)
                 }
                 Section {
+                    // The same setting as the "First pour" chip on the ready screen.
                     Toggle("Start on first pour", isOn: Binding(get: { brew.startOnPour }, set: { brew.startOnPour = $0 }))
                 } footer: {
-                    Text("Hold to arm: the scale tares, and the clock starts when the weight rises past 2 g.")
+                    Text("Hold to arm: the scale tares, and the clock starts when the weight rises past 2\u{00A0}g.")
                 }
             }
             .navigationTitle("Next brew")
@@ -1150,24 +1162,66 @@ struct BrewSetupSheet: View {
     }
 
     /// A number typed on the decimal pad (taken when the field loses focus)
-    /// with a stepper beside it for small changes.
+    /// with a stepper beside it for small changes. The label never wraps or
+    /// truncates: each row is one line (label, value and unit, stepper) when
+    /// every number row fits on one line; otherwise every one of them puts
+    /// the label above the value and its stepper (a narrow sheet, larger
+    /// text), so the rows stay alike.
     private func numberRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double,
                            digits: ClosedRange<Int>, unit: String, field: Field) -> some View {
         let clamped = Binding<Double>(get: { value.wrappedValue },
                                       set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) })
-        return HStack(spacing: 8) {
-            Text(title)
-            Spacer(minLength: 4)
-            TextField(title, value: clamped, format: .number.precision(.fractionLength(digits)).grouping(.never))
+        let entry = HStack(spacing: 4) {
+            // No placeholder: a fixed-size field is as wide as its
+            // placeholder, which pushed long labels off the row.
+            TextField("", value: clamped, format: .number.precision(.fractionLength(digits)).grouping(.never))
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
                 .focused($typing, equals: field)
-                .frame(maxWidth: 90)
+                .fixedSize()
+                .frame(minWidth: 28, alignment: .trailing)
                 .accessibilityLabel("\(title) in \(unit == "g" ? "grams" : "degrees")")
-            Text(unit).foregroundStyle(Palette.muted)
-            Stepper(title, value: clamped, in: range, step: step)
-                .labelsHidden()
+            Text(unit).foregroundStyle(Palette.muted).accessibilityHidden(true)
+        }
+        let stepper = Stepper(title, value: clamped, in: range, step: step).labelsHidden().fixedSize()
+        let shown = value.wrappedValue.formatted(.number.precision(.fractionLength(digits)).grouping(.never))
+        return Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                    HStack(spacing: 8) {
+                        entry
+                        Spacer(minLength: 8)
+                        stepper
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Text(title).lineLimit(1)
+                    Spacer(minLength: 4)
+                    entry
+                    stepper
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { rowWidth = $0 }
+        .background {
+            // What this row needs on one line, measured in the current text size.
+            HStack(spacing: 8) {
+                Text(title)
+                Color.clear.frame(width: 4)
+                HStack(spacing: 4) {
+                    Text(shown).monospacedDigit()
+                    Text(unit)
+                }
+                Stepper(title, value: .constant(0), in: 0...1).labelsHidden()
+            }
+            .fixedSize()
+            .hidden()
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { needed[field] = $0 }
         }
     }
 

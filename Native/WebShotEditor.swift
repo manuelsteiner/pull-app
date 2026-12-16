@@ -57,7 +57,7 @@ struct WebShotEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PullForm {
                 if let kind { WebRecordKindPicker(kind: kind) }
                 if let error { Text(error).foregroundStyle(Palette.crema) }
                 Section("Recipe") {
@@ -96,8 +96,6 @@ struct WebShotEditor: View {
             }
             .disabled(saving)
             .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden)
-            .background(Palette.background)
             .navigationTitle(shot == nil ? "Add espresso" : "Edit shot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
