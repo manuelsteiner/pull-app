@@ -24,14 +24,12 @@ struct BrewControls: View {
     #if os(watchOS)
     @Environment(\.isLuminanceReduced) private var dimmed
     private let metricSize: CGFloat = 46
-    @State private var editingDose = false
     @State private var doseTapArea: CGRect = .null
-    @State private var choosingMark = false
     #else
     private let dimmed = false
     private let metricSize: CGFloat = 86
-    @State private var editingSetup = false
     #endif
+    @State private var editingSetup = false
     @State private var doneShownAt: Date?
     @State private var confirming: Command?
 
@@ -121,20 +119,20 @@ struct BrewControls: View {
             .onChange(of: brew.screen) { previous, screen in
                 if screen == .done { doneShownAt = .now }
                 if screen == .ready { doneShownAt = nil }
-                #if os(watchOS)
-                if screen != .ready { editingDose = false }
-                #endif
+                if screen != .ready { editingSetup = false }
                 if previous == .armed, screen == .ready, brew.message != nil { BrewHaptics.play(.warning) }
             }
             .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
                 Button(confirmTitle) { if let confirming { perform(confirming) } }
                 Button("Cancel", role: .cancel) {}
             }
-            #if os(iOS)
             .sheet(isPresented: $editingSetup) {
+                #if os(iOS)
                 BrewSetupSheet(brew: brew)
+                #else
+                BrewWatchSetupSheet(brew: brew, credential: credential, beanID: bean?.id)
+                #endif
             }
-            #endif
     }
 
     private struct DefaultsRequest: Equatable {
@@ -218,15 +216,9 @@ struct BrewControls: View {
         let content = WatchReadyCarousel {
             card(bean)
         } dots: {
-            if beans.count > 1 && !editingDose { dots }
+            if beans.count > 1 { dots }
         }
-        if editingDose {
-            content.focusable()
-                .focusEffectDisabled()
-                .digitalCrownRotation(detent: Binding(get: { brew.setup.doseDg ?? 150 }, set: { brew.setup.doseDg = $0 }),
-                                      from: 30, through: 1000, by: 1,
-                                      isContinuous: false, isHapticFeedbackEnabled: true)
-        } else if beans.count > 1 && visit.active && !dimmed {
+        if beans.count > 1 && visit.active && !dimmed && !editingSetup {
             content.focusable()
                 .focusEffectDisabled()
                 .digitalCrownRotation(detent: Binding(get: { index }, set: { select($0) }),
@@ -277,9 +269,6 @@ struct BrewControls: View {
             Button(action: editDose) {
                 PullReadyTargetSlot(showsBag: false) { EmptyView() } grams: {
                     PullMetric(value: dose, unit: "g", size: metricSize + 4)
-                        #if os(watchOS)
-                        .foregroundStyle(editingDose ? Palette.straw : Palette.text)
-                        #endif
                 }
             }
             .buttonStyle(.plain)
@@ -292,7 +281,7 @@ struct BrewControls: View {
             #endif
             .disabled(!visit.active || dimmed || shown?.id != bean?.id)
             .accessibilityLabel("Dose \(dose) grams")
-            .accessibilityHint("Change the dose")
+            .accessibilityHint("Change the dose, water, brewer and recipe")
             Text(waterLine(setup))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(Palette.muted)
@@ -302,10 +291,6 @@ struct BrewControls: View {
             if let line = setupLine(setup) {
                 Text(line).font(.caption2.monospacedDigit()).foregroundStyle(Palette.muted)
                     .lineLimit(1).minimumScaleFactor(0.8)
-            }
-            #else
-            if editingDose {
-                Text("Turn the Crown").font(.caption2).foregroundStyle(Palette.straw)
             }
             #endif
         }
@@ -332,11 +317,9 @@ struct BrewControls: View {
     private func editDose() {
         guard visit.active, !dimmed, brew.screen == .ready else { return }
         #if os(watchOS)
-        editingDose.toggle()
         WKInterfaceDevice.current().play(.click)
-        #else
-        editingSetup = true
         #endif
+        editingSetup = true
     }
 
     #if os(iOS)
@@ -375,19 +358,34 @@ struct BrewControls: View {
                 chip(brew.recipe?.name ?? (brew.setup.recipeText?.isEmpty == false ? "Recipe" : "No recipe"))
             }
             .accessibilityLabel("Recipe")
+            // Start on first pour, one tap from the ready screen (it was only in Next brew).
+            Button {
+                brew.startOnPour.toggle()
+            } label: {
+                chip("First pour", systemImage: brew.startOnPour ? "checkmark" : nil, on: brew.startOnPour)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Start on first pour")
+            .accessibilityValue(brew.startOnPour ? "On" : "Off")
+            .accessibilityHint("Hold to arm: the clock starts when the weight rises past 2 g")
         }
         .disabled(!visit.active || brew.busy)
+        .sensoryFeedback(.selection, trigger: brew.startOnPour)
     }
 
-    private func chip(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .overlay { Capsule().strokeBorder(Palette.line, lineWidth: 1) }
-            .foregroundStyle(Palette.text)
-            .contentShape(Capsule())
+    private func chip(_ text: String, systemImage: String? = nil, on: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            if let systemImage { Image(systemName: systemImage).font(.caption2.weight(.semibold)) }
+            Text(text)
+        }
+        .font(.footnote)
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .background { if on { Capsule().fill(Palette.straw.opacity(0.16)) } }
+        .overlay { Capsule().strokeBorder(on ? Palette.straw : Palette.line, lineWidth: 1) }
+        .foregroundStyle(Palette.text)
+        .contentShape(Capsule())
     }
     #endif
 
@@ -451,7 +449,9 @@ struct BrewControls: View {
         controls(.stop, enabled: canStop, idleLabel: "Hold to stop") {
             VStack(spacing: 4) {
                 Spacer(minLength: 0)
+                #if os(iOS)
                 Text("BREW").font(.caption2).tracking(1.3).foregroundStyle(Palette.muted)
+                #endif
                 clock
                 weightLine
                 stepLines
@@ -496,23 +496,35 @@ struct BrewControls: View {
         #endif
     }
 
-    /// "123.4 g / 250 g · 1:8.2": the scale now, the water target, the ratio so far.
+    /// "123.4 g / 250 g · 1:8.2": the scale now, the water target, the ratio
+    /// so far. A scale lost mid-brew says so in amber, its last weight muted,
+    /// while it reconnects by itself (the clock keeps going).
     private var weightLine: some View {
         let weight = brew.run?.weightDg
         let target = brew.waterTargetG
         let dose = brew.run.flatMap { _ in brew.setup.doseDg }
+        let lost = brew.scaleLost
         return VStack(spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(weight.map { "\(brewGrams($0)) g" } ?? (brew.scale.connected ? "0.0 g" : "No scale"))
+                Text(weight.map { "\(brewGrams($0)) g" } ?? (brew.scale.connected || lost ? "0.0 g" : "No scale"))
                     .font(.system(size: metricSize * 0.36).monospacedDigit())
-                    .foregroundStyle(dimmed ? Palette.muted : Palette.straw)
+                    .foregroundStyle(dimmed || lost ? Palette.muted : Palette.straw)
                 if let target {
                     Text("/ \(brewWater(Int(target * 10))) g")
                         .font(.system(size: metricSize * 0.24).monospacedDigit())
                         .foregroundStyle(Palette.muted)
                 }
             }
-            if let weight, let ratio = brewRatio(waterDg: max(weight, 0), doseDg: dose), weight > 0 {
+            if lost {
+                Label("Scale lost, reconnecting", systemImage: "exclamationmark.triangle")
+                    #if os(iOS)
+                    .font(.subheadline.weight(.medium))
+                    #else
+                    .font(.caption2)
+                    #endif
+                    .foregroundStyle(Palette.amber)
+                    .accessibilityLabel("Scale lost. Reconnecting; the clock keeps going.")
+            } else if let weight, let ratio = brewRatio(waterDg: max(weight, 0), doseDg: dose), weight > 0 {
                 Text(brewRatioText(ratio)).font(.caption2.monospacedDigit()).foregroundStyle(Palette.muted)
             }
         }
@@ -528,23 +540,46 @@ struct BrewControls: View {
                 let elapsed = brew.run?.elapsed(at: timeline.date) ?? 0
                 let current = BrewCue.current(cues, elapsed: elapsed)
                 let next = (current.map { $0 + 1 } ?? 0)
-                VStack(spacing: 2) {
+                VStack(spacing: Self.stepGap) {
+                    // The step is the instruction: it wraps (or shrinks) rather than cut off.
                     if let current {
-                        Text(brew.cueText(current))
-                            .font(.footnote.weight(.medium))
+                        let text = brew.cueText(current)
+                        Text(text)
+                            .font(text.count > Self.longStep ? Self.longStepFont : Self.currentStepFont)
                             .foregroundStyle(dimmed ? Palette.muted : Palette.text)
+                            .lineLimit(4)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if cues.indices.contains(next) {
                         Text("\(brewClock(cues[next].atS * 10)) \(brew.cueText(next))")
-                            .font(.caption2.monospacedDigit())
+                            .font(Self.nextStepFont)
                             .foregroundStyle(Palette.muted)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.75)
                     }
                 }
-                .lineLimit(2)
-                .padding(.top, 6)
+                .padding(.top, Self.stepTop)
             }
         }
     }
+
+    #if os(watchOS)
+    private static let currentStepFont = Font.footnote.weight(.medium)
+    /// A long step drops a size so it fits in its lines.
+    private static let longStepFont = Font.caption2.weight(.medium)
+    private static let longStep = 70
+    private static let nextStepFont = Font.caption2.monospacedDigit()
+    private static let stepGap: CGFloat = 1
+    private static let stepTop: CGFloat = 2
+    #else
+    /// The phone lies on the counter: the steps read from a step away.
+    private static let currentStepFont = Font.title2.weight(.semibold)
+    private static let longStepFont = Font.title3.weight(.semibold)
+    private static let longStep = 90
+    private static let nextStepFont = Font.title3.monospacedDigit()
+    private static let stepGap: CGFloat = 6
+    private static let stepTop: CGFloat = 12
+    #endif
 
     #if os(iOS)
     private var liveCurve: some View {
@@ -574,12 +609,13 @@ struct BrewControls: View {
         let title = command == .start ? holdLabel : command == .stop ? "Hold to stop" : "Hold to cancel"
         #if os(watchOS)
         let tap: (() -> Void)? = command == .start && visit.active && !dimmed ? { editDose() } : nil
-        let swipe: ((CGSize) -> Void)? = command == .start && beans.count > 1 && !editingDose
+        let swipe: ((CGSize) -> Void)? = command == .start && beans.count > 1 && !editingSetup
             ? { select(index + ($0.width < 0 ? 1 : -1)) } : nil
         return HoldSurface(
             stopping: stopping, fullScreen: true, enabled: enabled, action: { perform(command) },
             tapExcludedArea: tap, selectBySwipe: swipe,
-            tappedArea: tap == nil ? .null : doseTapArea, selectionID: bean?.id
+            tappedArea: tap == nil ? .null : doseTapArea, selectionID: bean?.id,
+            completionHaptic: command != .stop
         ) { holding in
             VStack(spacing: 0) {
                 layout
@@ -587,7 +623,8 @@ struct BrewControls: View {
                     Color.clear
                     if enabled {
                         Button {
-                            WKInterfaceDevice.current().play(stopping ? .stop : .start)
+                            // The stop plays the melodic done itself (BrewController.stop).
+                            if command != .stop { WKInterfaceDevice.current().play(stopping ? .stop : .start) }
                             perform(command)
                         } label: {
                             Text(holding ? title : idleLabel).font(.footnote.weight(.medium))
@@ -646,24 +683,59 @@ struct BrewControls: View {
     }
 }
 
-/// The done screen for a brew (design/components.md "Brew done"): the time
-/// big (m:ss), the details, the saved row, the curve strip with its time
-/// axis and pours, a rating and note on the phone, and a visible Done. No
-/// countdown: a brew's done screen waits for you.
+/// The done screen for a brew (design/components.md "Brew done"), paced
+/// like a finished shot: the time big (m:ss, truncated like the scale),
+/// "250 g water · 15.0 g in · 1:16.7" with the bean on its own line, the
+/// saved row, the curve replaying from the left, and the countdown dripper
+/// back to ready after the shot's timeout (`Done.end`). Any touch stops the
+/// countdown and shows Done. A brew the scale saw no pour for asks first.
 struct BrewFinished: View {
     let brew: BrewController
     let metricSize: CGFloat
     let shownAt: Date
     var dimmed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var noteFocused: Bool
+    /// A touch on the screen: the result waits for Done.
+    @State private var interacted = false
+    @State private var settled = false
+
+    private var countsDown: Bool {
+        !interacted && !brew.finishedUnpoured && !brew.storageFailed && brew.saveStatus != .queued(retryNeeded: true)
+    }
+
+    private struct Countdown: Equatable {
+        let shownAt: Date
+        let counts: Bool
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: Date.now.timeIntervalSince(shownAt) > 6 || dimmed)) { timeline in
-            let t = dimmed ? 10 : timeline.date.timeIntervalSince(shownAt)
+        TimelineView(.animation(minimumInterval: nil, paused: settled || dimmed)) { timeline in
+            let t = dimmed || settled ? Done.end + 1 : timeline.date.timeIntervalSince(shownAt)
             content(t)
         }
-        .sensoryFeedback(.success, trigger: brew.saveStatus == .saved(withoutCurve: false) || brew.saveStatus == .saved(withoutCurve: true))
+        .simultaneousGesture(TapGesture().onEnded { interacted = true })
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in interacted = true })
+        .task(id: shownAt) {
+            settled = false
+            let left = Done.end + 0.3 - Date.now.timeIntervalSince(shownAt)
+            if left > 0 { do { try await Task.sleep(for: .seconds(left)) } catch { return } }
+            settled = true
+        }
+        // Back to ready when the dripper has drained, as a shot goes back to Pull.
+        .task(id: Countdown(shownAt: shownAt, counts: countsDown)) {
+            guard countsDown else { return }
+            let left = Done.end - Date.now.timeIntervalSince(shownAt)
+            if left > 0 { do { try await Task.sleep(for: .seconds(left)) } catch { return } }
+            if countsDown { brew.acknowledge() }
+        }
+        #if os(iOS)
+        .sensoryFeedback(.success, trigger: saved)
+        #endif
+    }
+
+    private var saved: Bool {
+        if case .saved = brew.saveStatus { return true }
+        return false
     }
 
     private func content(_ t: Double) -> some View {
@@ -673,62 +745,77 @@ struct BrewFinished: View {
         let facts = BrewFacts(samples: samples, stopDs: duration)
         return GeometryReader { geo in ScrollView {
             VStack(spacing: 0) {
-                Spacer(minLength: 24)
+                Spacer(minLength: Self.top)
                 Text(brewClock(duration))
                     .font(.system(size: metricSize).monospacedDigit())
                     .tracking(-metricSize * 0.02)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
                     .accessibilityLabel("Brew time \(brewClock(duration))")
-                Text(details)
-                    .font(.system(size: Done.detailsSize))
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(2)
-                    .padding(.horizontal, 12)
-                    .padding(.top, Done.detailsGap)
-                    .rise(t, at: 0.3, reduceMotion: reduceMotion)
+                VStack(spacing: 1) {
+                    if !summary.isEmpty {
+                        Text(summary).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    if let bean = brew.finishedBeanName, !bean.isEmpty {
+                        Text(bean).lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
+                    }
+                }
+                .font(.system(size: Done.detailsSize))
+                .foregroundStyle(Palette.muted)
+                .padding(.horizontal, 8)
+                .padding(.top, Done.detailsGap)
+                .rise(t, at: 0.3, reduceMotion: reduceMotion)
                 savedRow(t)
                     .frame(height: Done.savedLine)
                     .padding(.top, Done.savedGap)
                     .rise(t, at: 0.5, reduceMotion: reduceMotion)
                 if let sub = status.sub {
                     Text(sub).font(.system(size: Done.subSize)).foregroundStyle(Palette.dim)
-                        .lineLimit(2).padding(.top, 4)
+                        .lineLimit(2).minimumScaleFactor(0.8).padding(.top, 2).padding(.horizontal, 8)
                 }
-                if samples.count > 1 {
+                if samples.count > 1, !brew.finishedUnpoured {
                     BrewCurveStrip(samples: samples, pours: facts.pours, marks: finished?.marks ?? [], endDs: duration,
                                    reveal: reduceMotion ? 1 : Done.linear(t, from: 0.5, over: 2.4),
-                                   weightStroke: Done.weightStroke)
-                        .frame(width: Done.strip.width, height: Done.strip.height + 17)
-                        .padding(.top, Done.stripGap)
+                                   weightStroke: Done.weightStroke, showsAxis: Self.axis, flowStroke: Done.flowStroke)
+                        .frame(width: Done.strip.width, height: Done.strip.height + (Self.axis ? 17 : 0))
+                        .padding(.top, Self.stripGap)
                         .environment(\.pullAccent, dimmed ? Palette.muted : Palette.straw)
                 }
-                #if os(iOS)
-                rating
-                    .padding(.top, 24)
-                    .rise(t, at: 0.8, reduceMotion: reduceMotion)
-                #endif
-                Spacer(minLength: 16)
-                actions
-                    .padding(.bottom, 12)
+                Spacer(minLength: 8)
+                actions(t)
+                    .padding(.bottom, Self.bottom)
             }
             .frame(maxWidth: .infinity, minHeight: geo.size.height)
         }
         .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollDismissesKeyboard(.interactively)
+        #if os(watchOS)
+        // The whole screen, as for a finished shot; the top inset clears the clock.
+        .ignoresSafeArea()
+        #endif
     }
 
-    /// "250 g water · 15.0 g in · 1:16.7, Kiamba Ridge".
-    private var details: String {
+    #if os(watchOS)
+    // The watch fits it on one screen: no time axis (the time is above), tighter gaps.
+    private static let top: CGFloat = 34
+    private static let bottom: CGFloat = 2
+    private static let axis = false
+    private static let stripGap: CGFloat = 6
+    #else
+    private static let top: CGFloat = 24
+    private static let bottom: CGFloat = 12
+    private static let axis = true
+    private static let stripGap = Done.stripGap
+    #endif
+
+    /// "250 g water · 15.0 g in · 1:16.7"; the bean goes on the next line.
+    private var summary: String {
         guard let brew = brew.finished else { return "" }
         var parts: [String] = []
         if let water = brew.waterDg { parts.append("\(brewWater(water)) g water") }
         if let dose = brew.doseDg { parts.append("\(brewGrams(dose)) g in") }
         if let ratio = brewRatio(waterDg: brew.waterDg, doseDg: brew.doseDg) { parts.append(brewRatioText(ratio)) }
-        var line = parts.joined(separator: " · ")
-        if let name = self.brew.finishedBeanName, !name.isEmpty { line += line.isEmpty ? name : ", \(name)" }
-        return line
+        return parts.joined(separator: " · ")
     }
 
     private var status: PullDoneStatus {
@@ -737,14 +824,23 @@ struct BrewFinished: View {
         #else
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "this iPad" : "this phone"
         #endif
+        if brew.finishedUnpoured {
+            #if os(watchOS)
+            return PullDoneStatus(text: "No pour on the scale")
+            #else
+            return PullDoneStatus(text: "No pour on the scale", sub: "Save it anyway, or discard it")
+            #endif
+        }
+        let restarted = brew.finishedScaleRestarted ? "The scale restarted; its weight was carried over" : nil
         if brew.storageFailed { return PullDoneStatus(text: "Couldn’t save the brew on \(device)") }
         switch brew.saveStatus {
         case .queued(retryNeeded: true):
-            return PullDoneStatus(check: .local, text: "Saved on \(device)", sub: "Syncs when the server is back")
+            return PullDoneStatus(check: .local, text: "Saved on \(device)", sub: restarted ?? "Syncs when the server is back")
         case .queued(retryNeeded: false), nil:
-            return PullDoneStatus(check: .local, text: "Saving")
+            return PullDoneStatus(check: .local, text: "Saving", sub: restarted)
         case .saved(let withoutCurve):
-            return PullDoneStatus(check: .server, text: "Saved", sub: withoutCurve ? "Pull Web did not take the curve" : nil)
+            return PullDoneStatus(check: .server, text: "Saved",
+                                  sub: withoutCurve ? "Pull Web did not take the curve" : restarted)
         }
     }
 
@@ -761,78 +857,99 @@ struct BrewFinished: View {
             }
             Text(status.text)
                 .font(.system(size: Done.savedSize))
-                .foregroundStyle(status.check == .server ? Palette.green : Palette.muted)
+                .foregroundStyle(status.check == .server ? Palette.green
+                                 : brew.finishedUnpoured ? Palette.amber : Palette.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
         .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4), value: status)
     }
 
-    #if os(iOS)
-    @State private var ratingError: String?
-
-    private var rating: some View {
-        VStack(spacing: 10) {
-            PullDropRating(rating: Binding(get: { brew.finishedRating }, set: { value in
-                Task {
-                    do { try await brew.rate(value); ratingError = nil }
-                    catch { ratingError = PullWebError.message(error) }
-                }
-            }))
-            TextField("Note", text: Binding(get: { brew.finishedNote }, set: { brew.finishedNote = $0 }), axis: .vertical)
-                .lineLimit(1...4)
-                .focused($noteFocused)
-                .font(.subheadline)
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.cardBorder) }
-                .frame(maxWidth: 320)
-            if let ratingError {
-                Text(ratingError).font(.footnote).foregroundStyle(Palette.amber)
+    @ViewBuilder private func actions(_ t: Double) -> some View {
+        if brew.finishedUnpoured {
+            HStack(spacing: 8) {
+                Button("Discard", role: .destructive, action: brew.discardUnpoured).pullGlassButton()
+                Button("Save", action: brew.keepUnpoured).pullGlassButton()
             }
-        }
-        .padding(.horizontal, 20)
-    }
-    #endif
-
-    @ViewBuilder private var actions: some View {
-        VStack(spacing: 8) {
-            if brew.storageFailed {
+            .disabled(dimmed)
+        } else if brew.storageFailed {
+            VStack(spacing: 6) {
                 Button("Retry saving", action: brew.save).pullGlassButton()
+                doneButton
             }
-            Button("Done") {
-                #if os(iOS)
-                noteFocused = false
-                #endif
-                brew.acknowledge()
+        } else if countsDown {
+            Button(action: brew.acknowledge) {
+                BrewCountdownGlyph(drained: Done.easeIn.at(t, from: 1.2, over: 1.2),
+                                   unwound: Done.linear(t, from: 2.4, over: Done.outlineEnd - 2.4))
+                    .frame(width: Done.drop.width * 1.15, height: Done.drop.height)
+                    .padding(8)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to Brew")
+            .rise(t, at: 1.1, reduceMotion: reduceMotion)
+            .opacity(dimmed ? 0 : 1)
+            .disabled(dimmed)
+        } else {
+            doneButton
+        }
+    }
+
+    private var doneButton: some View {
+        Button("Done", action: brew.acknowledge)
             .pullGlassButton()
             .disabled(dimmed)
             #if os(iOS)
             .keyboardShortcut(.defaultAction)
             #endif
+    }
+}
+
+/// The brew done screen's countdown: the dripper's outline unwinds and its
+/// drop drains first, as the countdown drop does for a shot.
+struct BrewCountdownGlyph: View {
+    /// 0...1 drained.
+    let drained: Double
+    /// 0...1 unwound.
+    let unwound: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let box = BrewDripper.viewBox
+            let scale = min(geo.size.width / box.width, geo.size.height / box.height)
+            let transform = CGAffineTransform(scaleX: scale, y: scale)
+            let stroke = StrokeStyle(lineWidth: 5 * scale, lineCap: .round, lineJoin: .round)
+            ZStack {
+                Path(BrewDripper.outline).applying(transform).stroke(Palette.track, style: stroke)
+                Path(BrewDripper.outline).applying(transform).trim(from: 0, to: 1 - unwound)
+                    .stroke(Palette.muted, style: stroke)
+                    .opacity(unwound < 1 ? 1 : 0)
+                Path(BrewDripper.drop).applying(transform).fill(Palette.straw)
+                    .opacity(1 - drained)
+            }
+            .frame(width: box.width * scale, height: box.height * scale)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .accessibilityHidden(true)
     }
 }
 
 #if os(iOS)
-/// The next brew's numbers: a tap on the grams on the ready screen.
+/// The next brew's numbers: a tap on the grams on the ready screen. Coffee,
+/// water and temperature take the keyboard (decimal pad) or the steppers.
 struct BrewSetupSheet: View {
     let brew: BrewController
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var typing: Field?
+
+    private enum Field { case dose, water, temperature, grind }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Stepper(value: dose, in: 3...100, step: 0.1) {
-                        LabeledContent("Coffee", value: "\(brewGrams(brew.setup.doseDg ?? 150)) g")
-                    }
-                    Stepper(value: water, in: 20...2000, step: 1) {
-                        LabeledContent("Water", value: "\(brewWater(brew.setup.waterDg ?? 2500)) g")
-                    }
+                    numberRow("Coffee", value: dose, range: 3...100, step: 0.1, digits: 1, unit: "g", field: .dose)
+                    numberRow("Water", value: water, range: 20...2000, step: 1, digits: 0...1, unit: "g", field: .water)
                     LabeledContent("Ratio", value: brew.setup.ratio.map(brewRatioText) ?? "—")
                         .foregroundStyle(Palette.muted)
                 } footer: {
@@ -840,10 +957,9 @@ struct BrewSetupSheet: View {
                 }
                 Section {
                     TextField("Grind", text: Binding(get: { brew.setup.grind ?? "" }, set: { brew.setup.grind = $0 }))
-                    Stepper(value: temperature, in: 60...100, step: 0.5) {
-                        LabeledContent("Water temperature",
-                                       value: brew.setup.waterTempC.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) °C" } ?? "—")
-                    }
+                        .focused($typing, equals: .grind)
+                    numberRow("Water temperature", value: temperature, range: 60...100, step: 0.5, digits: 0...1,
+                              unit: "°C", field: .temperature)
                 }
                 Section {
                     Toggle("Start on first pour", isOn: Binding(get: { brew.startOnPour }, set: { brew.startOnPour = $0 }))
@@ -854,11 +970,47 @@ struct BrewSetupSheet: View {
             .navigationTitle("Next brew")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        typing = nil
+                        dismiss()
+                    }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { typing = nil }
+                }
             }
         }
         .presentationDetents([.medium, .large])
         .sensoryFeedback(.selection, trigger: brew.setup.doseDg)
+    }
+
+    /// A number typed on the decimal pad (taken when the field loses focus)
+    /// with a stepper beside it for small changes.
+    private func numberRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double,
+                           digits: ClosedRange<Int>, unit: String, field: Field) -> some View {
+        let clamped = Binding<Double>(get: { value.wrappedValue },
+                                      set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) })
+        return HStack(spacing: 8) {
+            Text(title)
+            Spacer(minLength: 4)
+            TextField(title, value: clamped, format: .number.precision(.fractionLength(digits)).grouping(.never))
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .focused($typing, equals: field)
+                .frame(maxWidth: 90)
+                .accessibilityLabel("\(title) in \(unit == "g" ? "grams" : "degrees")")
+            Text(unit).foregroundStyle(Palette.muted)
+            Stepper(title, value: clamped, in: range, step: step)
+                .labelsHidden()
+        }
+    }
+
+    private func numberRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double,
+                           digits: Int, unit: String, field: Field) -> some View {
+        numberRow(title, value: value, range: range, step: step, digits: digits...digits, unit: unit, field: field)
     }
 
     private var dose: Binding<Double> {
@@ -873,6 +1025,222 @@ struct BrewSetupSheet: View {
 
     private var temperature: Binding<Double> {
         Binding(get: { brew.setup.waterTempC ?? 94 }, set: { brew.setup.waterTempC = $0 })
+    }
+}
+#endif
+
+#if os(watchOS)
+/// The watch's Next brew menu, from a tap on the grams: dose and water on
+/// the Crown, the brewer and the recipe (switching is common), and Start
+/// on first pour (per device).
+struct BrewWatchSetupSheet: View {
+    let brew: BrewController
+    let credential: PullWebCredential?
+    let beanID: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                NavigationLink {
+                    BrewCrownValue(title: "Coffee", unit: "g", range: 30...1000, step: 1, text: brewGrams,
+                                   value: Binding(get: { brew.setup.doseDg ?? 150 }, set: { brew.setup.doseDg = $0 }))
+                } label: {
+                    row("Coffee", brew.setup.doseDg.map { "\(brewGrams($0)) g" } ?? "—")
+                }
+                NavigationLink {
+                    BrewCrownValue(title: "Water", unit: "g", range: 200...20000, step: 10, text: brewWater,
+                                   value: Binding(get: { brew.setup.waterDg ?? 2500 }, set: { brew.setup.waterDg = $0 }))
+                } label: {
+                    row("Water", brew.setup.waterDg.map { "\(brewWater($0)) g" + (brew.setup.ratio.map { " · " + brewRatioText($0) } ?? "") } ?? "—")
+                }
+                NavigationLink {
+                    BrewChoiceList(title: "Brewer", options: brewers, selected: brew.setup.brewerID, none: nil) { id in
+                        if let brewer = brew.brewers.first(where: { $0.id == id }) {
+                            brew.pinBrewer(brewer, credential: credential, beanID: beanID)
+                        }
+                    }
+                } label: {
+                    row("Brewer", brew.brewer?.name ?? BrewMethod.label(brew.setup.method) ?? "None")
+                }
+                NavigationLink {
+                    BrewChoiceList(title: "Recipe", options: recipes, selected: brew.setup.recipeID, none: "No recipe") { id in
+                        brew.pickRecipe(brew.recipes.first { $0.id == id })
+                    }
+                } label: {
+                    row("Recipe", brew.recipe?.name ?? (brew.setup.recipeText?.isEmpty == false ? "Recipe" : "No recipe"))
+                }
+                Toggle(isOn: Binding(get: { brew.startOnPour }, set: { brew.startOnPour = $0 })) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Start on first pour")
+                        Text("The clock starts with the pour").font(.caption2).foregroundStyle(Palette.muted)
+                    }
+                }
+                .tint(Palette.straw)
+            }
+            .navigationTitle("Next brew")
+        }
+    }
+
+    private var brewers: [(id: String, name: String)] {
+        brew.brewers.filter { $0.archivedAt == nil || $0.id == brew.setup.brewerID }.map { ($0.id, $0.name) }
+    }
+
+    private var recipes: [(id: String, name: String)] {
+        brew.recipes.filter { $0.archivedAt == nil || $0.id == brew.setup.recipeID }.map { ($0.id, $0.name) }
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.caption2).foregroundStyle(Palette.muted)
+            Text(value).lineLimit(2).minimumScaleFactor(0.8)
+        }
+    }
+}
+
+/// One number on the Crown, big, in Straw.
+private struct BrewCrownValue: View {
+    let title: String
+    let unit: String
+    let range: ClosedRange<Int>
+    let step: Int
+    let text: (Int) -> String
+    @Binding var value: Int
+
+    var body: some View {
+        VStack(spacing: 4) {
+            PullMetric(value: text(value), unit: unit, size: 44)
+                .foregroundStyle(Palette.straw)
+            Text("Turn the Crown").font(.caption2).foregroundStyle(Palette.muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .focusable()
+        .focusEffectDisabled()
+        .digitalCrownRotation(detent: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { value = $0 }),
+                              from: range.lowerBound, through: range.upperBound, by: step,
+                              isContinuous: false, isHapticFeedbackEnabled: true)
+        .navigationTitle(title)
+        .accessibilityElement()
+        .accessibilityLabel(title)
+        .accessibilityValue("\(text(value)) \(unit == "g" ? "grams" : unit)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(value + step, range.upperBound)
+            case .decrement: value = max(value - step, range.lowerBound)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// Pick one (or none): a tap picks and goes back.
+private struct BrewChoiceList: View {
+    let title: String
+    let options: [(id: String, name: String)]
+    let selected: String?
+    /// "No recipe": a row that clears the choice; nil when it can't be cleared.
+    let none: String?
+    let pick: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            if let none {
+                choice(none, id: nil)
+            }
+            ForEach(options, id: \.id) { option in
+                choice(option.name, id: option.id)
+            }
+            if options.isEmpty {
+                Text("Add \(title.lowercased())s in Pull Web").font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+        .navigationTitle(title)
+    }
+
+    private func choice(_ name: String, id: String?) -> some View {
+        Button {
+            pick(id)
+            dismiss()
+        } label: {
+            HStack {
+                Text(name).lineLimit(2)
+                Spacer(minLength: 4)
+                if id == selected { Image(systemName: "checkmark").foregroundStyle(Palette.straw) }
+            }
+        }
+    }
+}
+#endif
+
+#if os(watchOS)
+/// A brew running on the iPhone, mirrored: the time (counted here from its
+/// start), the weight in Straw against the target, the step due now and the
+/// next. Read only: the phone holds the scale and stops the brew. Step
+/// changes buzz here too.
+struct BrewMirrorScreen: View {
+    let mirror: BrewMirror
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Spacer(minLength: 0)
+            Text("ON IPHONE").font(.caption2).tracking(1.3).foregroundStyle(Palette.muted)
+            TimelineView(.periodic(from: mirror.startedAt, by: 1)) { timeline in
+                Text(brewTimer(timeline.date.timeIntervalSince(mirror.startedAt)))
+                    .font(.system(size: 46).monospacedDigit())
+                    .tracking(-0.9)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(dimmed ? Palette.muted : Palette.text)
+                    .accessibilityLabel("Elapsed time")
+            }
+            weight
+            if mirror.scaleLost {
+                Label("Scale lost, reconnecting", systemImage: "exclamationmark.triangle")
+                    .font(.caption2).foregroundStyle(Palette.amber)
+            }
+            if let step = mirror.step {
+                Text(step)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(dimmed ? Palette.muted : Palette.text)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            }
+            if let next = mirror.next {
+                Text(next).font(.caption2.monospacedDigit()).foregroundStyle(Palette.muted)
+                    .lineLimit(2).minimumScaleFactor(0.75)
+            }
+            Spacer(minLength: 0)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.background)
+        .toolbarVisibility(.hidden, for: .navigationBar)
+        .onChange(of: mirror.step) { _, step in
+            if step != nil, scenePhase == .active { WKInterfaceDevice.current().play(.notification) }
+        }
+        .accessibilityIdentifier("brew-mirror")
+    }
+
+    @ViewBuilder private var weight: some View {
+        if mirror.scale {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(mirror.weightDg.map { "\(brewGrams($0)) g" } ?? "0.0 g")
+                    .font(.system(size: 17).monospacedDigit())
+                    .foregroundStyle(dimmed || mirror.scaleLost || !mirror.weightFresh() ? Palette.muted : Palette.straw)
+                if let target = mirror.targetDg {
+                    Text("/ \(brewWater(target)) g").font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.muted)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        } else {
+            Text("No scale: time only").font(.caption2).foregroundStyle(Palette.muted)
+        }
     }
 }
 #endif
