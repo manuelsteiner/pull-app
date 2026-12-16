@@ -58,6 +58,17 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   leading on plain glass. A tap toggles. The Crown and swipes keep changing beans. The two
   devices mirror each other's mode (the later change wins), but a running
   brew or shot keeps its own mode on screen.
+- **Same layout.** Both ready screens share one layout, so switching swaps
+  only what has to change: the status, the bean's name and origin, the
+  big grams (Pull's target, Brew's dose), the lines under them and the
+  dots sit at the same y with the same type. Every row has a fixed,
+  reserved height, so a status that fades or a line that comes and goes
+  never moves the card. On the phone and iPad that is `PhoneReadyLayout`
+  and `PhoneReadyCard`: the status in a 32 pt slot (icons, then the text
+  line, where Brew's problem also sits), two 14 pt lines under the grams,
+  a 30 pt row under the dots (Brew's chips, Pull's "Ready"), and the hold
+  pill with the 22 pt line under it reserved in Pull too. On the watch see
+  watchos.md "Ready layout".
 - **Glyph.** Pull is the drop. Brew is a dripper drawn like it, with a
   filled drop beneath: outline `M10 12 H54 L40 40 H24 Z`, drop
   `M32 47 C32 47 25.5 55.5 25.5 60 a6.5 6.5 0 0 0 13 0 C38.5 55.5 32 47

@@ -99,8 +99,9 @@ Cap the full-screen states at `.xxLarge`.
 One `NavigationStack` with Pull (ready) as its root. No tabs and no
 vertical paging: the Digital Crown belongs to the bean on the ready screen.
 
-- Toolbar, top leading: **Machine** (the machine icon). Clean is inside it,
-  as the Cleaning row, the way the hub's system center has it.
+- Toolbar, top leading: **Settings** (the gear). Machine settings and
+  Clean are inside it, Clean as the Cleaning row, the way the hub's
+  system center has it.
 - Tap the bean name: the bean list. Tap the target: the Target screen.
 - The running shot, done, flush and the cleaning screens take over the
   whole screen, from anywhere in the app, as on the phone.
@@ -122,10 +123,53 @@ vertical paging: the Digital Crown belongs to the bean on the ready screen.
   the watch keeps.
 - Wrist down (Always On), both toolbar buttons go grey alike: the gear
   and the mode glyph in Muted, the mode button's wash gone.
-- The ready screen's status row hangs below the toolbar's buttons, at the
-  header's bottom edge; centred in the header it sat under the clock.
+- The ready screen's status row sits below the toolbar's buttons, never
+  in the clock's row (see "Ready layout").
 - No launch animation. A watch app is opened for seconds at a time, and
   2.8 s of logo would be most of that.
+
+## Ready layout
+
+Pull's and Brew's ready screens share one layout (`WatchReadyLayout`:
+`WatchReadyHeader`, `WatchReadyCarousel`, `WatchReadyCard`, and
+`PullReadyStatus`), so the mode button swaps only what has to change: the
+status, the bean name, the origin, the big grams, the line under them and
+the dots sit at the same y in both modes, dimmed or not. Pull moved down
+to where Brew sat, which gives the status more air above the name.
+
+From the top:
+
+- **Toolbar clearance**: the clock and the two buttons. Nothing of the
+  screen shares their row.
+- **Status slot**, reserved whether anything shows: one row of issue
+  icons (Pull's ShotStopper, scale and server), then one line of
+  `caption2` text in amber (Pull's issue label, which fades; Brew's
+  problem, such as "Bluetooth LE is unavailable"). The text may shrink to
+  70 % and uses the width less 12 pt a side. Its coming and going never
+  moves the card.
+- **Card**, centred between the status and the action line: the name
+  (`headline` medium) and origin (`caption2`, Muted), each one line,
+  reserved; the grams (the target in Pull, the dose in Brew), 132 pt wide;
+  one line under them (Pull's "ShotStopper at 36 g" or "Ready", Brew's
+  "250 g water · 1:16.7"), reserved.
+- **Dots**, then the action line (hold label or context) at the bottom.
+
+Sizes by screen height, so the 40 mm watch shows the whole screen instead
+of pushing the status under the clock and the action line off the bottom:
+
+| Screen | Clearance | Icons | Status | Grams box | Grams | Line | Dot gap |
+|---|---|---|---|---|---|---|---|
+| ≥ 240 pt (45, 46, 49 mm) | 30 | 15 | 30 | 66 | 50 pt | 14 | 10 |
+| 215–239 pt (41, 42, 44 mm) | 27 | 14 | 28 | 54 | 44 pt | 13 | 8 |
+| < 215 pt (40 mm) | 24 | 13 | 26 | 44 | 38 pt | 12 | 6 |
+
+Pull's standby screen keeps the same header; its temperature is 4 pt
+under the grams.
+
+To check, `-BrewSnapshot ready` (Brew) and `-BrewSnapshot ready
+-BrewSnapshotVariant pull` (Pull; La Palma has a 36 g target), with
+`-BrewSnapshotDimmed` for the wrist down, at the same size: the rows
+must match pixel for pixel.
 
 ## Screens
 
