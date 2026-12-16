@@ -468,19 +468,34 @@ is built:
   slot (`PullBluetoothVisit`), like the ShotStopper and the Micra. It
   remembers the last scale and otherwise takes the strongest one found in
   1.5 s.
-- **The start.** Hold to brew tares and starts the scale's timer. Armed
-  ("Start on first pour"): tare, skip readings until one is near zero,
+- **The start.** Hold to brew resets the scale's timer (0:00), then tares
+  and starts it 150 ms later. Armed ("Start on first pour"): reset, tare,
+  skip readings until one is near zero,
   start when the net weight passes 2 g and still rises at about 0.8 g/s
   over the last quarter and half second, backdated to the last reading
   near zero. A jump over 100 g, or 30 g within a third of a second, is a
   vessel set down: tare again. Two minutes without a pour disarm. The
   scale's own timer button is followed too: a timer that just started
   starts the brew, one stopped on the scale stops it; our own commands are
-  ignored for 1.5 s.
+  ignored for 1.5 s (the reset too). A brew the scale's button started
+  takes its time from the scale's frozen timer; any other brew stopped on
+  the scale is stopped at the first reading whose timer held still (the
+  watch reports a stop only after 0.5 s of stillness). Brew times are
+  truncated like the scale's display (29.7 s reads 0:29).
+- **Scale lost mid-brew.** The clock keeps going and the scale reconnects
+  by itself; the running screen (phone, iPad, watch) and the Live Activity
+  say "Scale lost, reconnecting". The first reading after the reconnect
+  decides: about 0 g (under 2 g) after at least 5 g means the scale was
+  power-cycled and tared itself, so the last weight is carried over as an
+  offset (the done screen says so); anything else is a dropout in reach,
+  which keeps the tare.
 - **The record.** A wall-clock start, readings as `[t_ds, w_dg]`, gaps over
   2.5 intervals counted as missing (`samples_total`), at most 6000 sent
-  (every k-th, the last kept). Water is the net weight at the stop, or the
-  most it reached if the brewer came off first. The outbox is its own type
+  (every k-th, the last kept). With a scale, water is what it measured:
+  the net weight at the stop, or the most it reached if the brewer came off
+  first, never the target. If the net weight never passed 2 g, the done
+  screen asks Discard or Save instead of saving (saved, it has no water).
+  Without a scale, the water entered. The outbox is its own type
   and directory (`OwnedBrew`, Application Support/OwnedBrews) so queued
   shots keep decoding; a 409 (the id is a shot) drops the entry.
 - **Recipes.** Free text; a line starting with m:ss is a cue, "to N g" its
@@ -488,12 +503,39 @@ is built:
   show and buzz as they come due. No step editor.
 - **Carry-over.** `GET /brews/defaults?bean_id&brewer_id` on every bag
   change, brewer change and after each brew; the brewer picked on the chip
-  is remembered and sent.
+  is remembered and sent. The server's water is the last brew's measured
+  water, so it is not the next target: the recipe's `water_dg` when a
+  recipe is set, else the target last used with that brewer on this device
+  (`brewWaterTarget.<brewer>` in UserDefaults), else the server's rounded
+  to the gram, else 250 g. No API change.
+- **The done screen** paces like a shot's: the curve replays (weight and
+  flow), then the countdown dripper returns to ready at 7.1 s unless the
+  screen was touched. No rating or note: they go on the brew's page. One
+  done cue: `.success` on the watch, `success.wav` (ambient, follows the
+  silent switch) plus a medium impact on the iPhone and iPad.
+- **Steps on the phone:** a Core Haptics pattern (three strong taps and a
+  buzz); "Sound for brew steps" in Settings (off by default) adds
+  `resolved.wav`.
+- **The watch mirrors a phone brew** (`BrewMirror` over WatchConnectivity:
+  `sendMessage` once a second while reachable, the application context at
+  start, each step, scale loss and the end). The watch shows "ON IPHONE",
+  the time from the phone's start, the weight and the step, read only,
+  until the phone ends it or goes quiet for five minutes.
 - **The watch.** A self-care `WKExtendedRuntimeSession` while armed or
   running (`WKBackgroundModes`), the mode mirrored through the application
-  context (the context is now merged on both sides).
-- **Not verified here:** anything with a real scale, a real brew upload
-  (staging needs a paired device), the watch on a wrist.
+  context (the context is now merged on both sides). Tested on a wrist (16
+  Dec 2026): a 4:45 brew kept every reading and the step buzzes with the
+  wrist down. A tap on the grams opens Next brew (dose, water, brewer,
+  recipe, Start on first pour).
+- **Debug snapshots:** `-BrewSnapshot ready|armed|running|done`, with
+  `-BrewSnapshotVariant unpoured|lost|mirror` and, on iOS,
+  `-BrewSnapshotDark` and `-BrewSnapshotActivity` (starts a brew Live
+  Activity 1:22 in; pull down Notification Center to see the card).
+- **Tested by the owner (16 Dec 2026)** on an iPhone 15 Pro, iPad Pro M4
+  and Apple Watch Ultra 2 with a Themis Ultra; the fixes above came from
+  that test. Still to check by hand: the reset before tare on the real
+  scale, the power-cycle offset, the Live Activity on the Lock Screen and
+  in Always On, and the watch mirror.
 
 ## Left out on purpose
 
@@ -514,7 +556,9 @@ is built:
   one place a running shot needs to be seen with the app closed. The Watch
   is no longer left out: see "watchOS" (30 Nov 2026), with complications
   for the pick and the last shot.
-- **Sound.** The hub decides on sound; the phone stays silent.
+- **Sound.** The hub decides on sound; the phone stays silent, except the
+  hub's own save sound when a shot or brew finishes and the optional brew
+  step sound.
 - **Sleep, power-off and the wake bottom lines** ("Updated to x.y.z", low
   battery). They belong to the hub; iOS suspends the app without ceremony.
 

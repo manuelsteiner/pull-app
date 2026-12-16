@@ -110,18 +110,32 @@ vertical paging: the Digital Crown belongs to the bean on the ready screen.
   from received samples, with gaps left open. Machine controls are labelled
   **Pull Web cloud** and require a paired Watch and a fresh idle-machine read.
 - Toolbar, top trailing: the **mode glyph** (the drop for Pull, the
-  dripper for Brew). A tap toggles; it mirrors the phone. It hides with the
-  bar while a shot or brew is on screen (README.md "Modes").
+  dripper for Brew), drawn as paths in set colours (the template assets
+  came out as an empty tinted circle on the watch). A tap toggles; it
+  mirrors the phone. It hides with the bar while a shot or brew is on
+  screen (README.md "Modes").
+- The ready screen's status row hangs below the toolbar's buttons, at the
+  header's bottom edge; centred in the header it sat under the clock.
 - No launch animation. A watch app is opened for seconds at a time, and
   2.8 s of logo would be most of that.
 
 ## Screens
 
 Brew mode's screens follow Pull's on the watch: ready (the bag, the dose
-big, "250 g water · 1:16.7"; a tap on the dose hands the Crown to it at
-0.1 g per detent, a second tap gives it back to the beans), armed, running
-(m:ss, the weight in Straw, the recipe step), done (the time, details,
-saved row, curve strip, Done; the rating and note stay on the phone).
+big, "250 g water · 1:16.7"; a tap on the dose opens **Next brew**: Coffee
+and Water on the Crown, 0.1 g and 1 g per detent, Brewer and Recipe to pick
+or clear, and Start on first pour), armed, running (m:ss, the weight in
+Straw, the recipe step wrapping to four lines), done (the time, the
+summary, the bean, saved row, the curve replaying, the countdown dripper
+back to ready, as on the phone). A brew stopped by hand plays one sound,
+`.success`.
+
+A brew running on the **iPhone** shows on the watch too, "ON IPHONE" over
+the time, the weight in Straw and the step (`BrewMirror`, over
+WatchConnectivity: a message each second while reachable, the context at
+the start, at each step and at the end). It is read only; step changes
+buzz. It goes away when the phone ends the brew or stops sending for five
+minutes.
 During a brew a self-care extended runtime session keeps the app running
 with the wrist down, so the scale keeps reporting and the step haptics
 play; the start is a wall-clock time and gaps in the readings are counted.

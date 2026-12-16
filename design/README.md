@@ -36,7 +36,9 @@ is left out, open questions).
   is empty and nothing moves except the breathing hint.
 - Hold to start, never tap: the pill on the iPhone and iPad (the drop draws
   itself while you hold), the hub's hold-anywhere fill on the watch.
-- Haptics for events you'd want to feel with your eyes on the cup; no sound.
+- Haptics for events you'd want to feel with your eyes on the cup; sound
+  only for a finished shot or brew (the hub's save sound, silent switch
+  respected) and, if turned on, brew steps.
 
 ## Modes
 
@@ -64,23 +66,32 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
 - **Carousel.** Brew shows filter, omni and untyped bags; Pull espresso,
   omni and untyped. Brew counts a bag as opened by its brews and starts at
   the bag brewed last; the order is the same outward-from-the-middle rule.
-- **Ready.** The bag, the dose big (a tap edits it: a sheet on the phone,
-  the Crown at 0.1 g per detent on the watch), water and ratio under it,
-  grind and temperature; on the phone a brewer chip and a recipe chip.
-  "Hold to brew" tares the scale and starts its timer; with "Start on
-  first pour" on it says "Hold to arm": the scale tares and the clock
-  starts when the weight passes 2 g and still rises. Without a scale the
-  brew is a clock ("No scale: time only").
+- **Ready.** The bag, the dose big (a tap edits it: a sheet on the phone
+  where coffee, water and temperature take the decimal pad or a stepper;
+  on the watch a Next brew menu with dose and water on the Crown, brewer,
+  recipe and Start on first pour), water and ratio under it, grind and
+  temperature; on the phone a brewer chip, a recipe chip and a "First
+  pour" chip (Straw outline when on). "Hold to brew" resets the scale's
+  timer to 0:00, then tares and starts it; with "Start on first pour" on
+  it says "Hold to arm": reset, tare, and the clock starts when the weight
+  passes 2 g and still rises. Without a scale the brew is a clock ("No
+  scale: time only"). The water target carries over from the recipe, else
+  from this brewer's last target on this device, never from a measured
+  water.
 - **Running.** The time big (m:ss, a timer: it never shows tenths), the
   weight smaller under it in Straw with the water target, the ratio so
-  far, the recipe step due now and the next one with its time. A tap on
-  the clock marks bloom, first drip, press or drawdown. The live curve sits
-  where the done strip will be. Hold to stop. The screen stays awake.
-- **Done.** The time big, "250 g water · 15.0 g in · 1:16.7, Bean", the
-  saved row as for shots, the curve strip to scale in time with the pours
-  shaded and the taps as hairlines, a rating and a note on the phone, and a
-  visible Done. No countdown and no difference morph: a brew's result
-  waits for you.
+  far, the recipe step due now and the next one with its time (bigger on
+  the phone and iPad, wrapping on the watch). A tap on the clock marks
+  bloom, first drip, press or drawdown. The live curve (weight and flow)
+  sits where the done strip will be. A lost scale shows in amber while it
+  reconnects. Hold to stop. The screen stays awake. A brew running on the
+  iPhone is mirrored on the watch.
+- **Done.** The time big (truncated like the scale's display), "250 g
+  water · 15.0 g in · 1:16.7" with the bean on its own line, the saved row
+  as for shots, the curve replaying (weight and flow), and the countdown
+  dripper back to ready after the shot's timeout unless touched. No rating
+  or note (later, on the record). With a scale and no pour: Discard | Save.
+  The finished shot puts its bean on its own line too.
 - **Brews tab.** Shots became Brews: one list with All · Pull · Brew. Shot
   rows keep the drop; brew rows get the dripper and read `3:22 · 250 g ·
   1:16.7`.

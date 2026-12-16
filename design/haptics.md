@@ -45,11 +45,16 @@ func pillFilled() { fillTap.impactOccurred() }
 | Event | iPhone | Watch | Why |
 |---|---|---|---|
 | A brew starts (hold filled, the first pour of an armed brew, the scale's own button) | Medium impact | `.start` | The clock runs. An armed start comes while you pour, eyes on the kettle |
-| A brew stops | Medium impact | `.stop` | |
-| A recipe step comes due (not the one at 0:00) | Heavy impact | `.notification` | "Pour to 150 g now", felt with both hands busy |
+| A brew stops (the hold, or the scale's own button) | Medium impact and the hub's `success.wav` | `.success` only (the hold plays no `.stop` of its own) | One cue for the end: the melodic chime the watch plays for a finished shot |
+| A recipe step comes due (not the one at 0:00) | Core Haptics: three strong taps and a short buzz; optional `resolved.wav` ("Sound for brew steps" in Settings, off by default) | `.notification` | "Pour to 150 g now": the phone lies on the counter, so one impact was too faint |
 | A mark (bloom, first drip, press, drawdown) | Selection | `.click` | |
-| The server stored the brew (check turns green) | Success | `.success` | As for shots |
+| The server stored the brew (check turns green) | Success | none (the stop already chimed) | As for shots |
 | An armed brew gave up (no pour in two minutes, the scale went away) | Warning | `.failure` | Nothing was recorded |
+
+The brew and shot done sounds on the iPhone and iPad are the hub's
+`success.wav`, played ambient so they follow the silent switch. This is
+the one exception to "no sound" for Brew, as it already was for shots
+this phone records (OwnedPullControls `playCue`).
 
 ## No haptic
 

@@ -511,13 +511,31 @@ can match this; otherwise draw it.
 ## Brew done
 
 The brew's done screen uses the shot's sizes (`Done` in
-`PullFinishedShot.swift`): the time big as m:ss, the details line
-("250 g water · 15.0 g in · 1:16.7, Kiamba Ridge"), the saved row, then the
-curve strip, to scale in time (0:00 at the left, the stop at the right, a
-tick each minute) with the pours shaded in Straw at 14 % and the taps as
-dotted hairlines. On the phone the rating drops and a note field follow;
-they go with the record (into the outbox while it waits, else a PATCH).
-A visible Done goes back to ready: no countdown, no difference morph.
+`PullFinishedShot.swift`) and paces like a finished shot: the time big as
+m:ss (truncated, as the scale shows it), "250 g water · 15.0 g in · 1:16.7"
+with the bean on its own line under it, the saved row, then the curve
+strip replaying from the left over 2.4 s: weight in Straw, flow (g/s,
+smoothed over ±1 s like the brew page) as a thinner Straw line at 55 % on
+its own scale (at least 4 g/s high), the pours shaded at 14 % and the taps
+as dotted hairlines; on the phone a time axis under it (0:00, a tick each
+minute, the stop), on the watch none, so the screen fits. At the bottom
+the countdown dripper (its drop drains, then the outline unwinds) goes
+back to ready at `Done.end` (7.1 s), as a shot does. Any tap or drag on the
+screen stops it and shows Done instead; a failed save shows Retry and Done.
+No rating, no note: they happen later on the brew's page, as for shots.
+
+**No pour.** With a scale on and the net weight never past 2 g, the
+record isn't saved by itself: "No pour on the scale" in amber, no curve,
+and Discard | Save. Saved, it carries no water.
+
+**Running.** The step due now in Title 2 semibold (Title 3 when long) and
+the next one in Title 3 on the iPhone and iPad (the phone lies on the
+counter); on the watch footnote, caption 2 when long, wrapping to four
+lines. A scale lost mid-brew shows its last weight muted and "Scale lost,
+reconnecting" in amber where the ratio was; the clock keeps going. If the
+scale comes back reading about 0 g after at least 5 g, it restarted and
+tared itself: the last weight is carried over as an offset, and the done
+screen says so.
 
 ## Brew page
 
@@ -565,6 +583,13 @@ Trailing: the seconds, 15 medium tabular, then " s" regular `Muted`.
 Straw drop instead of the drop, "Brew", the weight over the water target
 ("191.2 / 250 g"), the recipe step due now as a third line, and the clock
 running to 60 minutes. A shot's activity is unchanged.
+
+As built (Dec 2026): 20 × 16 insets with a 30 pt glyph column; the timer
+is the system's `Text(timerInterval:)` sized by a hidden "00:00", never
+`fixedSize` (that left the card and the island without a timer). The
+dimmed (Always On) card turns secondary and keeps the system timer. The
+watch's Smart Stack uses the `.small` family: glyph and timer on one
+line, the weight, the step, leading-aligned.
 
 The breathing drop in the mockup can't be built in WidgetKit; see
 [motion.md](motion.md#live-activity-and-dynamic-island). The activity ends
