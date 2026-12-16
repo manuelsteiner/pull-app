@@ -3,7 +3,9 @@ import SwiftUI
 
 /// Brew's screens without a scale or a server, for screenshots: launch
 /// with `-BrewSnapshot ready|armed|running|done` (add `-BrewSnapshotDark`
-/// on iOS for the dark appearance).
+/// on iOS for the dark appearance). `-BrewSnapshotVariant unpoured` (done:
+/// the scale saw no pour), `lost` (running: the scale went away) or, on the
+/// watch, `mirror` (a brew running on the iPhone).
 struct BrewScreenSnapshot: View {
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
@@ -17,7 +19,15 @@ struct BrewScreenSnapshot: View {
         }
     }
 
+    static var variant: String? {
+        guard let index = arguments.firstIndex(of: "-BrewSnapshotVariant"), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
     @State private var brew = BrewController()
+    #if os(iOS)
+    @State private var activity = PullLiveActivity()
+    #endif
     @State private var observer = ShotStopperObserver()
     @State private var staged = false
 
@@ -25,6 +35,9 @@ struct BrewScreenSnapshot: View {
         Group {
             if staged {
                 #if os(watchOS)
+                if Self.variant == "mirror" {
+                    NavigationStack { BrewMirrorScreen(mirror: Self.mirror) }
+                } else {
                 NavigationStack {
                     BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.beans,
                                  openSettings: {})
@@ -33,6 +46,7 @@ struct BrewScreenSnapshot: View {
                                 Button {} label: { PullModeGlyph(mode: .brew, size: 18) }
                             }
                         }
+                }
                 }
                 #else
                 VStack(spacing: 0) {
@@ -53,10 +67,33 @@ struct BrewScreenSnapshot: View {
             }
         }
         .onAppear {
-            brew.debugStage(Self.requested ?? .ready)
+            brew.debugStage(Self.requested ?? .ready, variant: Self.variant)
+            #if os(iOS)
+            // `-BrewSnapshotActivity`: a brew's Live Activity, 1:22 in, to check
+            // the Lock Screen card and the Dynamic Island's timer.
+            if Self.arguments.contains("-BrewSnapshotActivity") {
+                Task {
+                    // Live Activities start only from an active app.
+                    try? await Task.sleep(for: .seconds(1.5))
+                    await activity.removeOrphans()
+                    activity.beginBrew(startedAt: .now.addingTimeInterval(-82), waterTargetGrams: 250, brewer: "V60",
+                                       step: "Pour to 250 g")
+                    try? await Task.sleep(for: .seconds(2.5))
+                    activity.brewSample(weightDecigrams: 1912, step: "Pour to 250 g", force: true)
+                    print("Brew snapshot activity: \(activity.debugDescription)")
+                }
+            }
+            #endif
             staged = true
         }
     }
+
+    #if os(watchOS)
+    static let mirror = BrewMirror(
+        phase: .running, startedAt: .now.addingTimeInterval(-82), sentAt: .now, weightDg: 1912, targetDg: 2500, doseDg: 150,
+        step: "Pour to 250 g in slow circles, then swirl so the bed lies flat (drawdown 2:30 to 3:00)",
+        next: "1:45 Stir, then let it draw down", bean: "Kiamba Ridge")
+    #endif
 
     /// Nowhere: the lists and defaults fail fast, the staged setup stays.
     static let credential = PullWebCredential(origin: URL(string: "http://127.0.0.1:9")!, deviceID: "debug", token: "debug")

@@ -9,6 +9,13 @@ final class PullLiveActivity {
     private var update: Task<Void, Never>?
     private var checkedForOrphans = false
 
+    #if DEBUG
+    var debugDescription: String {
+        "enabled \(ActivityAuthorizationInfo().areActivitiesEnabled), state \(UIApplication.shared.applicationState.rawValue), " +
+            "activity \(activity.map { "\($0.activityState)" } ?? "none"), all \(Activity<PullActivityAttributes>.activities.count)"
+    }
+    #endif
+
     func removeOrphans() async {
         guard !checkedForOrphans else { return }
         checkedForOrphans = true
