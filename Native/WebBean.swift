@@ -54,7 +54,14 @@ struct WebBean: Codable, Identifiable {
     var freeze: Freeze?
     var url: String?
     var note: String?
+    /// What's left of the bag (Pull Web, 16 Dec 2026): grams (nil without a
+    /// bag size), shot and brew counts by how the bag is used, and the hub's
+    /// own line for it ("112 g left · about 6 shots or 7 brews", "" when
+    /// there's nothing to say). Older hubs send only `shots_left`.
+    var gramsLeft: Double?
     var shotsLeft: Int?
+    var brewsLeft: Int?
+    var leftText: String?
     /// The bag's latest shot (0.1 s), as the hub gets it; null without one.
     var lastShotDs: Int?
     var photos: [Artwork]?
@@ -87,6 +94,15 @@ struct WebBean: Codable, Identifiable {
     var cupScore: Double?
 
     var artwork: Artwork? { cutout ?? cover }
+
+    /// The "Left" line: the hub's text when it sends one (nil when empty),
+    /// else grams, else an older hub's shot estimate.
+    var leftLine: String? {
+        if let leftText { return leftText.isEmpty ? nil : leftText }
+        if let gramsLeft { return "\(Int(gramsLeft)) g left" }
+        if let shotsLeft { return "About \(shotsLeft) shots" }
+        return nil
+    }
     var subtitle: String {
         [roaster?.name, originLine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }

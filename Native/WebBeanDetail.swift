@@ -230,7 +230,7 @@ struct WebBeanDetail: View {
                 }
                 .disabled(detail == nil || library.credential == nil)
             }
-            if let left = bean.shotsLeft { LabeledContent("Shots left", value: "About \(left)") }
+            if let left = bean.leftLine { LabeledContent("Left", value: left) }
             if let url = shopURL(bean) {
                 LabeledContent("Shop") {
                     Link(destination: url) {

@@ -133,6 +133,14 @@ struct CheckBeanDetails {
         precondition(parsed["price"] as? Double == 23.9 && parsed["cup_score"] as? Double == 88)
         precondition(WebBeanDetailsDraft.decimal("23,90", places: 2, range: 0...1000) == 23.9)
 
+        // What's left: the hub's line wins, "" hides the row, older hubs fall back.
+        precondition(old.leftLine == nil)
+        let left = try decode(#"{"id": "a", "name": "A", "grams_left": 112.4, "shots_left": 6, "brews_left": 7, "left_text": "112 g left · about 6 shots or 7 brews"}"#)
+        precondition(left.leftLine == "112 g left · about 6 shots or 7 brews" && left.gramsLeft == 112.4 && left.brewsLeft == 7)
+        precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": null, "shots_left": null, "brews_left": null, "left_text": ""}"#).leftLine == nil)
+        precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": 124.0, "shots_left": 6}"#).leftLine == "124 g left")
+        precondition(try! decode(#"{"id": "a", "name": "A", "shots_left": 8}"#).leftLine == "About 8 shots")
+
         print("Bean details passed: old and new keys, origin fallback, clearing, flavour chips, limits.")
     }
 }
