@@ -90,9 +90,9 @@ struct PullBrewersSettings: View {
 
     private func link(_ brewer: WebBrewer) -> some View {
         NavigationLink {
-            PullBrewerEditor(library: library, session: session, brewer: brewer) { _ in
-                Task { await load() }
-            }
+            // The list reads again when it is back on screen (`.task`):
+            // reloading now could take this row, and the page, away.
+            PullBrewerEditor(library: library, session: session, brewer: brewer) { _ in }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(brewer.name)
@@ -315,9 +315,9 @@ struct PullRecipesSettings: View {
 
     private func link(_ recipe: WebRecipe) -> some View {
         NavigationLink {
-            PullRecipeEditor(library: library, session: session, recipe: recipe) { _ in
-                Task { await load() }
-            }
+            // The list reads again when it is back on screen (`.task`):
+            // reloading now could take this row, and the page, away.
+            PullRecipeEditor(library: library, session: session, recipe: recipe) { _ in }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(recipe.name)
