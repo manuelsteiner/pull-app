@@ -4,10 +4,12 @@ import SwiftUI
 /// Brew's screens without a scale or a server, for screenshots: launch
 /// with `-BrewSnapshot ready|armed|running|done` (add `-BrewSnapshotDark`
 /// on iOS for the dark appearance). `-BrewSnapshotVariant unpoured` (done:
-/// the scale saw no pour), `lost` (running: the scale went away) or, on the
-/// watch, `mirror` (a brew running on the iPhone) or `pull` (Pull's ready
-/// screen, for the toolbar). `-BrewSnapshotDimmed` on the watch: as with
-/// the wrist down (isLuminanceReduced).
+/// the scale saw no pour), `lost` (running: the scale went away), `pull`
+/// (Pull's ready screen, to line it up with Brew's, and on the watch for
+/// the toolbar; La Palma has a
+/// 36 g target) or, on the watch, `mirror` (a brew running on the
+/// iPhone). `-BrewSnapshotDimmed` on the watch: as with the wrist
+/// down (isLuminanceReduced).
 struct BrewScreenSnapshot: View {
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
@@ -61,14 +63,18 @@ struct BrewScreenSnapshot: View {
                 .environment(\.isLuminanceReduced, Self.dimmed)
                 #else
                 VStack(spacing: 0) {
-                    Picker("Mode", selection: .constant(PullMode.brew)) {
+                    Picker("Mode", selection: .constant(Self.variant == "pull" ? PullMode.pull : .brew)) {
                         ForEach(PullMode.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 200)
                     .padding(.top, 6)
                     .opacity(brew.busy ? 0 : 1)
-                    BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.beans)
+                    if Self.variant == "pull" {
+                        OwnedPullControls(observer: observer, credential: Self.credential, beans: Self.beans)
+                    } else {
+                        BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.beans)
+                    }
                 }
                 .environment(\.colorScheme, Self.arguments.contains("-BrewSnapshotDark") ? .dark : .light)
                 .background(Palette.background.ignoresSafeArea())
@@ -115,7 +121,7 @@ struct BrewScreenSnapshot: View {
         let json = """
         [{"id": "filterbag000001", "name": "Kiamba Ridge", "origin": "Kenya, washed", "roasting_type": "filter",
           "brews": 3, "last_brewed_at": 1795150000},
-         {"id": "omnibag00000001", "name": "La Palma", "origin": "Colombia, honey", "roasting_type": "omni", "brews": 0}]
+         {"id": "omnibag00000001", "name": "La Palma", "origin": "Colombia, honey", "roasting_type": "omni", "brews": 0, "target_g": 36}]
         """
         return (try? decoder.decode([WebBean].self, from: Data(json.utf8))) ?? []
     }()

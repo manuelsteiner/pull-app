@@ -307,7 +307,7 @@ struct OwnedPullControls: View {
                 VStack(spacing: 0) {
                     #if os(watchOS)
                     if openSettings != nil {
-                        WatchReadyHeader { EmptyView() } status: { statusRow }
+                        WatchReadyHeader { statusRow }
                     }
                     #endif
                     if case let .standby(current) = micraStatus {
@@ -674,16 +674,23 @@ struct OwnedPullControls: View {
         }
     }
 
+    /// Under the ready header (WatchReadyLayout), smaller on the smaller watches.
+    #if os(watchOS)
+    private var standbyMetricSize: CGFloat { WatchReadyLayout.metrics.gramsSize - 4 }
+    #else
+    private var standbyMetricSize: CGFloat { metricSize }
+    #endif
+
     private func standbyScreen(current: Double?) -> some View {
         let enabled = canWake
         let label = wakeRequest != nil ? "Waking Micra…" : wakeMessage ?? (enabled ? "Hold to wake" : "Wake unavailable")
         let content = VStack(spacing: 5) {
             #if os(iOS)
-            statusRow.frame(height: 32)
+            statusRow.frame(height: PhoneReadyLayout.statusHeight, alignment: .top)
             #endif
             Spacer(minLength: 0)
             PullPromptMark(outline: Palette.muted, height: bagSize < 40 ? 31 : 48)
-            if let current { PullMetric(value: shotTime(current, digits: 0), unit: "°C", size: metricSize) }
+            if let current { PullMetric(value: shotTime(current, digits: 0), unit: "°C", size: standbyMetricSize) }
             Text("Micra in standby").font(.footnote).foregroundStyle(Palette.muted)
             Spacer(minLength: 0)
         }
@@ -801,19 +808,23 @@ struct OwnedPullControls: View {
 
     private var readyScreen: some View {
         controls(.start, enabled: canStart, idleLabel: "Move paddle or hold to start") {
+            #if os(watchOS)
+            // The same layout as Brew's ready screen (WatchReadyLayout); the
+            // header sits above, shared with the standby screen.
+            carousel
+            #else
+            // The same rows as Brew's ready screen (PhoneReadyLayout): "Ready"
+            // takes the chips' row, so it no longer moves the card either.
             VStack(spacing: 3) {
-                #if os(iOS)
-                statusRow.frame(height: 32)
-                #endif
+                statusRow.frame(height: PhoneReadyLayout.statusHeight, alignment: .top)
                 Spacer(minLength: 0)
                 carousel
-                #if os(watchOS)
-                Spacer(minLength: WatchReadyLayout.actionGap)
-                #else
-                micraReadyLine
+                ZStack { micraReadyLine }
+                    .frame(height: PhoneReadyLayout.extrasHeight)
+                    .padding(.top, PhoneReadyLayout.extrasTop)
                 Spacer(minLength: 0)
-                #endif
             }
+            #endif
         }
         .accessibilityIdentifier("pull-ready")
         .task(id: BagPresentation(entry: bagVisit, dragging: beanPaging)) {
@@ -904,33 +915,29 @@ struct OwnedPullControls: View {
 
     private var beanCard: some View { card(bean) }
 
-    private func card(_ bean: WebBean?) -> some View {
-        VStack(spacing: 3) {
-            #if os(watchOS)
-            PullReadyBeanTitle(name: bean?.name ?? "Pull", origin: bean?.origin,
-                               nameFont: .headline.weight(.medium), descriptionFont: .caption2,
-                               muted: Palette.muted)
-            #else
-            PullReadyBeanTitle(name: bean?.name ?? "Pull", origin: bean?.origin,
-                               nameFont: .headline.weight(.medium), descriptionFont: .subheadline,
-                               muted: Palette.muted)
-            #endif
-            let target = bean?.targetG.flatMap { (10...200).contains($0) ? $0 : nil }
-            let bag = readyArtwork(for: bean)
-            Button(action: tapReadyTarget) {
-                PullReadyTargetSlot(showsBag: bag != nil && bag?.fadeID == nil) {
-                    if let bag { Image(uiImage: bag.image).resizable().scaledToFit() }
-                } grams: {
-                    PullMetric(value: target.map(String.init) ?? "—", unit: "g", size: metricSize + 4)
-                        .foregroundStyle(observer.manualMode == true ? Palette.muted : Palette.text)
-                }
+    private func readyTarget(_ bean: WebBean?) -> Int? {
+        bean?.targetG.flatMap { (10...200).contains($0) ? $0 : nil }
+    }
+
+    /// The target, or the bag over it; a tap shows the target or arms a manual pull.
+    private func targetButton(_ bean: WebBean?, size: CGFloat) -> some View {
+        let target = readyTarget(bean)
+        let bag = readyArtwork(for: bean)
+        return Button(action: tapReadyTarget) {
+            PullReadyTargetSlot(showsBag: bag != nil && bag?.fadeID == nil) {
+                if let bag { Image(uiImage: bag.image).resizable().scaledToFit() }
+            } grams: {
+                PullMetric(value: target.map(String.init) ?? "—", unit: "g", size: size)
+                    .foregroundStyle(observer.manualMode == true ? Palette.muted : Palette.text)
             }
-            .buttonStyle(.plain)
-            #if os(watchOS)
-            .frame(width: 132)
-            #else
-            .frame(maxWidth: 240)
-            #endif
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func targetAccessibility(_ button: some View, bean: WebBean?) -> some View {
+        let target = readyTarget(bean)
+        let bag = readyArtwork(for: bean)
+        return button
             .disabled(!visit.active || dimmed || bean?.id != self.bean?.id ||
                       (bag == nil && (!observer.canToggleManual || (target == nil && observer.manualMode != true))))
             .accessibilityLabel(target.map { "Target \($0) grams" } ?? "Target weight")
@@ -938,38 +945,50 @@ struct OwnedPullControls: View {
             .accessibilityHint(bag != nil ? "Show target weight" :
                                 observer.manualMode == true ? "Return to controlled pull" : "Arm manual pull")
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { targetTapArea = $0 }
+    }
+
+    /// "ShotStopper at 36 g" when the Stopper holds another target; on the
+    /// watch, "Ready" for a moment after the Micra heats up.
+    @ViewBuilder private func targetLine(_ bean: WebBean?) -> some View {
+        if let current = observer.targetGrams, current != readyTarget(bean) {
+            Text("ShotStopper at \(current) g")
+                .font(.caption2).foregroundStyle(Palette.muted)
+        } else {
             #if os(watchOS)
-            .padding(.top, 5)
-            #endif
-            ZStack {
-                Color.clear
-                if let current = observer.targetGrams, current != target {
-                    Text("ShotStopper at \(current) g")
-                        .font(.caption2).foregroundStyle(Palette.muted)
-                } else {
-                    #if os(watchOS)
-                    if let readyUntil, readyUntil > .now, micraStatus == .ready {
-                        Text("Ready").font(.caption2).foregroundStyle(green)
-                    }
-                    #endif
-                }
+            if let readyUntil, readyUntil > .now, micraStatus == .ready {
+                Text("Ready").font(.caption2).foregroundStyle(green)
             }
-            .frame(height: bagSize < 40 ? 11 : 14)
-            #if os(iOS)
+            #endif
+        }
+    }
+
+    #if os(watchOS)
+    /// Brew's card with the target in place of the dose (WatchReadyCard).
+    private func card(_ bean: WebBean?) -> some View {
+        WatchReadyCard(name: bean?.name ?? "Pull", origin: bean?.origin) {
+            targetAccessibility(targetButton(bean, size: WatchReadyLayout.metrics.gramsSize)
+                .frame(width: WatchReadyLayout.slotWidth), bean: bean)
+        } line: {
+            targetLine(bean)
+        }
+    }
+    #else
+    /// Brew's card with the target in place of the dose (PhoneReadyCard).
+    private func card(_ bean: WebBean?) -> some View {
+        PhoneReadyCard(name: bean?.name ?? "Pull", origin: bean?.origin) {
+            targetAccessibility(targetButton(bean, size: metricSize + 4).frame(maxWidth: 240), bean: bean)
+        } line: {
+            targetLine(bean)
+        } detail: {
             if let bean {
                 let dose = bean.doseDg.map { "\(String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), Double($0) / 10)) g in" }
                 let grind = bean.lastGrind.flatMap { $0.isEmpty ? nil : "grind \($0)" }
                 let setup = [dose, grind].compactMap { $0 }.joined(separator: " · ")
-                if !setup.isEmpty {
-                    Text(setup).font(.caption2.monospacedDigit()).foregroundStyle(Palette.muted)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                }
+                if !setup.isEmpty { Text(setup) }
             }
-            #endif
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 4)
     }
+    #endif
 
     private func toggleManual() {
         guard visit.active, !dimmed, observer.canToggleManual, let armed = observer.manualMode,
@@ -1056,23 +1075,13 @@ struct OwnedPullControls: View {
         let label = issueLabel(for: issues)
         let showLabel = label != nil && (issuesExpanded || issues.contains(.water))
         return Button(action: announceIssues) {
-            VStack(spacing: 1) {
-                HStack(spacing: 4) {
-                    ForEach(active, id: \.self) { issue in
-                        issueGlyph(issue)
-                    }
+            // Brew's problem line sits in the same text row (PullReadyStatus).
+            PullReadyStatus(text: label ?? lastIssueLabel ?? " ", showsText: showLabel, iconSize: issueIconSize,
+                            fade: reduceMotion || dimmed ? nil : .easeInOut(duration: 0.25)) {
+                ForEach(active, id: \.self) { issue in
+                    issueGlyph(issue)
                 }
-                .frame(height: 15)
-
-                Text(label ?? lastIssueLabel ?? " ")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .opacity(showLabel ? 1 : 0)
-                    .animation(reduceMotion || dimmed ? nil : .easeInOut(duration: 0.25), value: showLabel)
-                    .accessibilityHidden(true)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 32, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1087,11 +1096,17 @@ struct OwnedPullControls: View {
         }
     }
 
+    #if os(watchOS)
+    private var issueIconSize: CGFloat { WatchReadyLayout.metrics.iconSize }
+    #else
+    private let issueIconSize = PhoneReadyLayout.iconSize
+    #endif
+
     private func issueGlyph(_ issue: Issue) -> some View {
         TimelineView(.animation(paused: reduceMotion || dimmed || issueArrivals[issue] == nil)) { context in
             let elapsed = issueArrivals[issue].map { context.date.timeIntervalSince($0) } ?? 3
             Image(issue.icon).resizable().scaledToFit()
-                .frame(width: 15, height: 15)
+                .frame(width: issueIconSize, height: issueIconSize)
                 .opacity(reduceMotion || dimmed ? 1 : Self.issueOpacity(elapsed))
         }
     }
@@ -1368,17 +1383,22 @@ struct OwnedPullControls: View {
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(width: 248, height: 52)
+                        .frame(width: 248, height: PhoneReadyLayout.pillHeight)
                 }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(title)
                 .accessibilityAction { accessibilityBean = displayedBean; accessibilityTarget = displayedTarget; accessibilityCommand = command }
+                if command == .start {
+                    // Brew's line under the pill: the same space, so the card sits alike.
+                    Color.clear.frame(height: PhoneReadyLayout.contextTop + PhoneReadyLayout.contextHeight)
+                        .accessibilityHidden(true)
+                }
             } else if command == .start {
                 ZStack {
                     Color.clear
                     startActionContext.font(.footnote)
                 }
-                .frame(height: 52)
+                .frame(height: PhoneReadyLayout.pillHeight + PhoneReadyLayout.contextTop + PhoneReadyLayout.contextHeight)
             } else {
                 Color.clear.frame(height: 52).accessibilityHidden(true)
             }

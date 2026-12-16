@@ -182,21 +182,24 @@ struct BrewControls: View {
 
     private var readyScreen: some View {
         controls(.start, enabled: canStart, idleLabel: holdLabel) {
-            VStack(spacing: 3) {
-                #if os(iOS)
-                statusRow.frame(height: 32)
-                #else
+            #if os(watchOS)
+            // The same layout as Pull's ready screen (WatchReadyLayout).
+            VStack(spacing: 0) {
                 if openSettings != nil {
-                    WatchReadyHeader { EmptyView() } status: { statusRow }
+                    WatchReadyHeader { statusRow }
                 }
-                #endif
+                carousel
+            }
+            #else
+            // The same rows as Pull's ready screen (PhoneReadyLayout).
+            VStack(spacing: 3) {
+                statusRow.frame(height: PhoneReadyLayout.statusHeight, alignment: .top)
                 Spacer(minLength: 0)
                 carousel
-                #if os(iOS)
-                chips.padding(.top, 10)
-                #endif
+                chips.padding(.top, PhoneReadyLayout.extrasTop)
                 Spacer(minLength: 0)
             }
+            #endif
         }
         #if os(watchOS)
         .offset(y: openSettings == nil ? 0 : -WatchReadyLayout.toolbarDrop)
@@ -255,48 +258,46 @@ struct BrewControls: View {
         .accessibilityLabel("Bean \(index + 1) of \(beans.count)")
     }
 
+    #if os(watchOS)
+    /// Pull's card with the dose in place of the target (WatchReadyCard).
     private func card(_ shown: WebBean?) -> some View {
         let setup = brew.setup
-        let dose = setup.doseDg.map(brewGrams) ?? "—"
-        return VStack(spacing: 3) {
-            #if os(watchOS)
-            PullReadyBeanTitle(name: shown?.name ?? "Brew", origin: shown?.origin,
-                               nameFont: .headline.weight(.medium), descriptionFont: .caption2, muted: Palette.muted)
-            #else
-            PullReadyBeanTitle(name: shown?.name ?? "Brew", origin: shown?.origin,
-                               nameFont: .headline.weight(.medium), descriptionFont: .subheadline, muted: Palette.muted)
-            #endif
-            Button(action: editDose) {
-                PullReadyTargetSlot(showsBag: false) { EmptyView() } grams: {
-                    PullMetric(value: dose, unit: "g", size: metricSize + 4)
-                }
-            }
-            .buttonStyle(.plain)
-            #if os(watchOS)
-            .frame(width: 132)
-            .padding(.top, 5)
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { doseTapArea = $0 }
-            #else
-            .frame(maxWidth: 240)
-            #endif
-            .disabled(!visit.active || dimmed || shown?.id != bean?.id)
-            .accessibilityLabel("Dose \(dose) grams")
-            .accessibilityHint("Change the dose, water, brewer and recipe")
-            Text(waterLine(setup))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(Palette.muted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            #if os(iOS)
-            if let line = setupLine(setup) {
-                Text(line).font(.caption2.monospacedDigit()).foregroundStyle(Palette.muted)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-            }
-            #endif
+        return WatchReadyCard(name: shown?.name ?? "Brew", origin: shown?.origin) {
+            doseButton(shown, setup: setup, size: WatchReadyLayout.metrics.gramsSize)
+                .frame(width: WatchReadyLayout.slotWidth)
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { doseTapArea = $0 }
+        } line: {
+            Text(waterLine(setup)).foregroundStyle(Palette.muted)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 4)
     }
+    #endif
+
+    private func doseButton(_ shown: WebBean?, setup: BrewSetup, size: CGFloat) -> some View {
+        let dose = setup.doseDg.map(brewGrams) ?? "—"
+        return Button(action: editDose) {
+            PullReadyTargetSlot(showsBag: false) { EmptyView() } grams: {
+                PullMetric(value: dose, unit: "g", size: size)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!visit.active || dimmed || shown?.id != bean?.id)
+        .accessibilityLabel("Dose \(dose) grams")
+        .accessibilityHint("Change the dose, water, brewer and recipe")
+    }
+
+    #if os(iOS)
+    /// Pull's card with the dose in place of the target (PhoneReadyCard).
+    private func card(_ shown: WebBean?) -> some View {
+        let setup = brew.setup
+        return PhoneReadyCard(name: shown?.name ?? "Brew", origin: shown?.origin) {
+            doseButton(shown, setup: setup, size: metricSize + 4)
+        } line: {
+            Text(waterLine(setup))
+        } detail: {
+            if let line = setupLine(setup) { Text(line) }
+        }
+    }
+    #endif
 
     /// "250 g water · 1:16.7".
     private func waterLine(_ setup: BrewSetup) -> String {
@@ -396,12 +397,15 @@ struct BrewControls: View {
         } else if brew.serverFailed, credential != nil {
             "Server offline"
         } else { nil }
-        return Text(problem ?? " ")
-            .font(.caption2)
+        #if os(watchOS)
+        // In the status slot's text line, where Pull's issue label sits.
+        let iconSize = WatchReadyLayout.metrics.iconSize
+        #else
+        // In the text line under Pull's issue icons (PhoneReadyLayout).
+        let iconSize = PhoneReadyLayout.iconSize
+        #endif
+        return PullReadyStatus(text: problem ?? " ", showsText: problem != nil, iconSize: iconSize) { EmptyView() }
             .foregroundStyle(Palette.amber)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(maxWidth: .infinity)
             .accessibilityHidden(problem == nil)
     }
 
@@ -660,20 +664,21 @@ struct BrewControls: View {
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .frame(width: 248, height: 52)
+                    .frame(width: 248, height: PhoneReadyLayout.pillHeight)
                 }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(title)
                 .accessibilityAction { confirming = command }
                 if command == .start {
-                    readyContext.font(.caption2).lineLimit(1).frame(height: 18).padding(.top, 4)
+                    readyContext.font(.caption2).lineLimit(1).frame(height: PhoneReadyLayout.contextHeight)
+                        .padding(.top, PhoneReadyLayout.contextTop)
                 }
             } else if command == .start {
                 ZStack {
                     Color.clear
                     readyContext.font(.footnote)
                 }
-                .frame(height: 52 + 22)
+                .frame(height: PhoneReadyLayout.pillHeight + PhoneReadyLayout.contextTop + PhoneReadyLayout.contextHeight)
             } else {
                 Color.clear.frame(height: 52).accessibilityHidden(true)
             }

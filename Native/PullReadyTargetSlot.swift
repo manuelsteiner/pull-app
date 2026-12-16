@@ -36,7 +36,7 @@ struct PullReadyTargetSlot<Bag: View, Grams: View>: View {
         }
         .frame(maxWidth: .infinity)
         #if os(watchOS)
-        .frame(height: 66)
+        .frame(height: WatchReadyLayout.metrics.slotHeight)
         #else
         .frame(height: 126)
         #endif
