@@ -4,6 +4,7 @@ import SwiftUI
 struct PullServerSettings: View {
     let library: PullWebLibrary
     let session: UUID
+    @AppStorage(BrewCueHaptic.soundKey) private var brewStepSound = false
 
     var body: some View {
         Section("Devices") {
@@ -39,6 +40,15 @@ struct PullServerSettings: View {
             } label: {
                 Label("Prep tools", systemImage: "wrench.and.screwdriver")
             }
+        }
+        Section {
+            Toggle(isOn: $brewStepSound) {
+                Label("Sound for brew steps", systemImage: "speaker.wave.2")
+            }
+        } header: {
+            Text("On this device")
+        } footer: {
+            Text("Each recipe step buzzes the phone; this adds a short sound. It follows the silent switch.")
         }
         Section {
             browser("Notifications", "/settings", "notifications", icon: "bell")

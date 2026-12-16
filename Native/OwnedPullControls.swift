@@ -1413,7 +1413,8 @@ struct OwnedPullControls: View {
 }
 
 #if os(iOS)
-@MainActor private final class PullFeedback {
+/// The app's cue sounds (the hub's): ambient, so they follow the silent switch.
+@MainActor final class PullFeedback {
     static let shared = PullFeedback()
     private var player: AVAudioPlayer?
 

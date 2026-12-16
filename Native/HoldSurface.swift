@@ -16,6 +16,9 @@ struct HoldSurface<Label: View>: View {
     var swipeChanged: ((Bool) -> Void)? = nil
     var tappedArea: CGRect = .null
     var selectionID: String? = nil
+    /// The start or stop haptic when the hold completes; off where the
+    /// action plays its own (a brew's stop plays the melodic done).
+    var completionHaptic = true
     @GestureState private var swiping = false
     #endif
     @ViewBuilder let label: (Bool) -> Label
@@ -152,7 +155,7 @@ struct HoldSurface<Label: View>: View {
                 try Task.checkCancellation()
                 #if os(watchOS)
                 guard contact?.claimHold() == true else { return }
-                WKInterfaceDevice.current().play(stopping ? .stop : .start)
+                if completionHaptic { WKInterfaceDevice.current().play(stopping ? .stop : .start) }
                 #endif
                 interrupt()
                 action()

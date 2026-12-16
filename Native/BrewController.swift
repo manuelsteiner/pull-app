@@ -3,6 +3,7 @@ import Observation
 #if os(watchOS)
 import WatchKit
 #else
+import CoreHaptics
 import UIKit
 #endif
 
@@ -39,17 +40,6 @@ final class OwnedBrewOutbox {
         guard let queue else { throw CocoaError(.fileWriteUnknown) }
         try queue.save(.init(origin: credential.origin, deviceID: credential.deviceID, brew: brew))
         latest = (brew.id, .queued(retryNeeded: false))
-    }
-
-    /// Rating and note from the done screen: into the queued brew while it
-    /// waits, else straight to the server.
-    func rate(_ id: String, rating: Int?, note: String, credential: PullWebCredential) async throws {
-        let amended = try queue?.amend(id) { brew in
-            brew.rating = rating
-            brew.note = note
-        } ?? false
-        if amended { return }
-        try await PullWebAPI.rateBrew(credential, id: id, rating: rating, note: note)
     }
 
     func flush(_ credential: PullWebCredential) async {
@@ -122,8 +112,11 @@ final class BrewController {
     /// The record the done screen shows, saved in the outbox.
     private(set) var finished: OwnedBrew?
     private(set) var finishedBeanName: String?
-    private(set) var finishedRating: Int?
-    var finishedNote = ""
+    /// The scale was on and saw no pour: the done screen asks to keep or
+    /// discard the record instead of saving it.
+    private(set) var finishedUnpoured = false
+    /// The scale restarted mid-brew; its weight was carried over.
+    private(set) var finishedScaleRestarted = false
     private(set) var storageFailed = false
     /// "Pour to start" ran out, or the scale went away while armed.
     private(set) var message: String?
@@ -145,11 +138,21 @@ final class BrewController {
     private var runBean: (id: String, name: String)?
     private var runCredential: PullWebCredential?
     private var runSetup = BrewSetup()
+    /// The scale was connected when the brew started: the water is what it
+    /// measured, never the target.
+    private(set) var runUsesScale = false
+    /// The scale's own button started the brew: its timer is the clock.
+    private var runStartedByScale = false
+    /// The scale connection the run's readings came from, to notice a reconnect.
+    private var runConnection: Date?
     private var lastCue: Int?
     private var ownTimerCommandUntil: Date?
     private var ticker: Task<Void, Never>?
     #if os(iOS)
     var liveActivity: PullLiveActivity?
+    /// When the watch was last told the weight (at most once a second).
+    private var mirroredAt = Date.distantPast
+    private var mirroredLost = false
     #else
     private let runtime = BrewRuntime()
     #endif
@@ -223,8 +226,9 @@ final class BrewController {
             let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
             guard !busy, !Task.isCancelled else { return }
             var next = BrewSetup(defaults)
-            // The water stays as set when the server has none to suggest.
-            if next.waterDg == nil { next.waterDg = setup.waterDg ?? 2500 }
+            // The server's water is the last brew's measured water; the target
+            // comes from the recipe, else this brewer's last target here.
+            next.waterDg = carriedWater(next, measured: defaults.waterDg)
             if next.doseDg == nil { next.doseDg = setup.doseDg ?? 150 }
             setup = next
             defaultsFor = key
@@ -234,6 +238,28 @@ final class BrewController {
             if setup.waterDg == nil { setup.waterDg = 2500 }
             if setup.doseDg == nil { setup.doseDg = 150 }
         }
+    }
+
+    /// The water target for the next brew: the recipe's water when a recipe
+    /// is set, else the target last used with this brewer on this device,
+    /// else the server's (a measured value, rounded to the gram), else 250 g.
+    private func carriedWater(_ next: BrewSetup, measured: Int?) -> Int {
+        if let id = next.recipeID, let water = recipes.first(where: { $0.id == id })?.waterDg { return water }
+        if let target = Self.savedTarget(brewerID: next.brewerID) { return target }
+        if let measured, measured > 0 { return Int((Double(measured) / 10).rounded()) * 10 }
+        return setup.waterDg ?? 2500
+    }
+
+    private static func targetKey(_ brewerID: String?) -> String { "brewWaterTarget.\(brewerID ?? "none")" }
+
+    static func savedTarget(brewerID: String?) -> Int? {
+        let value = UserDefaults.standard.integer(forKey: targetKey(brewerID))
+        return value > 0 ? value : nil
+    }
+
+    private static func saveTarget(_ waterDg: Int?, brewerID: String?) {
+        guard let waterDg, waterDg > 0 else { return }
+        UserDefaults.standard.set(waterDg, forKey: targetKey(brewerID))
     }
 
     func pinBrewer(_ brewer: WebBrewer, credential: PullWebCredential?, beanID: String?) {
@@ -292,10 +318,17 @@ final class BrewController {
                 began(at: at)
             }
         case .running:
+            if let since = scale.connectedSince, since != runConnection {
+                // Back after a loss: the next reading says whether the scale
+                // kept its tare or restarted at zero (BrewRun.reading).
+                if runConnection != nil { run.scaleReconnected() }
+                runConnection = since
+            }
             run.reading(grams: reading.grams, at: date)
             self.run = run
             #if os(iOS)
             liveActivity?.brewSample(weightDecigrams: run.weightDg, step: stepLine)
+            if date.timeIntervalSince(mirroredAt) >= 1 { publishMirror(durable: false) }
             #endif
         case .stopped:
             break
@@ -313,14 +346,30 @@ final class BrewController {
             guard screen == .ready || screen == .armed, atMs < 3000, let context = readyContext else { return }
             if screen == .armed { run = nil }
             start(context, at: date.addingTimeInterval(-Double(atMs) / 1000), tare: false)
-        case .stopped:
-            if screen == .running { stop(sendToScale: false) }
+            runStartedByScale = true
+        case let .stopped(atMs, since):
+            guard screen == .running, let startedAt = run?.startedAt else { return }
+            // Its own timer ran the brew: the time it shows is the brew's.
+            // Otherwise the timer stopped at the first reading that held still.
+            let at = runStartedByScale ? startedAt.addingTimeInterval(Double(atMs) / 1000) : since
+            stop(sendToScale: false, at: min(max(at, startedAt), .now))
         }
     }
 
     private func sendTimer(_ command: ScaleCommand) {
         ownTimerCommandUntil = .now.addingTimeInterval(1.5)
         scale.send(command)
+    }
+
+    /// A moment after the reset, so the scale takes both commands.
+    private func sendAfterReset(_ command: ScaleCommand) {
+        ownTimerCommandUntil = .now.addingTimeInterval(1.7)
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, self.scale.connected else { return }
+            self.ownTimerCommandUntil = .now.addingTimeInterval(1.5)
+            self.scale.send(command)
+        }
     }
 
     // MARK: Run
@@ -342,7 +391,9 @@ final class BrewController {
         if startOnPour, scale.connected {
             prepare(context)
             run = .armed(at: .now, intervalDs: scale.intervalDs)
-            scale.send(.tare)
+            // The scale's timer back to 0:00, then the tare; it starts with the pour.
+            sendTimer(.resetTimer)
+            sendAfterReset(.tare)
             beginRuntime()
             startTicker()
         } else {
@@ -354,11 +405,15 @@ final class BrewController {
         runCredential = context.credential
         runBean = context.beanID.map { ($0, context.beanName ?? "") }
         runSetup = setup
+        runUsesScale = scale.connected
+        runStartedByScale = false
+        runConnection = scale.connectedSince
         finished = nil
-        finishedRating = nil
-        finishedNote = ""
+        finishedUnpoured = false
+        finishedScaleRestarted = false
         storageFailed = false
         lastCue = nil
+        Self.saveTarget(setup.waterDg, brewerID: setup.brewerID)
     }
 
     private func start(_ context: ReadyContext, at date: Date, tare: Bool) {
@@ -367,7 +422,11 @@ final class BrewController {
         // weight is whatever the person tared to.
         let tared = tare && scale.connected
         run = .started(at: date, tared: tared, intervalDs: scale.intervalDs)
-        if tared { sendTimer(.tareAndStart) }
+        if tared {
+            // From 0:00: a timer stopped at the last brew's time would start from there.
+            sendTimer(.resetTimer)
+            sendAfterReset(.tareAndStart)
+        }
         beginRuntime()
         began(at: date)
     }
@@ -375,8 +434,10 @@ final class BrewController {
     private func began(at date: Date) {
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
-        liveActivity?.beginBrew(startedAt: date, waterTargetGrams: runSetup.waterDg.map { $0 / 10 },
+        liveActivity?.beginBrew(startedAt: min(date, .now), waterTargetGrams: runSetup.waterDg.map { $0 / 10 },
                                 brewer: brewers.first { $0.id == runSetup.brewerID }?.name, step: stepLine)
+        mirroredLost = false
+        publishMirror(durable: true)
         #endif
         BrewHaptics.play(.start)
         startTicker()
@@ -391,24 +452,32 @@ final class BrewController {
     }
 
     /// Hold to stop: the record goes into the outbox and up.
-    func stop(sendToScale: Bool = true) {
+    func stop(sendToScale: Bool = true, at date: Date = .now) {
         guard var run, run.phase == .running else { return }
-        run.stop(at: .now)
+        run.stop(at: date)
         self.run = run
         if sendToScale { sendTimer(.stopTimer) }
         ticker?.cancel()
         ticker = nil
         #if os(iOS)
         liveActivity?.end()
+        publishMirror(durable: true)
         #endif
-        BrewHaptics.play(.stop)
+        // One cue: the watch's melodic done (its hold no longer plays its
+        // own stop), the hub's save sound on the iPhone and iPad.
+        BrewHaptics.play(.done)
+        #if os(iOS)
+        PullFeedback.shared.play("success")
+        #endif
         guard let durationDs = run.durationDs, let startedAt = run.startedAt else { return }
         var brew = OwnedBrew(id: newRecordID(), startedAt: Int(startedAt.timeIntervalSince1970), durationDs: durationDs)
         let setup = runSetup
         brew.method = setup.method ?? brewers.first { $0.id == setup.brewerID }?.method ?? BrewMethod.pourover.rawValue
         brew.brewerId = setup.brewerID
         brew.beanId = runBean?.id
-        brew.waterDg = run.waterDg ?? setup.waterDg
+        // With a scale, what it measured (nothing when nothing was poured);
+        // without one, the water entered for the brew.
+        brew.waterDg = runUsesScale ? (run.poured ? run.waterDg : nil) : setup.waterDg
         brew.doseDg = setup.doseDg
         brew.grinderId = setup.grinderID
         brew.grind = setup.grind.flatMap { $0.isEmpty ? nil : $0 }
@@ -423,9 +492,30 @@ final class BrewController {
         brew.marks = run.marks.isEmpty ? nil : run.marks
         finished = brew
         finishedBeanName = runBean?.name
-        save()
+        finishedScaleRestarted = run.scaleRestarted
+        finishedUnpoured = runUsesScale && !run.poured
+        // A brew the scale saw no pour for waits for Keep or Discard.
+        if !finishedUnpoured { save() }
         endRuntime()
     }
+
+    /// Keep a brew the scale saw no pour for.
+    func keepUnpoured() {
+        guard finishedUnpoured else { return }
+        finishedUnpoured = false
+        save()
+    }
+
+    /// Throw away a brew the scale saw no pour for, back to ready.
+    func discardUnpoured() {
+        guard finishedUnpoured else { return }
+        finished = nil
+        acknowledge()
+    }
+
+    /// The scale was on for this brew and is gone now: it reconnects by
+    /// itself, the clock keeps going.
+    var scaleLost: Bool { screen == .running && runUsesScale && !scale.connected }
 
     func save() {
         guard let brew = finished, let credential = runCredential else { return }
@@ -445,28 +535,13 @@ final class BrewController {
         BrewHaptics.play(.tick)
     }
 
-    func rate(_ rating: Int?) async throws {
-        finishedRating = rating
-        guard let brew = finished, let credential = runCredential else { return }
-        try await outbox.rate(brew.id, rating: rating, note: finishedNote, credential: credential)
-    }
-
-    /// Done: the note (and rating) go with the record, back to ready.
+    /// Done: back to ready. Rating and note happen later, on the brew's page.
     func acknowledge() {
-        if let brew = finished, let credential = runCredential,
-           finishedRating != nil || !finishedNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let rating = finishedRating
-            let note = finishedNote.trimmingCharacters(in: .whitespacesAndNewlines)
-            let outbox = outbox
-            Task {
-                try? await outbox.rate(brew.id, rating: rating, note: note, credential: credential)
-                await outbox.flush(credential)
-            }
-        }
+        guard screen == .done else { return }
         run = nil
         finished = nil
-        finishedRating = nil
-        finishedNote = ""
+        finishedUnpoured = false
+        finishedScaleRestarted = false
         storageFailed = false
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -504,10 +579,38 @@ final class BrewController {
             lastCue = cue
             #if os(iOS)
             liveActivity?.brewSample(weightDecigrams: run.weightDg, step: stepLine, force: true)
+            publishMirror(durable: true)
             #endif
         }
+        #if os(iOS)
+        if scaleLost != mirroredLost {
+            mirroredLost = scaleLost
+            liveActivity?.brewSample(weightDecigrams: run.weightDg,
+                                     step: scaleLost ? "Scale lost, reconnecting" : stepLine, force: true)
+            publishMirror(durable: true)
+        }
+        #endif
         if run.elapsed(at: .now) >= Double(BrewRun.maximumDs) / 10 { stop() }
     }
+
+    #if os(iOS)
+    /// The running brew for the watch (BrewMirror); `ended` once stopped.
+    private func publishMirror(durable: Bool) {
+        guard let run, let startedAt = run.startedAt else { return }
+        mirroredAt = .now
+        let cues = cues
+        let current = run.phase == .running ? BrewCue.current(cues, elapsed: run.elapsed(at: .now)) : nil
+        let next = current.map { $0 + 1 } ?? 0
+        let mirror = BrewMirror(
+            phase: run.phase == .running ? .running : .ended, startedAt: startedAt, sentAt: .now,
+            weightDg: run.weightDg, targetDg: runSetup.waterDg, doseDg: runSetup.doseDg,
+            step: current.map(cueText),
+            next: cues.indices.contains(next) && run.phase == .running
+                ? "\(brewClock(cues[next].atS * 10)) \(cueText(next))" : nil,
+            bean: runBean?.name, scaleLost: scaleLost, scale: runUsesScale)
+        WatchPairingLink.shared.publishBrew(mirror, durable: durable)
+    }
+    #endif
 
     private func beginRuntime() {
         #if os(watchOS)
@@ -528,14 +631,15 @@ final class BrewController {
 
 /// Brew haptics (design/haptics.md "Brew").
 enum BrewHaptics {
-    enum Event { case start, stop, cue, tick, success, warning }
+    enum Event { case start, done, cue, tick, success, warning }
 
     @MainActor
     static func play(_ event: Event) {
         #if os(watchOS)
         let type: WKHapticType = switch event {
         case .start: .start
-        case .stop: .stop
+        // The melodic chime, as for a finished shot (OwnedPullControls playCue).
+        case .done: .success
         case .cue: .notification
         case .tick: .click
         case .success: .success
@@ -544,8 +648,8 @@ enum BrewHaptics {
         WKInterfaceDevice.current().play(type)
         #else
         switch event {
-        case .start, .stop: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case .cue: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        case .start, .done: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case .cue: BrewCueHaptic.shared.play()
         case .tick: UISelectionFeedbackGenerator().selectionChanged()
         case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .warning: UINotificationFeedbackGenerator().notificationOccurred(.warning)
@@ -553,6 +657,51 @@ enum BrewHaptics {
         #endif
     }
 }
+
+#if os(iOS)
+/// The step cue on the iPhone and iPad: the phone lies on the counter, so a
+/// triple tap a single impact can't match; plus the optional step sound
+/// (Settings, off by default).
+@MainActor
+final class BrewCueHaptic {
+    static let shared = BrewCueHaptic()
+    static let soundKey = "brewStepSound"
+    private var engine: CHHapticEngine?
+
+    func play() {
+        if UserDefaults.standard.bool(forKey: Self.soundKey) { PullFeedback.shared.play("resolved") }
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            return
+        }
+        do {
+            if engine == nil {
+                let engine = try CHHapticEngine()
+                engine.isAutoShutdownEnabled = true
+                engine.resetHandler = { [weak self] in Task { @MainActor in self?.engine = nil } }
+                self.engine = engine
+            }
+            guard let engine else { return }
+            try engine.start()
+            let taps = [0.0, 0.16, 0.32].map { time in
+                CHHapticEvent(eventType: .hapticTransient, parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.8),
+                ], relativeTime: time)
+            }
+            let buzz = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.9),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.3),
+            ], relativeTime: 0.48, duration: 0.22)
+            let player = try engine.makePlayer(with: CHHapticPattern(events: taps + [buzz], parameters: []))
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            engine = nil
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
+    }
+}
+#endif
 
 #if os(watchOS)
 /// Keeps the watch app running with the wrist down while a brew is armed
@@ -593,7 +742,7 @@ final class BrewRuntime: NSObject, WKExtendedRuntimeSessionDelegate {
 extension BrewController {
     /// Screenshots without a scale or a server (`BrewScreenSnapshot`): a
     /// setup, then a pour over run on the clock, running or done.
-    func debugStage(_ screen: Screen) {
+    func debugStage(_ screen: Screen, variant: String? = nil) {
         setup.doseDg = 150
         setup.waterDg = 2500
         setup.grind = "22"
@@ -602,7 +751,7 @@ extension BrewController {
         setup.recipeText = """
         0:00 Bloom to 50 g, swirl
         0:45 Pour to 150 g
-        1:15 Pour to 250 g
+        1:15 Pour to 250 g in slow circles, then swirl so the bed lies flat (drawdown 2:30 to 3:00; slow the pour if it runs fast)
         1:45 Stir, then let it draw down
         """
         guard screen != .ready else { return }
@@ -613,9 +762,15 @@ extension BrewController {
             return
         }
         var run = BrewRun.started(at: start, tared: false)
+        // "unpoured": the scale was on and read nothing; "lost": the scale went away.
+        runUsesScale = variant == "unpoured" || variant == "lost"
         // Bloom 0:02–0:10 to 50 g, pours 0:45–1:00 to 150 g and 1:15–1:32 to 250 g.
         for i in 0...Int(elapsed * 10) {
             let t = Double(i) / 10
+            if variant == "unpoured" {
+                run.reading(grams: 0.2, at: start.addingTimeInterval(t))
+                continue
+            }
             let w: Double = switch t {
             case ..<2: 0
             case ..<10: (t - 2) / 8 * 50
