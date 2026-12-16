@@ -27,9 +27,10 @@ enum BrewMethod: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// "3:22" for 2020 deciseconds, "0:48" under a minute: brews read as a timer.
+/// "3:22" for 2020 deciseconds, "0:48" under a minute: brews read as a
+/// timer, truncated like the scale's own display (2029 is still "3:22").
 func brewClock(_ ds: Int) -> String {
-    let s = (max(ds, 0) + 5) / 10
+    let s = max(ds, 0) / 10
     return "\(s / 60):" + String(format: "%02d", s % 60)
 }
 
@@ -360,6 +361,14 @@ struct BrewRun: Equatable, Sendable {
     /// The scale's interval, 0.1 s for the Bookoo.
     let intervalDs: Int
     private var armedReadings: [(at: Date, grams: Double)] = []
+    /// Added to every reading after the scale restarted mid-brew (it comes
+    /// back tared to zero with the brewer still on it), 0.1 g.
+    private(set) var offsetDg = 0
+    /// The scale restarted mid-brew and the weight was carried over.
+    private(set) var scaleRestarted = false
+    /// The scale came back after a loss; the next reading says whether it
+    /// kept its tare (a plain dropout) or restarted at zero.
+    private var reconnectWeightDg: Int?
     /// Right after a tare the scale may still send the old weight for a
     /// moment; readings are skipped until one reads near zero.
     private var tareUntil: Date?
@@ -450,11 +459,31 @@ struct BrewRun: Equatable, Sendable {
         return .start(riseStart)
     }
 
+    /// Readings this close to zero after a reconnect, with at least this
+    /// much on the scale before, mean the scale restarted and tared itself.
+    static let restartZero = 2.0
+    static let restartMinimumDg = 50
+
     /// A reading while running: kept with its time from the start.
     mutating func reading(grams: Double, at date: Date) {
         guard phase == .running, grams.isFinite else { return }
         if skipAfterTare(grams, at: date) { return }
-        append(grams, at: date)
+        if let before = reconnectWeightDg {
+            reconnectWeightDg = nil
+            // Power-cycled: back at zero with the brewer still on it. Carry the
+            // weight over. A dropout in reach keeps its tare: nothing to add.
+            if before >= Self.restartMinimumDg, abs(grams) < Self.restartZero {
+                offsetDg = before
+                scaleRestarted = true
+            }
+        }
+        append(grams + Double(offsetDg) / 10, at: date)
+    }
+
+    /// The scale connected again after it was lost during the brew.
+    mutating func scaleReconnected() {
+        guard phase == .running, let last = samples.last?.w else { return }
+        reconnectWeightDg = last
     }
 
     private mutating func append(_ grams: Double, at date: Date) {
@@ -490,6 +519,12 @@ struct BrewRun: Equatable, Sendable {
 
     /// The scale weight now (the last reading), 0.1 g.
     var weightDg: Int? { samples.last?.w }
+
+    /// The most the scale read, 0.1 g.
+    var peakDg: Int? { samples.map(\.w).max() }
+
+    /// Whether the scale saw a pour: the net weight passed the start's 2 g.
+    var poured: Bool { (peakDg ?? 0) > Int(Self.pourThreshold * 10) }
 
     /// The water poured: the net weight at the stop, or the most it reached
     /// when the brewer came off the scale before the stop.

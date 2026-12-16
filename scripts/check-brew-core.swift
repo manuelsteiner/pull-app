@@ -54,9 +54,9 @@ struct CheckBrewCore {
         check(watch.feed(100, at: t0 + 0.7) == .started(atMs: 100), "timer moved: started")
         check(watch.feed(200, at: t0 + 0.8) == nil, "still running")
         check(watch.feed(200, at: t0 + 0.9) == nil && watch.feed(200, at: t0 + 1.2) == nil, "a short hold is no stop")
-        check(watch.feed(200, at: t0 + 1.45) == .stopped, "held half a second: stopped")
+        check(watch.feed(200, at: t0 + 1.45) == .stopped(atMs: 200, since: t0 + 0.9), "held half a second: stopped, backdated")
         check(watch.feed(300, at: t0 + 2) == .started(atMs: 300), "started again")
-        check(watch.feed(0, at: t0 + 2.1) == .stopped, "reset: stopped")
+        check(watch.feed(0, at: t0 + 2.1) == .stopped(atMs: 300, since: t0 + 2.1), "reset: stopped")
     }
 
     static func cues() {
@@ -93,7 +93,7 @@ struct CheckBrewCore {
     }
 
     static func formats() {
-        check(brewClock(767) == "1:17" && brewClock(2020) == "3:22" && brewClock(0) == "0:00", "brewClock")
+        check(brewClock(767) == "1:16" && brewClock(2029) == "3:22" && brewClock(0) == "0:00", "brewClock truncates like the scale")
         check(brewClockInput("3:22") == 2020 && brewClockInput(" 0:48 ") == 480 && brewClockInput("3:22.5") == 2025, "brew time m:ss")
         check(brewClockInput("202") == 2020 && brewClockInput("45.5") == 455 && brewClockInput("3:22,5") == 2025, "brew time seconds")
         check([ "", "3:2", "3:60", "0:00", "0", "a:22", "3:22:01", ":22", "3:22.55", "-1", "1e3"].allSatisfy { brewClockInput($0) == nil }, "brew time rejects")
@@ -172,6 +172,29 @@ struct CheckBrewCore {
         let up = long.uploadSamples()
         check(up.count <= 6000 && up.last == long.samples.last && up.first == long.samples.first, "thinned \(up.count)")
         check(long.uploadTotal() == up.count, "no gaps: total equals sent")
+
+        // No pour: the scale read nothing all along.
+        var dry = BrewRun.started(at: t0, tared: false)
+        for i in 0..<50 { dry.reading(grams: 0.3, at: t0 + Double(i) * 0.1) }
+        dry.stop(at: t0 + 5)
+        check(!dry.poured && dry.waterDg == 3, "no pour: nothing over 2 g")
+        check(run.poured, "a pour")
+
+        // A dropout in reach keeps the tare: no offset.
+        var dropout = BrewRun.started(at: t0, tared: false)
+        dropout.reading(grams: 120, at: t0 + 1)
+        dropout.scaleReconnected()
+        dropout.reading(grams: 121, at: t0 + 5)
+        check(dropout.weightDg == 1210 && !dropout.scaleRestarted, "dropout: weight as read")
+        // Power-cycled: back at zero with the brewer on it, the weight carries over.
+        var restarted = BrewRun.started(at: t0, tared: false)
+        restarted.reading(grams: 120, at: t0 + 1)
+        restarted.scaleReconnected()
+        restarted.reading(grams: 0.1, at: t0 + 5)
+        restarted.reading(grams: 30, at: t0 + 6)
+        check(restarted.scaleRestarted && restarted.weightDg == 1500, "restart: carried over \(String(describing: restarted.weightDg))")
+        restarted.stop(at: t0 + 7)
+        check(restarted.waterDg == 1500, "restart: water includes the carried weight")
     }
 
     static func main() {

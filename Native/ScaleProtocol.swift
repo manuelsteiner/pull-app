@@ -106,7 +106,12 @@ enum ScaleDrivers {
 /// Bookoo sends its timer in every packet, but no button event. Running
 /// when the timer moved; stopped when it held still for half a second.
 struct ScaleTimerWatch: Equatable, Sendable {
-    enum Change: Equatable { case started(atMs: Int), stopped }
+    enum Change: Equatable {
+        case started(atMs: Int)
+        /// Stopped at `atMs` on the scale's display; `since` is the first
+        /// reading that held still (or the reset), when it really stopped.
+        case stopped(atMs: Int, since: Date)
+    }
 
     private(set) var running: Bool?
     private var lastMs: Int?
@@ -126,7 +131,7 @@ struct ScaleTimerWatch: Equatable, Sendable {
             if stillSince == nil { stillSince = date }
             if running == true, let since = stillSince, date.timeIntervalSince(since) >= 0.5, ms > 0 {
                 running = false
-                return .stopped
+                return .stopped(atMs: ms, since: since)
             }
             if running == nil, let since = stillSince, date.timeIntervalSince(since) >= 0.5 { running = false }
         } else {
@@ -134,7 +139,7 @@ struct ScaleTimerWatch: Equatable, Sendable {
             stillSince = date
             if running == true {
                 running = false
-                return .stopped
+                return .stopped(atMs: lastMs, since: date)
             }
             running = false
         }
