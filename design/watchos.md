@@ -142,9 +142,10 @@ From the top:
 - **Toolbar clearance**: the clock and the two buttons. Nothing of the
   screen shares their row.
 - **Status slot**, reserved whether anything shows: one row of issue
-  icons (Pull's ShotStopper, scale and server), then one line of
-  `caption2` text in amber (Pull's issue label, which fades; Brew's
-  problem, such as "Bluetooth LE is unavailable"). The text may shrink to
+  icons, then one line of `caption2` text in amber: the same row in both
+  modes (`PullReadyIssueRow`; README.md "Ready issues"), Pull with the
+  ShotStopper, scale, server and tank, Brew with the scale and server. The
+  label shows for 3 s when issues arrive or the row is tapped. The text may shrink to
   70 % and uses the width less 12 pt a side. Its coming and going never
   moves the card.
 - **Card**, centred between the status and the action line: the name
@@ -342,7 +343,8 @@ upload by itself or hands it to the iPhone is in the notes.
 
 | Screen | The Crown does | Detent |
 |---|---|---|
-| Ready | steps through the beans, one per detent; the pick is sent 0.8 s after it rests (when the bag morph starts) | one bean |
+| Ready (Pull and Brew) | steps through the beans, one per detent, each showing its bag; 0.8 s after it rests the bag morphs into the numbers (Pull sends the pick then) | one bean |
+| Brew's Next brew, Coffee or Water | the value; a finger dragged up or down on the number moves it too (8 pt a step, a click each, the same limits) | 0.1 g coffee, 1 g water |
 | Target | target weight | 1 g |
 | Done | nothing | |
 | Machine, Coffee focused | coffee temperature | 0.5 °C |

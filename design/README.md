@@ -69,6 +69,35 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   a 30 pt row under the dots (Brew's chips, Pull's "Ready"), and the hold
   pill with the 22 pt line under it reserved in Pull too. On the watch see
   watchos.md "Ready layout".
+- **Ready bag.** Both modes run one bag mechanism (`PullReadyBag`): while
+  the carousel moves (the Crown, a swipe, the page settling 150 ms after
+  it) each bean shows its bag's art in the big number's box; 0.8 s after
+  it rests the bag morphs into the numbers (0.4 s, the hub's ease). A tap
+  on the bag shows the numbers at once. The slot (`PullReadyTargetSlot`)
+  has a fixed height, so the rows stay put in both modes during the morph.
+  Pull's numbers are the target (a tap toggles manual), Brew's the dose (a
+  tap opens Next brew).
+- **Ready issues.** Both modes feed one status row (`PullReadyIssueRow`,
+  `PullReadyIssues`): the icons in a fixed order (ShotStopper, scale,
+  server, no water), each pulsing for 3 s when it appears, the label
+  under them (one issue by name, "No water" above the rest, else
+  "Connection issues") shown for 3 s when issues arrive or the row is
+  tapped ("No water" stays), the hub's amber, the problem and resolved
+  cues. Pull reports the ShotStopper, its scale, the server and the tank;
+  Brew the scale (in the ShotStopper's place) and the server. The server
+  check is the same in both: the machines list at once, then every 10 s
+  while the screen is up and awake; offline means no network, no answer or
+  a 502–504.
+- **Pickers.** Brewer and recipe list the same on every device:
+  "No recipe" first (the brewer has no "None"), then the live ones in the
+  server's order (brewers by name, recipes by method, then name), then
+  the picked one when it is archived (`brewChoices`). The phone's chip
+  menus keep that order when they open upwards (`menuOrder(.fixed)`).
+- **Hold fill.** Crema at 30 % (watch, full screen) and 22 % (pill) in
+  Pull; Brew's lighter Straw at 26 % and 19 %, so the text on the filled
+  hold keeps Pull's contrast (text on the fill: watch 10.75 Pull, 9.81 →
+  11.02 Brew; phone dark 13.06, 12.30 → 13.28; phone light 12.04, 11.80 →
+  12.25; muted text 3.49, 3.18 → 3.57 on the watch).
 - **Glyph.** Pull is the drop. Brew is a dripper drawn like it, with a
   filled drop beneath: outline `M10 12 H54 L40 40 H24 Z`, drop
   `M32 47 C32 47 25.5 55.5 25.5 60 a6.5 6.5 0 0 0 13 0 C38.5 55.5 32 47
@@ -88,9 +117,14 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   timer to 0:00, then tares and starts it; with "Start on first pour" on
   it says "Hold to arm": reset, tare, and the clock starts when the weight
   passes 2 g and still rises. Without a scale the brew is a clock ("No
-  scale: time only"). The water target carries over from the recipe, else
-  from this brewer's last target on this device, never from a measured
-  water.
+  scale: time only"). Coffee, water and temperature come from the recipe
+  every time a brew is prepared (after a brew, a new bag, brewer or
+  recipe); without a recipe from what was last set in Next brew for that
+  brewer on this device, else 15 g and 250 g. A brew's measured water,
+  dose or time never becomes the next target; the carry-over gives the
+  brewer, grind, prep and recipe only. On the watch's Next brew the coffee
+  (Straw) and the water (text colour) take the Crown or a finger dragged
+  up or down on the number, in the Crown's steps and limits.
 - **Running.** The time big (m:ss, a timer: it never shows tenths), the
   weight smaller under it in Straw with the water target, the ratio so
   far, the recipe step due now and the next one with its time (bigger on
@@ -102,7 +136,13 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
 - **Done.** The time big (truncated like the scale's display), "250 g
   water · 15.0 g in · 1:16.7" with the bean on its own line, the saved row
   as for shots, the curve replaying (weight and flow), and the countdown
-  dripper back to ready after the shot's timeout unless touched. No rating
+  dripper back to ready after the shot's timeout unless touched. At 4.7 s
+  the time turns into the difference from the last brew with the same bag,
+  brewer and recipe (no recipe matches only no recipe; dose and water
+  don't matter), as a shot's does: it fades out over 0.15 s and the
+  difference rises in over 0.3 s, Muted, "+16 s" or "−14 s", "+1:16" from
+  a minute. Both times are truncated like the clocks, so 3:22.9 and 3:22.0
+  are the same and show only the time, as does no comparable brew. No rating
   or note (later, on the record). With a scale and no pour: Discard | Save.
   The finished shot puts its bean on its own line too.
 - **Brews tab.** Shots became Brews: one list with All · Pull · Brew. Shot

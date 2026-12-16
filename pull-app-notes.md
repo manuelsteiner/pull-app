@@ -502,13 +502,26 @@ is built:
 - **Recipes.** Free text; a line starting with m:ss is a cue, "to N g" its
   weight, scaled by the brew's water over the recipe's `water_dg`. Steps
   show and buzz as they come due. No step editor.
-- **Carry-over.** `GET /brews/defaults?bean_id&brewer_id` on every bag
-  change, brewer change and after each brew; the brewer picked on the chip
-  is remembered and sent. The server's water is the last brew's measured
-  water, so it is not the next target: the recipe's `water_dg` when a
-  recipe is set, else the target last used with that brewer on this device
-  (`brewWaterTarget.<brewer>` in UserDefaults), else the server's rounded
-  to the gram, else 250 g. No API change.
+- **Carry-over (changed 16 Dec 2026).** `GET /brews/defaults?bean_id&brewer_id`
+  on every bag change, brewer change and after each brew; the brewer picked
+  on the chip is remembered and sent. Only its brewer, method, grinder,
+  grind, prep and recipe are used: its dose, water and temperature are the
+  last brew's and drifted with every hand pour. Coffee, water and
+  temperature come from the recipe (`dose_dg`, `water_dg`, `water_temp_c`)
+  each time, else this brewer's own targets on this device
+  (`brewDoseTarget.<brewer>`, `brewWaterTarget.<brewer>`,
+  `brewTempTarget.<brewer>`, saved when a brew without a recipe starts),
+  else 15 g and 250 g (`BrewTargets`, checked in `check-brew-core`). The
+  measured-water fallback from 48f7223 is gone. No API change.
+- **The last comparable brew.** `/brews/defaults` has no time, so the
+  ready screen reads `GET /brews?mode=brew&bean_id&brewer_id&limit=50`
+  (`PullWebAPI.brewTimes`, on the watch too) whenever the bag, brewer or
+  recipe changes and after each brew, adds this device's brews still in
+  the outbox and the one just finished, and keeps the newest with the same
+  bag, brewer and recipe (`BrewComparable.previous`). A brew takes it at
+  its start; the done screen morphs into `brewTimeDifference` (whole
+  seconds, both truncated). The iPhone's mirror on the watch has no done
+  screen (it leaves at the stop), so it shows no difference.
 - **The done screen** paces like a shot's: the curve replays (weight and
   flow), then the countdown dripper returns to ready at 7.1 s unless the
   screen was touched. No rating or note: they go on the brew's page. One
@@ -529,7 +542,10 @@ is built:
   wrist down. A tap on the grams opens Next brew (dose, water, brewer,
   recipe, Start on first pour).
 - **Debug snapshots:** `-BrewSnapshot ready|armed|running|done`, with
-  `-BrewSnapshotVariant unpoured|lost|mirror` and, on iOS,
+  `-BrewSnapshotVariant unpoured|lost|mirror`, `bag`/`pull-bag` (the
+  carousel held mid-swipe), `bag-settle`/`pull-bag-settle` (the bag, then
+  the morph), done `longer|shorter|minute|same` (the difference at 4.7 s)
+  and, on iOS,
   `-BrewSnapshotDark` and `-BrewSnapshotActivity` (starts a brew Live
   Activity 1:22 in; pull down Notification Center to see the card).
 - **Tested by the owner (16 Dec 2026)** on an iPhone 15 Pro, iPad Pro M4
