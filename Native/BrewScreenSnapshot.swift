@@ -5,7 +5,9 @@ import SwiftUI
 /// with `-BrewSnapshot ready|armed|running|done` (add `-BrewSnapshotDark`
 /// on iOS for the dark appearance). `-BrewSnapshotVariant unpoured` (done:
 /// the scale saw no pour), `lost` (running: the scale went away) or, on the
-/// watch, `mirror` (a brew running on the iPhone).
+/// watch, `mirror` (a brew running on the iPhone) or `pull` (Pull's ready
+/// screen, for the toolbar). `-BrewSnapshotDimmed` on the watch: as with
+/// the wrist down (isLuminanceReduced).
 struct BrewScreenSnapshot: View {
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
@@ -24,6 +26,8 @@ struct BrewScreenSnapshot: View {
         return arguments[index + 1]
     }
 
+    private static var dimmed: Bool { arguments.contains("-BrewSnapshotDimmed") }
+
     @State private var brew = BrewController()
     #if os(iOS)
     @State private var activity = PullLiveActivity()
@@ -35,19 +39,26 @@ struct BrewScreenSnapshot: View {
         Group {
             if staged {
                 #if os(watchOS)
-                if Self.variant == "mirror" {
-                    NavigationStack { BrewMirrorScreen(mirror: Self.mirror) }
-                } else {
-                NavigationStack {
-                    BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.beans,
-                                 openSettings: {})
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button {} label: { PullModeGlyph(mode: .brew, size: 18) }
-                            }
+                Group {
+                    if Self.variant == "mirror" {
+                        NavigationStack { BrewMirrorScreen(mirror: Self.mirror) }
+                    } else if Self.variant == "pull" {
+                        NavigationStack {
+                            OwnedPullControls(observer: observer, credential: Self.credential, beans: Self.beans,
+                                              openSettings: {})
+                                .toolbar { ToolbarItem(placement: .topBarTrailing) { WatchModeButton(current: .pull, dimmed: Self.dimmed) {} } }
                         }
+                    } else {
+                        NavigationStack {
+                            BrewControls(brew: brew, observer: observer, credential: Self.credential, beans: Self.beans,
+                                         openSettings: {})
+                                .toolbar { ToolbarItem(placement: .topBarTrailing) { WatchModeButton(current: .brew, dimmed: Self.dimmed) {} } }
+                        }
+                    }
                 }
-                }
+                .environment(\.colorScheme, .dark)
+                .tint(Palette.watchControl)
+                .environment(\.isLuminanceReduced, Self.dimmed)
                 #else
                 VStack(spacing: 0) {
                     Picker("Mode", selection: .constant(PullMode.brew)) {

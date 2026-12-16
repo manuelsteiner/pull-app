@@ -45,16 +45,20 @@ final class PullModeStore {
 
 /// The mode glyph: the drop for Pull, the dripper for Brew. Drawn as
 /// paths in set colours, not template images: in the watch's toolbar the
-/// template assets came out as an empty tinted circle.
+/// template assets came out as an empty tinted circle. `monochrome` draws
+/// every stroke in one colour (the watch's dimmed screen).
 struct PullModeGlyph: View {
     let mode: PullMode
     var size: CGFloat = 20
+    var monochrome: Color? = nil
 
     var body: some View {
         Group {
             switch mode {
-            case .pull: PullModeDrop(height: size * 0.9)
-            case .brew: BrewGlyph(outline: Palette.text, drop: Palette.straw, height: size * 0.9)
+            case .pull: PullModeDrop(outline: monochrome ?? Palette.text, inner: monochrome ?? Palette.crema,
+                                     height: size * 0.9)
+            case .brew: BrewGlyph(outline: monochrome ?? Palette.text, drop: monochrome ?? Palette.straw,
+                                  height: size * 0.9)
             }
         }
         .frame(width: size, height: size)
@@ -64,6 +68,8 @@ struct PullModeGlyph: View {
 
 /// The PULL drop as the tab draws it: the outline in text, the inner arc in crema.
 private struct PullModeDrop: View {
+    let outline: Color
+    let inner: Color
     let height: CGFloat
 
     var body: some View {
@@ -72,12 +78,54 @@ private struct PullModeDrop: View {
         let transform = CGAffineTransform(scaleX: scale, y: scale)
         let stroke = StrokeStyle(lineWidth: max(1.2, 4.4 * scale), lineCap: .round, lineJoin: .round)
         ZStack(alignment: .topLeading) {
-            Path(PullMark.outline).applying(transform).stroke(Palette.text, style: stroke)
-            Path(PullMark.inner).applying(transform).stroke(Palette.crema, style: stroke)
+            Path(PullMark.outline).applying(transform).stroke(outline, style: stroke)
+            Path(PullMark.inner).applying(transform).stroke(inner, style: stroke)
         }
         .frame(width: box.width * scale, height: height)
     }
 }
+
+#if os(watchOS)
+/// The watch's top-trailing toolbar button: the glyph of the mode a tap
+/// switches to, on glass washed with that mode's accent (Straw for Brew,
+/// crema for Pull). Dimmed it goes grey like the gear: no wash, glyph muted.
+/// `dimmed` comes from the screen's view: toolbar items are hosted apart
+/// and don't reliably see the content's isLuminanceReduced.
+struct WatchModeButton: View {
+    let current: PullMode
+    var dimmed = false
+    let action: () -> Void
+
+    private var destination: PullMode { current == .pull ? .brew : .pull }
+
+    var body: some View {
+        Button(action: action) {
+            PullModeGlyph(mode: destination, size: 18, monochrome: dimmed ? Palette.muted : nil)
+        }
+        .tint(dimmed ? nil : (destination == .brew ? Palette.straw : Palette.crema).opacity(WatchToolbarTint.wash))
+        .accessibilityLabel(destination == .brew ? "Switch to Brew" : "Switch to Pull")
+    }
+}
+
+/// The watch's top-leading Settings button: plain system glass, not the
+/// app's mocha tint; dimmed, its symbol goes muted like the mode glyph.
+struct WatchSettingsButton: View {
+    var dimmed = false
+    let action: () -> Void
+
+    var body: some View {
+        Button("Settings", systemImage: "gearshape", action: action)
+            .tint(nil)
+            .foregroundStyle(dimmed ? AnyShapeStyle(Palette.muted) : AnyShapeStyle(.primary))
+    }
+}
+
+enum WatchToolbarTint {
+    /// How strongly the mode button's glass takes its accent: light, so
+    /// the glyph's cream outline still reads on it.
+    static let wash = 0.35
+}
+#endif
 
 #if os(iOS)
 /// The Pull column's parent: a Pull | Brew switch above the screen of the

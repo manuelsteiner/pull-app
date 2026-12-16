@@ -63,6 +63,7 @@ private struct PullRoot: View {
         let beans: [WebBean]
     }
     @State private var showingWatchSettings = false
+    @Environment(\.isLuminanceReduced) private var dimmed
     /// The send time of a phone brew mirror that went quiet too long.
     @State private var expiredMirror: Date?
     #else
@@ -228,20 +229,16 @@ private struct PullRoot: View {
     private var watchControls: some View {
         watchModeScreen
             .toolbar {
-                // Each mode's screen puts the gear top leading; the mode
-                // glyph top trailing toggles Pull and Brew (design/watchos.md
+                // Each mode's screen puts the gear top leading; top trailing,
+                // the glyph of the other mode switches to it (design/watchos.md
                 // "Modes"). It hides with the bar while a run is on screen.
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                    WatchModeButton(current: watchMode, dimmed: dimmed) {
                         let next: PullMode = watchMode == .pull ? .brew : .pull
                         PullModeStore.shared.set(next)
                         WKInterfaceDevice.current().play(.click)
-                    } label: {
-                        PullModeGlyph(mode: watchMode, size: 18)
                     }
                     .disabled(ownedObserver.pullScreenBusy || brew.busy || phoneBrew != nil)
-                    .accessibilityLabel(watchMode == .pull ? "Pull mode" : "Brew mode")
-                    .accessibilityHint(watchMode == .pull ? "Switch to Brew" : "Switch to Pull")
                 }
             }
             // A phone brew that stops sending (the phone app quit) goes away.

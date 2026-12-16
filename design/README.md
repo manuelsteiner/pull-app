@@ -52,8 +52,10 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   (`PullModeContainer`), not inside either screen. It fades out and stops
   taking touches while either mode runs or shows its result, so a run is
   never left by accident, and it remembers the last mode. On the watch the
-  mode glyph sits in the top-trailing toolbar slot, the gear stays top
-  leading; a tap toggles. The Crown and swipes keep changing beans. The two
+  top-trailing toolbar button shows the glyph of the mode it switches to
+  (the dripper in Pull, the drop in Brew), on glass lightly washed with
+  that mode's accent (Straw to Brew, crema to Pull); the gear stays top
+  leading on plain glass. A tap toggles. The Crown and swipes keep changing beans. The two
   devices mirror each other's mode (the later change wins), but a running
   brew or shot keeps its own mode on screen.
 - **Glyph.** Pull is the drop. Brew is a dripper drawn like it, with a

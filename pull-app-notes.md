@@ -391,7 +391,8 @@ only.
   / Pause, hold red to stop) → done with the next step. It uses FF17 like
   a shot, so the same slot rule applies.
 - **Wrist down (Always On):** text goes muted, colours stay, no tenths
-  (the system timer text), no curve, fill or breathing.
+  (the system timer text), no curve, fill or breathing. The toolbar's two
+  buttons go grey alike (gear and mode glyph Muted, no accent wash).
 - **Haptics:** as in `design/haptics.md` (watchOS): `.click` for the hold
   start and Crown detents, `.start` for full, `.success` for latch and
   done, `.failure` for a refusal.

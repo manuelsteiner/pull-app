@@ -203,7 +203,7 @@ struct BrewControls: View {
         .toolbar {
             if let openSettings {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Settings", systemImage: "gearshape", action: openSettings)
+                    WatchSettingsButton(dimmed: dimmed, action: openSettings)
                 }
             }
         }

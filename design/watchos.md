@@ -109,11 +109,19 @@ vertical paging: the Digital Crown belongs to the bean on the ready screen.
   and available connection state. The finished ShotStopper capture shows weight
   from received samples, with gaps left open. Machine controls are labelled
   **Pull Web cloud** and require a paired Watch and a fresh idle-machine read.
-- Toolbar, top trailing: the **mode glyph** (the drop for Pull, the
-  dripper for Brew), drawn as paths in set colours (the template assets
-  came out as an empty tinted circle on the watch). A tap toggles; it
-  mirrors the phone. It hides with the bar while a shot or brew is on
+- Toolbar, top trailing: the **mode button**, showing the glyph of the
+  mode a tap switches to (the dripper in Pull, the drop in Brew; read as
+  "Switch to Brew" / "Switch to Pull"), drawn as paths in set colours (the
+  template assets came out as an empty tinted circle on the watch). Its
+  glass is lightly washed with the destination's accent: Straw to Brew,
+  crema to Pull, at 35 % so the cream outline still reads. A tap toggles;
+  it mirrors the phone. It hides with the bar while a shot or brew is on
   screen (README.md "Modes").
+- Toolbar, top leading: **Settings** (the gear) on plain system glass,
+  not the app's mocha tint (`Palette.watchControl`), which the rest of
+  the watch keeps.
+- Wrist down (Always On), both toolbar buttons go grey alike: the gear
+  and the mode glyph in Muted, the mode button's wash gone.
 - The ready screen's status row hangs below the toolbar's buttons, at the
   header's bottom edge; centred in the header it sat under the clock.
 - No launch animation. A watch app is opened for seconds at a time, and
