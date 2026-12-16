@@ -43,17 +43,39 @@ final class PullModeStore {
     }
 }
 
-/// The mode glyph: the drop for Pull, the dripper for Brew (template assets).
+/// The mode glyph: the drop for Pull, the dripper for Brew. Drawn as
+/// paths in set colours, not template images: in the watch's toolbar the
+/// template assets came out as an empty tinted circle.
 struct PullModeGlyph: View {
     let mode: PullMode
     var size: CGFloat = 20
 
     var body: some View {
-        Image(mode == .pull ? "PullTabMark" : "BrewTabMark")
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Group {
+            switch mode {
+            case .pull: PullModeDrop(height: size * 0.9)
+            case .brew: BrewGlyph(outline: Palette.text, drop: Palette.straw, height: size * 0.9)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The PULL drop as the tab draws it: the outline in text, the inner arc in crema.
+private struct PullModeDrop: View {
+    let height: CGFloat
+
+    var body: some View {
+        let box = PullMark.viewBox
+        let scale = height / box.height
+        let transform = CGAffineTransform(scaleX: scale, y: scale)
+        let stroke = StrokeStyle(lineWidth: max(1.2, 4.4 * scale), lineCap: .round, lineJoin: .round)
+        ZStack(alignment: .topLeading) {
+            Path(PullMark.outline).applying(transform).stroke(Palette.text, style: stroke)
+            Path(PullMark.inner).applying(transform).stroke(Palette.crema, style: stroke)
+        }
+        .frame(width: box.width * scale, height: height)
     }
 }
 
