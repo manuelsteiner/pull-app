@@ -125,6 +125,10 @@ struct WebShot: Decodable, Identifiable {
     }
 
     var grinder: Equipment?
+    /// The espresso machine the shot was pulled on (`{id, name}`); nil on
+    /// older hubs, filter brews and shots without one.
+    var machine: Equipment?
+    var machineId: String?
     var prep: [Prep]?
     var ratio: Double?
     var preBrew: PreBrew?
@@ -184,6 +188,8 @@ struct WebShotPatch: Encodable {
     var note: String?
     var yieldDg: Int??
     var grinderId: String??
+    /// `.some(nil)` clears the shot's machine.
+    var machineId: String??
     var prep: [PrepPatch]?
     /// Replaces both parts; a missing part is stored as null, `.some(nil)` clears.
     var boiler: BoilerPatch??
@@ -206,7 +212,7 @@ struct WebShotPatch: Encodable {
         let setting: String
     }
 
-    var isEmpty: Bool { beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil && grinderId == nil && prep == nil && boiler == nil }
+    var isEmpty: Bool { beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil && grinderId == nil && machineId == nil && prep == nil && boiler == nil }
 }
 
 /// `PATCH /brews/{id}`: a missing key leaves a field, null clears it.

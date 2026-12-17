@@ -196,6 +196,9 @@ struct OwnedStopperShot: Codable, Identifiable {
     let samplesTotal: Int?
     /// The Micra's coffee boiler when the shot started (`boiler` in the API).
     var boiler: Boiler?
+    /// The machine this device drove (`machine_id`); left out when the app
+    /// doesn't know it, so the hub picks.
+    var machineId: String? = nil
     let source = "phone"
 
     /// °C, as Pull Web stores it; either part may be missing (the cloud
@@ -206,11 +209,11 @@ struct OwnedStopperShot: Codable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, startedAt, durationDs, yieldDg, targetG, beanId, ended, samples, samplesTotal, boiler
+        case id, startedAt, durationDs, yieldDg, targetG, beanId, ended, samples, samplesTotal, boiler, machineId
     }
 
     static func make(start: Date, duration: Int, target: Int, beanID: String?, manual: Bool, boiler: Boiler? = nil,
-                     capture: StopperCapture, origin: StopperCaptureOrigin) -> Self? {
+                     machineID: String? = nil, capture: StopperCapture, origin: StopperCaptureOrigin) -> Self? {
         guard origin == .local, capture.phase == .complete, duration > 0 else { return nil }
         let id = String(UUID().uuidString.lowercased().filter { $0 != "-" }.prefix(15))
         let points = capture.samples.map { [Int($0.timeDeciseconds), Int($0.weightDecigrams)] }
@@ -221,6 +224,6 @@ struct OwnedStopperShot: Codable, Identifiable {
                     beanId: beanID, ended: manual ? "manual" : "auto",
                     samples: points.count >= 2 ? points : nil,
                     samplesTotal: points.count >= 2 ? capture.samplesTotal : nil,
-                    boiler: boiler)
+                    boiler: boiler, machineId: machineID)
     }
 }

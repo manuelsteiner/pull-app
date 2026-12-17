@@ -18,6 +18,12 @@ struct WebShotEditor: View {
     @State private var rating: Int?
     @State private var note: String
     @State private var grinderID: String?
+    @State private var machineID: String?
+    /// Nil until GET /machines answered: a new shot then leaves `machine_id`
+    /// out and the hub picks.
+    @State private var machines: [WebMachine]?
+    /// Someone touched the Machine picker: the default no longer applies.
+    @State private var machinePicked = false
     @State private var prep: [WebShot.Prep]
     @State private var boilerCurrent: String
     @State private var boilerTarget: String
@@ -43,6 +49,7 @@ struct WebShotEditor: View {
         _rating = State(initialValue: shot?.rating)
         _note = State(initialValue: shot?.note ?? "")
         _grinderID = State(initialValue: shot?.grinder?.id)
+        _machineID = State(initialValue: shot?.machine?.id ?? shot?.machineId)
         _prep = State(initialValue: shot?.prep ?? [])
         _boilerCurrent = State(initialValue: Self.celsius(shot?.boiler?.current))
         _boilerTarget = State(initialValue: Self.celsius(shot?.boiler?.target))
@@ -85,6 +92,7 @@ struct WebShotEditor: View {
                     equipment
                 }
                 Section("Machine") {
+                    machinePicker
                     numericField("Boiler", unit: "°C", text: $boilerCurrent, identifier: "shot-edit-boiler")
                     numericField("Boiler target", unit: "°C", text: $boilerTarget, identifier: "shot-edit-boiler-target")
                 }
@@ -108,6 +116,7 @@ struct WebShotEditor: View {
         }
         .interactiveDismissDisabled(saving)
         .task(id: equipmentReload) { if shot != nil { await loadEquipment() } }
+        .task { await loadMachines() }
         .onChange(of: beanID) { _, id in
             guard shot == nil, let bean = beans.first(where: { $0.id == id }) else { return }
             if dose.isEmpty { dose = bean.doseDg.map(tenths) ?? "" }
@@ -118,6 +127,37 @@ struct WebShotEditor: View {
     private func numericField(_ title: String, unit: String, text: Binding<String>, identifier: String) -> some View {
         PullFieldRow(title: title, text: text, prompt: "Not set", unit: unit, identifier: identifier)
             .keyboardType(.decimalPad)
+    }
+
+    /// Active machines by name; the shot's own stays offered even when
+    /// archived. Hidden when the hub lists no machines and the shot has none.
+    @ViewBuilder private var machinePicker: some View {
+        let original = shot?.machine?.id ?? shot?.machineId
+        let offered = PullMachineChoice.sorted(
+            PullMachineChoice.offered(machines ?? [], current: original, id: \.id, archived: \.isArchived),
+            name: \.name, id: \.id)
+        if !offered.isEmpty || original != nil {
+            Picker("Machine", selection: Binding(get: { machineID }, set: { machineID = $0; machinePicked = true })) {
+                Text("No machine").tag(nil as String?)
+                if let original, !offered.contains(where: { $0.id == original }) {
+                    Text(shot?.machine?.name ?? "Unknown machine").tag(Optional(original))
+                }
+                ForEach(offered) { Text($0.name).tag(Optional($0.id)) }
+            }
+            .accessibilityIdentifier("shot-edit-machine")
+        }
+    }
+
+    private func loadMachines() async {
+        guard session == library.sessionID, let credential = library.credential,
+              let list: [WebMachine] = try? await PullWebAPI.settingsValue(credential, path: ["machines"]),
+              !Task.isCancelled, session == library.sessionID else { return }
+        machines = list
+        guard shot == nil, !machinePicked else { return }
+        let recent = (library.snapshot?.shots ?? []).filter { !$0.isBrew }.sorted { $0.date > $1.date }
+        machineID = PullMachineChoice.defaultForNewShot(
+            recentMachineIDs: recent.map { $0.machine?.id ?? $0.machineId },
+            active: list.filter { !$0.isArchived }.map(\.id))
     }
 
     private var equipment: some View {
@@ -182,7 +222,8 @@ struct WebShotEditor: View {
         guard let shot else { return beanID != "" && !duration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return beanID != shot.bean?.id || dose != (shot.doseDg.map(tenths) ?? "") ||
             yield != (shot.yieldDg.map(tenths) ?? "") || grind != (shot.grind ?? "") ||
-            rating != shot.rating || note != (shot.note ?? "") || grinderID != shot.grinder?.id || prep != (shot.prep ?? []) ||
+            rating != shot.rating || note != (shot.note ?? "") || grinderID != shot.grinder?.id ||
+            machineID != (shot.machine?.id ?? shot.machineId) || prep != (shot.prep ?? []) ||
             boilerCurrent != Self.celsius(shot.boiler?.current) || boilerTarget != Self.celsius(shot.boiler?.target)
     }
 
@@ -207,6 +248,7 @@ struct WebShotEditor: View {
             change.yieldDg = .some(try recipeTenths(yield, range: 1...10000, label: "Yield"))
         }
         if grinderID != shot.grinder?.id { change.grinderId = .some(grinderID) }
+        if machineID != (shot.machine?.id ?? shot.machineId) { change.machineId = .some(machineID) }
         if prep != (shot.prep ?? []) { change.prep = prep.map { .init(toolId: $0.toolId, setting: $0.setting) } }
         if boilerCurrent != Self.celsius(shot.boiler?.current) || boilerTarget != Self.celsius(shot.boiler?.target) {
             change.boiler = .some(try boilerPatch())
@@ -226,6 +268,9 @@ struct WebShotEditor: View {
         fields["dose_dg"] = try recipeTenths(dose, range: 1...1000, label: "Dose")
         fields["yield_dg"] = try recipeTenths(yield, range: 1...10000, label: "Yield")
         fields["rating"] = rating
+        // Only once the machines are known: otherwise (or on an older hub)
+        // the hub picks. An explicit "No machine" is sent as null.
+        if let machines, !machines.isEmpty { fields["machine_id"] = machineID as Any? ?? NSNull() }
         if let boiler = try boilerPatch() {
             fields["boiler"] = ["current": boiler.current as Any? ?? NSNull(), "target": boiler.target as Any? ?? NSNull()]
         }

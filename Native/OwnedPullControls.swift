@@ -1199,7 +1199,10 @@ struct OwnedPullControls: View {
         let device = credential
         let boiler = command == .start ? boilerForPull : nil
         if command == .start, boiler == nil { fillBoilerFromCloud() }
-        observer.drive(command, beanID: displayedBean, target: displayedTarget, boiler: boiler) {
+        // The Micra these controls drive, when they know it (the only active
+        // one); otherwise the hub picks the shot's machine.
+        let machineID = command == .start && tankMachineCredential == device ? configuredMicra?.id : nil
+        observer.drive(command, beanID: displayedBean, target: displayedTarget, boiler: boiler, machineID: machineID) {
             visit.active && !dimmed && credential == device && (command != .start || !machineBlocksStart)
         }
     }

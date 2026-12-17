@@ -968,6 +968,7 @@ struct WebShotDetail: View {
                             }
                         }
                     }
+                    if let machine = shot.machine?.name, !machine.isEmpty { LabeledContent("Machine", value: machine) }
                     if let pre = shot.preBrew { LabeledContent("Pre-brew", value: "\(shotTime(pre.in)) + \(shotTime(pre.out)) s") }
                     if let current = shot.boiler?.current {
                         LabeledContent("Boiler") {
