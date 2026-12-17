@@ -1,47 +1,264 @@
 #if os(iOS)
 import SwiftUI
 
+// Settings' Machines: managed gear like Brewers and Recipes
+// (PullGearSettings.swift). The list, a page per machine with its details,
+// Archive and Delete, and under it the machine's controls and care as before.
+
+private func shotCount(_ n: Int) -> String { n == 1 ? "1 shot" : "\(n) shots" }
+
 struct PullMachinesSettings: View {
     let library: PullWebLibrary
     let session: UUID
     @State private var operation = WebSettingsOperation()
-    @State private var machines: [WebMachine]?
+    @State private var machines: [WebMachine] = []
+    @State private var loaded = false
+    @State private var adding = false
+    @State private var showArchived = false
+
+    private var active: [WebMachine] {
+        PullMachineChoice.sorted(machines.filter { !$0.isArchived }, name: \.name, id: \.id)
+    }
+    private var archived: [WebMachine] {
+        PullMachineChoice.sorted(machines.filter(\.isArchived), name: \.name, id: \.id)
+    }
 
     var body: some View {
         PullForm {
             WebSettingsFeedback(operation: operation)
-            if let machines {
-                if machines.isEmpty { Text("No machines configured.").foregroundStyle(Palette.muted) }
-                ForEach(machines) { machine in
-                    NavigationLink {
-                        PullMachineSettings(library: library, session: session, machine: machine)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(machine.name)
-                            Text(machine.model).font(.footnote).foregroundStyle(Palette.muted)
+            if loaded {
+                Section {
+                    if active.isEmpty { Text("No machines yet.").foregroundStyle(Palette.muted) }
+                    ForEach(active) { link($0) }
+                } footer: {
+                    Text("Each espresso shot records the machine it was pulled on.")
+                }
+                if !archived.isEmpty {
+                    Section {
+                        DisclosureGroup(isExpanded: $showArchived) {
+                            ForEach(archived) { link($0) }
+                        } label: {
+                            Text("Archived (\(archived.count))")
                         }
                     }
-                    .accessibilityIdentifier("machine-" + machine.id)
                 }
             }
-            if let url = webSettingsURL(library, path: "/settings", fragment: "devices") {
-                Link("Add or remove machines in Pull Web", destination: url)
-            }
         }
+        .disabled(operation.busy)
         .navigationTitle("Machines")
         .task { await load() }
         .refreshable { await load() }
-        .toolbar { Button("Refresh") { Task { await load() } }.disabled(operation.busy) }
+        .toolbar {
+            Button("Add machine", systemImage: "plus") { adding = true }.disabled(!loaded)
+        }
+        .sheet(isPresented: $adding) {
+            NavigationStack {
+                PullMachineEditor(library: library, session: session, machine: nil) { _ in
+                    Task { await load() }
+                }
+            }
+        }
+    }
+
+    private func link(_ machine: WebMachine) -> some View {
+        NavigationLink {
+            // The list reads again when it is back on screen (`.task`):
+            // reloading now could take this row, and the page, away.
+            PullMachineEditor(library: library, session: session, machine: machine) { _ in }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(machine.name)
+                let detail = [machine.model.isEmpty ? nil : machine.model, machine.shots.map(shotCount)].compactMap { $0 }
+                if !detail.isEmpty {
+                    Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+        }
+        .accessibilityIdentifier("machine-" + machine.id)
     }
 
     private func load() async {
         await operation.run(library, session: session) {
             try await PullWebAPI.settingsValue($0, path: ["machines"])
-        } apply: { machines = $0 }
+        } apply: { (list: [WebMachine]) in
+            machines = list
+            loaded = true
+        }
     }
 }
 
-private struct PullMachineSettings: View {
+/// One machine: name, model, serial number and note, its shot count, Save,
+/// Archive and Delete; then its controls and care, unchanged
+/// (`PullMachineSettings`). Nil: a new machine, in a sheet.
+struct PullMachineEditor: View {
+    let library: PullWebLibrary
+    let session: UUID
+    let original: WebMachine?
+    /// The saved machine, nil after a delete.
+    let changed: (WebMachine?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var operation = WebSettingsOperation()
+    @State private var machine: WebMachine?
+    @State private var name: String
+    @State private var model: String
+    @State private var serial: String
+    @State private var note: String
+    @State private var confirmingDelete = false
+    /// The server refused the delete (shots use it): offer Archive.
+    @State private var offeringArchive: String?
+
+    init(library: PullWebLibrary, session: UUID, machine: WebMachine?, changed: @escaping (WebMachine?) -> Void) {
+        self.library = library
+        self.session = session
+        self.original = machine
+        self.changed = changed
+        _machine = State(initialValue: machine)
+        _name = State(initialValue: machine?.name ?? "")
+        _model = State(initialValue: machine?.model ?? "")
+        _serial = State(initialValue: machine?.serial ?? "")
+        _note = State(initialValue: machine?.note ?? "")
+    }
+
+    var body: some View {
+        PullForm {
+            WebSettingsFeedback(operation: operation)
+            Section {
+                PullFieldRow(title: "Name", text: $name, prompt: "Required")
+                PullFieldRow(title: "Model", text: $model, prompt: "Optional")
+                PullFieldRow(title: "Serial number", text: $serial, prompt: "Optional")
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                PullFieldRow(title: "Note", text: $note, prompt: "Optional")
+            }
+            if let machine {
+                Section {
+                    if let shots = machine.shots { LabeledContent("Shots", value: "\(shots)") }
+                    if machine.isArchived { LabeledContent("Status", value: "Archived") }
+                }
+                Section {
+                    Button("Save", systemImage: "checkmark", action: save).disabled(!valid || fields.isEmpty)
+                }
+                Section {
+                    NavigationLink {
+                        PullMachineSettings(library: library, session: session, machine: machine)
+                    } label: {
+                        Label("Controls and care", image: "PullMachine")
+                    }
+                    .accessibilityIdentifier("machine-controls-" + machine.id)
+                } footer: {
+                    Text("La Marzocco cloud controls, local Bluetooth, care history and cleaning.")
+                }
+                Section {
+                    Button(machine.isArchived ? "Unarchive" : "Archive",
+                           systemImage: machine.isArchived ? "arrow.up.bin" : "archivebox") {
+                        setArchived(!machine.isArchived)
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        .disabled((machine.shots ?? 0) > 0)
+                } footer: {
+                    if let shots = machine.shots, shots > 0 {
+                        Text("Used in \(shotCount(shots)), so it can’t be deleted. Archive it to stop offering it for new shots; its shots keep it.")
+                    } else {
+                        Text("Archived machines aren’t offered for new shots or hubs; old shots keep them.")
+                    }
+                }
+            }
+        }
+        .disabled(operation.busy)
+        .navigationTitle(original == nil ? "Add machine" : (machine?.name ?? "Machine"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if original == nil {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(operation.busy) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add", action: save).disabled(!valid || operation.busy)
+                }
+            }
+        }
+        .interactiveDismissDisabled(operation.busy)
+        .confirmationDialog("Delete \(machine?.name ?? "machine")?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive, action: delete)
+        } message: {
+            Text("This can’t be undone.")
+        }
+        .alert("Archive instead?", isPresented: Binding(get: { offeringArchive != nil },
+                                                        set: { if !$0 { offeringArchive = nil } })) {
+            Button("Archive") { setArchived(true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(offeringArchive ?? "")
+        }
+    }
+
+    private var valid: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            [name, model, serial].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).count <= 60 } &&
+            note.trimmingCharacters(in: .whitespacesAndNewlines).count <= 200
+    }
+
+    /// Everything for a new machine; for a saved one, what changed.
+    private var fields: [String: Any] {
+        guard let machine else { return ["name": name, "model": model, "serial": serial, "note": note] }
+        var fields: [String: Any] = [:]
+        if name != machine.name { fields["name"] = name }
+        if model != machine.model { fields["model"] = model }
+        if serial != (machine.serial ?? "") { fields["serial"] = serial }
+        if note != (machine.note ?? "") { fields["note"] = note }
+        return fields
+    }
+
+    private func save() { send(fields, notice: "Machine saved.") }
+
+    private func setArchived(_ archived: Bool) {
+        send(["archived": archived], notice: archived ? "Machine archived." : "Machine unarchived.")
+    }
+
+    private func send(_ fields: [String: Any], notice: String) {
+        guard !fields.isEmpty else { return }
+        let id = machine?.id
+        Task {
+            await operation.run(library, session: session, notice: id == nil ? nil : notice) { credential in
+                let saved: WebMachine = try await PullWebAPI.saveGear(credential, resource: "machines", id: id, fields: fields)
+                if let id, saved.id != id { throw PullWebError.invalidResponse }
+                return saved
+            } apply: { saved in
+                machine = saved
+                name = saved.name
+                model = saved.model
+                serial = saved.serial ?? ""
+                note = saved.note ?? ""
+                changed(saved)
+                if id == nil { dismiss() }
+            }
+        }
+    }
+
+    private func delete() {
+        guard let machine else { return }
+        Task {
+            var refused: String?
+            await operation.run(library, session: session) { credential in
+                do {
+                    try await PullWebAPI.deleteGear(credential, resource: "machines", id: machine.id)
+                    return true
+                } catch let refusal as WebServerRefusal where refusal.status == 409 {
+                    refused = refusal.message
+                    return false
+                } catch PullWebError.status(409) {
+                    refused = "\(machine.name) is used by shots."
+                    return false
+                }
+            } apply: { deleted in
+                guard deleted else { return }
+                changed(nil)
+                dismiss()
+            }
+            if let refused { offeringArchive = refused }
+        }
+    }
+}
+
+struct PullMachineSettings: View {
     @Environment(ShotStopperObserver.self) private var observer
     let library: PullWebLibrary
     let session: UUID
@@ -54,7 +271,6 @@ private struct PullMachineSettings: View {
     @State private var confirmation: Command?
     @State private var numberEdit: NumberEdit?
     @State private var scheduling = false
-    @State private var configuring = false
     /// The control whose command is on its way (Command.key).
     @State private var sending: String?
 
@@ -121,7 +337,6 @@ private struct PullMachineSettings: View {
                 NavigationLink("Care history and reminders") {
                     PullMachineCare(library: library, session: session, machineID: machine.id)
                 }
-                Button("Edit machine details") { configuring = true }
                 LabeledContent("Local BLE token", value: machine.hasBleToken ? "Configured" : "Not configured")
                 if let url = webSettingsURL(library, path: "/settings/machines/" + machine.id) {
                     Link("Open machine in Pull Web", destination: url)
@@ -154,9 +369,6 @@ private struct PullMachineSettings: View {
             MachineScheduleForm(steamAvailable: cloud?.wakeUps?.steamSupported == true) { fields in
                 issue(Command(title: "Add schedule", detail: "", method: "POST", path: ["wake-ups"], fields: fields))
             }
-        }
-        .sheet(isPresented: $configuring) {
-            MachineIdentityForm(library: library, session: session, machine: machine) { machine = $0 }
         }
     }
 

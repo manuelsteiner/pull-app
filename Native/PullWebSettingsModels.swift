@@ -25,6 +25,14 @@ struct WebMachine: Decodable, Identifiable {
     let lmUsername: String?
     let cloud: Cloud?
     let preExtraction: PreExtraction?
+    /// Added with machines as managed gear; nil from older hubs.
+    let note: String?
+    /// Unix s; archived machines are kept for old shots only.
+    let archivedAt: TimeInterval?
+    /// Espresso shots recorded on this machine; nil from older hubs.
+    let shots: Int?
+
+    var isArchived: Bool { archivedAt != nil }
 
     struct Cloud: Decodable {
         let connected: Bool

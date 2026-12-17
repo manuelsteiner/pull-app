@@ -108,7 +108,11 @@ struct PullHubMachineAssignment: View {
                 try await PullWebAPI.settingsValue(credential, path: ["machines"])
             return (hub, options)
         } apply: { result in
-            machines = result.1
+            // Archived machines are never offered; the saved one keeps its
+            // name in the picker if it was archived.
+            machines = result.1.filter { machine in
+                !machine.isArchived || result.0.machine == .assigned(machine.id)
+            }
             saved = result.0.machine
             choice = result.0.machine
         }

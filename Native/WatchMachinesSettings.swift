@@ -50,7 +50,7 @@ struct WatchMachinesSettings: View {
         defer { loading = false }
         do {
             let result: [WebMachine] = try await PullWebAPI.settingsValue(credential, path: ["machines"])
-            if link.inbox.credential == credential, !Task.isCancelled { machines = result }
+            if link.inbox.credential == credential, !Task.isCancelled { machines = result.filter { !$0.isArchived } }
         } catch {
             if !Task.isCancelled { self.error = await watchMachineError(error, link: link) }
         }

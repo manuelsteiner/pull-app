@@ -10,10 +10,13 @@ struct PullTankMachine: Codable, Equatable, Sendable {
         let model: String
         let serial: String?
         let hasBleToken: Bool
+        /// Archived machines are never the one a pull uses (nil: older hubs).
+        var archivedAt: TimeInterval? = nil
     }
 
     static func onlyMicra(_ machines: [Configured]) -> Configured? {
-        guard machines.count == 1, let machine = machines.first,
+        let active = machines.filter { $0.archivedAt == nil }
+        guard active.count == 1, let machine = active.first,
               machine.model.localizedCaseInsensitiveContains("Micra") else { return nil }
         return machine
     }
