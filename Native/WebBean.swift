@@ -386,6 +386,17 @@ extension WebBean {
         return "\(max(0, Int(gramsLeft.rounded(.down)))) g"
     }
 
+    /// How full the bag is, 0…1 (grams left over the bag size), for the
+    /// Beans list's fill bar; nil wherever there's no grams label or no
+    /// bag size.
+    var bagFill: Double? {
+        guard gramsLeftLabel != nil, let gramsLeft, let bagG, bagG > 0 else { return nil }
+        return min(1, max(0, gramsLeft / Double(bagG)))
+    }
+
+    /// Nearly empty (15 % or less left): the number and the bar go amber.
+    var bagIsLow: Bool { bagFill.map { $0 <= 0.15 } ?? false }
+
     /// A finished bag's line in the Beans list, what it made (Pull Web's
     /// list): "Finished · 12 shots · 3 brews", "Finished · 1 shot", plain
     /// "Finished" with neither; nil for an open bag.

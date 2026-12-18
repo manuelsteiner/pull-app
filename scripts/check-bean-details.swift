@@ -54,6 +54,20 @@ struct CheckBeanDetails {
         precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": null, "target_g": 36}"#).gramsLeftLabel == nil)
         precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": 80, "archived_at": 1}"#).gramsLeftLabel == nil)
         precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": -4}"#).gramsLeftLabel == "0 g")
+        // The label is the number only: no "left" (the fill bar says it).
+        precondition(!(try! decode(#"{"id": "a", "name": "A", "grams_left": 163.7, "bag_g": 250}"#).gramsLeftLabel!.contains("left")))
+        // The fill bar: grams left over the bag size, clamped 0…1; amber at 15 % or less.
+        let fill = { (json: String) in try! decode(json) }
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": 125, "bag_g": 250}"#).bagFill == 0.5)
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": 600, "bag_g": 500}"#).bagFill == 1)
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": -4, "bag_g": 500}"#).bagFill == 0)
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": null, "bag_g": 500}"#).bagFill == nil)
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": 80, "bag_g": 500, "archived_at": 1}"#).bagFill == nil)
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": 80, "bag_g": 0}"#).bagFill == nil)
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": 75, "bag_g": 500}"#).bagIsLow)
+        precondition(fill(#"{"id": "a", "name": "A", "grams_left": 38, "bag_g": 500}"#).bagIsLow)
+        precondition(!fill(#"{"id": "a", "name": "A", "grams_left": 76, "bag_g": 500}"#).bagIsLow)
+        precondition(!fill(#"{"id": "a", "name": "A", "grams_left": 76}"#).bagIsLow)
 
         // The origin line falls back to country and process.
         let fallback = try decode(#"{"id": "a", "name": "B", "origin": "", "country": "Kenya", "processing": "washed"}"#)

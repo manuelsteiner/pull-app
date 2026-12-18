@@ -1,7 +1,9 @@
 #if os(iOS) && DEBUG
 import SwiftUI
 
-/// The Beans list's rows for a new bag, a started bag, a finished bag (12
+/// The Beans list's rows (grams over a fill bar, amber when nearly empty)
+/// for a new bag, a started bag, a nearly empty one (38 of 500 g), a full
+/// 1000 g bag, a finished bag (12
 /// shots · 3 brews) and one that made nothing, a bag
 /// with filter brews only (not new), one without a bag size (no grams), bags
 /// with a tall (81 × 112), square and wide cutout, which stand on the row
@@ -50,24 +52,26 @@ private struct WebBeanRowSamples: View {
         }
         let json = """
         [{"id": "longlines000001", "name": "El Paraíso Lychee Double Anaerobic", "origin": "Colombia, Fermentation",
-          "roaster": {"name": "SQR Coffee"}, "target_g": 36, "shots": 4, "last_pulled_at": 1795150000, "grams_left": 163,
+          "roaster": {"name": "SQR Coffee"}, "target_g": 36, "shots": 4, "last_pulled_at": 1795150000, "grams_left": 163, "bag_g": 250,
           "roast_date": "\(ago(10))", "rest_days": [7, 23], "freeze": {"from": "\(ago(8))", "until": "\(ago(6))"}},
          {"id": "longlines000002", "name": "Finca Deborah", "origin": "Panama, Volcán, Gesha, washed, carbonic maceration",
-          "roaster": {"name": "Very Long Roastery Name"}, "target_g": 36, "shots": 0, "brews": 0, "grams_left": 1000,
+          "roaster": {"name": "Very Long Roastery Name"}, "target_g": 36, "shots": 0, "brews": 0, "grams_left": 1000, "bag_g": 1000,
           "roast_date": "\(ago(2))", "rest_days": [21, 60], "decaffeinated": true},
          {"id": "newbag000000001", "name": "Hartume", "origin": "Ethiopia, natural", "roaster": {"name": "Example Roasters"},
-          "target_g": 40, "shots": 0, "brews": 0, "grams_left": 250, "archived_at": null},
+          "target_g": 40, "shots": 0, "brews": 0, "grams_left": 250, "bag_g": 250, "archived_at": null},
          {"id": "started00000001", "name": "La Palma", "origin": "Colombia, washed", "roaster": {"name": "Example Roasters"},
-          "target_g": 36, "shots": 5, "last_pulled_at": 1795150000, "grams_left": 163.6},
+          "target_g": 36, "shots": 5, "last_pulled_at": 1795150000, "grams_left": 163.6, "bag_g": 500},
+         {"id": "nearlyempty0001", "name": "Kochere", "origin": "Ethiopia, washed", "roaster": {"name": "Example Roasters"},
+          "target_g": 36, "shots": 22, "last_pulled_at": 1795150000, "grams_left": 38, "bag_g": 500},
          {"id": "finished0000001", "name": "Kiamabara", "origin": "Kenya, washed", "roaster": {"name": "Example Roasters"},
-          "target_g": 38, "shots": 12, "brews": 3, "archived_at": 1795150000, "grams_left": 40},
+          "target_g": 38, "shots": 12, "brews": 3, "archived_at": 1795150000, "grams_left": 40, "bag_g": 250},
          {"id": "finished0000002", "name": "Nothing Made", "origin": "Kenya, natural", "roaster": {"name": "Example Roasters"},
           "shots": 0, "brews": 0, "archived_at": 1795150000},
          {"id": "tallcutout00001", "name": "Gesha Village Lot 74 Extra Long Name", "origin": "Ethiopia, washed",
-          "roaster": {"name": "Example Roasters"}, "target_g": 36, "shots": 0, "brews": 2, "grams_left": 1000,
+          "roaster": {"name": "Example Roasters"}, "target_g": 36, "shots": 0, "brews": 2, "grams_left": 620, "bag_g": 1000,
           "cutout": {"id": "c4aaaaaaaaaaaaa", "url": "/files/c4aaaaaaaaaaaaa"}},
          {"id": "squarecutout001", "name": "Huila Decaf", "origin": "Colombia, sugarcane", "roaster": {"name": "Example Roasters"},
-          "target_g": 36, "shots": 3, "last_pulled_at": 1795150000, "grams_left": 52,
+          "target_g": 36, "shots": 3, "last_pulled_at": 1795150000, "grams_left": 52, "bag_g": 250,
           "cutout": {"id": "c5aaaaaaaaaaaaa", "url": "/files/c5aaaaaaaaaaaaa"}},
          {"id": "widecutout00001", "name": "Tin of Sumatra", "origin": "Indonesia, wet hulled", "roaster": {"name": "Example Roasters"},
           "target_g": 38, "shots": 8, "last_pulled_at": 1795150000,

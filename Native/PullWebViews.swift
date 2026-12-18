@@ -358,19 +358,17 @@ struct WebBeansView: View {
     }
 }
 
-/// A Beans list row: the art (with the New bag pill on a bag without shots
-/// or brews that isn't finished), name, roaster · origin, the resting state
-/// (what it made, on a finished bag), and the grams left in the bag ("163 g"
-/// over "left").
+/// A Beans list row: the art, name, roaster · origin, the resting state
+/// (what it made, on a finished bag), and on the right the grams left in
+/// the bag ("163 g") over a thin bar of how full it is, with the New bag
+/// pill above them on a bag without shots or brews that isn't finished.
 struct WebBeanRow<Art: View>: View {
     let bean: WebBean
     @ViewBuilder var art: Art
-    /// Half the body font's cap height: the name's first line's centre sits
-    /// this far above its baseline.
-    @ScaledMetric(relativeTo: .body) private var nameCapCentre: CGFloat = 6
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    /// Twice how far a new bag's grams sit lower, clear of the pill.
-    @ScaledMetric(relativeTo: .subheadline) private var gramsBelowPill: CGFloat = 26
+    /// The pill's gap to the grams below it (Pull Web: ~6 pt).
+    @ScaledMetric(relativeTo: .subheadline) private var pillGap: CGFloat = 6
+    /// The grams' gap to the fill bar (Pull Web: ~5 pt).
+    @ScaledMetric(relativeTo: .subheadline) private var barGap: CGFloat = 5
 
     var body: some View {
         HStack(spacing: 12) {
@@ -381,9 +379,6 @@ struct WebBeanRow<Art: View>: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(bean.name).font(.body.weight(.medium))
                     .lineLimit(1)
-                    // Room so a long name truncates before the pill.
-                    .padding(.trailing, bean.isNewBag ? 12 : 0)
-                    .alignmentGuide(.beanNameLine) { $0[.firstTextBaseline] - nameCapCentre }
                     .accessibilityLabel(bean.isNewBag ? "\(bean.name), New bag" : bean.name)
                 let secondary = [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !secondary.isEmpty {
@@ -405,52 +400,49 @@ struct WebBeanRow<Art: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ZStack(alignment: .trailing) {
-                // Keep the pill's width clear of the name, grams or not.
-                if bean.isNewBag { PullNewBagPill().hidden() }
-                if let left = bean.gramsLeftLabel {
-                    // Wide (iPad): "163 g left" on one line; narrow: "left"
-                    // small under the grams, as Pull Web.
-                    Group {
-                        if sizeClass == .regular {
-                            Text(left + " left").font(.subheadline.monospacedDigit())
-                        } else {
-                            VStack(alignment: .trailing, spacing: 0) {
-                                Text(left).font(.subheadline.monospacedDigit())
-                                Text("left").font(.caption2)
-                            }
-                        }
-                    }
-                    .foregroundStyle(Palette.muted)
-                    // Below the pill on a new bag (as Pull Web): centred in
-                    // the row, this padding moves it down by half.
-                    .padding(.top, bean.isNewBag ? gramsBelowPill : 0)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(left.replacingOccurrences(of: " g", with: " grams") + " left")
+            // Pill, grams and bar in one column centred in the row, so a new
+            // bag's room above the pill matches the room below the bar.
+            VStack(alignment: .trailing, spacing: 0) {
+                if bean.isNewBag {
+                    PullNewBagPill()
+                        .padding(.bottom, bean.gramsLeftLabel == nil ? 0 : pillGap)
                 }
+                if let left = bean.gramsLeftLabel { grams(left) }
             }
             .fixedSize()
         }
         .padding(.vertical, 4)
-        // The pill level with the name's first line, its right edge on the
-        // grams left (as Pull Web); an overlay, so the row's height and centring
-        // don't move.
-        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .beanNameLine)) {
-            if bean.isNewBag {
-                PullNewBagPill().alignmentGuide(.beanNameLine) { $0[VerticalAlignment.center] }
-            }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("web-home-bean-\(bean.id)")
     }
-}
 
-private extension VerticalAlignment {
-    /// The centre of a Beans list row's name line, for the New bag pill.
-    enum BeanNameLine: AlignmentID {
-        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.top] }
+    /// "163 g" over the fill bar, phone and iPad alike. The bar is as wide
+    /// as "500 g" (wider only under a wider number), so the bars line up
+    /// down the list; amber at 15 % or less, as Pull Web.
+    private func grams(_ left: String) -> some View {
+        let tint = bean.bagIsLow ? Palette.amber : Palette.muted
+        return ZStack(alignment: .trailing) {
+            Text("500 g").hidden()
+            Text(left).foregroundStyle(tint)
+        }
+        .font(.subheadline.monospacedDigit())
+        .padding(.bottom, bean.bagFill == nil ? 0 : barGap + 3)
+        .overlay(alignment: .bottom) {
+            if let fill = bean.bagFill {
+                Capsule().fill(Palette.track)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { box in
+                            Capsule().fill(bean.bagIsLow ? Palette.amber : Palette.dim)
+                                .frame(width: box.size.width * fill)
+                        }
+                    }
+                    .frame(height: 3)
+                    .clipShape(Capsule())
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(left.replacingOccurrences(of: " g", with: " grams") + " left")
     }
-    static let beanNameLine = VerticalAlignment(BeanNameLine.self)
 }
 
 private struct WebBeanPicker: View {
