@@ -359,8 +359,9 @@ struct WebBeansView: View {
 }
 
 /// A Beans list row: the art (with the New bag pill on a bag without shots
-/// or brews that isn't finished), name, roaster · origin, the resting state,
-/// and the grams left in the bag ("163 g" over "left").
+/// or brews that isn't finished), name, roaster · origin, the resting state
+/// (what it made, on a finished bag), and the grams left in the bag ("163 g"
+/// over "left").
 struct WebBeanRow<Art: View>: View {
     let bean: WebBean
     @ViewBuilder var art: Art
@@ -374,27 +375,36 @@ struct WebBeanRow<Art: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             art
+            // One line each, cut with an ellipsis (as Pull Web), so every
+            // row is the same height: the text column takes the room left
+            // and gives way; the grams keep their own width.
             VStack(alignment: .leading, spacing: 3) {
                 Text(bean.name).font(.body.weight(.medium))
+                    .lineLimit(1)
                     // Room so a long name truncates before the pill.
                     .padding(.trailing, bean.isNewBag ? 12 : 0)
                     .alignmentGuide(.beanNameLine) { $0[.firstTextBaseline] - nameCapCentre }
                     .accessibilityLabel(bean.isNewBag ? "\(bean.name), New bag" : bean.name)
                 let secondary = [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !secondary.isEmpty {
-                    Text(secondary).font(.footnote).foregroundStyle(Palette.muted)
+                    Text(secondary).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
                 }
-                if let rest = bean.rest {
+                if let finished = bean.finishedLine {
+                    Text(finished).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
+                } else if let rest = bean.rest {
                     HStack(spacing: 6) {
                         PullRestDot(rest: rest)
-                        Text(rest.label)
+                        // "In its window, 15 days left · 2 days frozen" (Pull Web's list).
+                        let note = rest == .frozen ? nil : bean.freezeNote
+                        Text([rest.label, note].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
                     }
                     .font(.footnote).foregroundStyle(Palette.muted)
                 } else if let note = bean.freezeNote {
                     Text(note.prefix(1).capitalized + note.dropFirst()).font(.footnote).foregroundStyle(Palette.muted)
+                        .lineLimit(1)
                 }
             }
-            Spacer(minLength: 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .trailing) {
                 // Keep the pill's width clear of the name, grams or not.
                 if bean.isNewBag { PullNewBagPill().hidden() }
@@ -419,6 +429,7 @@ struct WebBeanRow<Art: View>: View {
                     .accessibilityLabel(left.replacingOccurrences(of: " g", with: " grams") + " left")
                 }
             }
+            .fixedSize()
         }
         .padding(.vertical, 4)
         // The pill level with the name's first line, its right edge on the

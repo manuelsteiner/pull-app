@@ -386,6 +386,18 @@ extension WebBean {
         return "\(max(0, Int(gramsLeft.rounded(.down)))) g"
     }
 
+    /// A finished bag's line in the Beans list, what it made (Pull Web's
+    /// list): "Finished · 12 shots · 3 brews", "Finished · 1 shot", plain
+    /// "Finished" with neither; nil for an open bag.
+    var finishedLine: String? {
+        guard archivedAt != nil else { return nil }
+        let count = { (n: Int?, one: String) -> String? in
+            guard let n, n > 0 else { return nil }
+            return n == 1 ? "1 \(one)" : "\(n) \(one)s"
+        }
+        return (["Finished", count(shots, "shot"), count(brews, "brew")].compactMap { $0 }).joined(separator: " · ")
+    }
+
     /// "New bag", "Archived", with "Decaf" after it: one tag, or nil.
     var tag: String? {
         let status = archivedAt != nil ? "Archived" : isOpened ? nil : "New bag"

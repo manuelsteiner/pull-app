@@ -1,10 +1,13 @@
 #if os(iOS) && DEBUG
 import SwiftUI
 
-/// The Beans list's rows for a new bag, a started bag, a finished bag, a bag
+/// The Beans list's rows for a new bag, a started bag, a finished bag (12
+/// shots · 3 brews) and one that made nothing, a bag
 /// with filter brews only (not new), one without a bag size (no grams), bags
 /// with a tall (81 × 112), square and wide cutout, which stand on the row
 /// and must stay whole in their box, and one with a cover photo, in
+/// and two with a long roaster · origin and resting line, which must stay one
+/// line each, cut with an ellipsis, in
 /// light and dark: the Xcode previews below, and on a simulator with the
 /// launch argument `-PullBeanRowSnapshot` (light) or `-PullBeanRowSnapshotDark`
 /// (for screenshots without a server).
@@ -39,13 +42,27 @@ private struct WebBeanRowSamples: View {
     static let beans: [WebBean] = {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        // Days before today as "YYYY-MM-DD", so the resting lines hold.
+        func ago(_ days: Int) -> String {
+            let date = Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
+            let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        }
         let json = """
-        [{"id": "newbag000000001", "name": "Hartume", "origin": "Ethiopia, natural", "roaster": {"name": "Example Roasters"},
+        [{"id": "longlines000001", "name": "El Paraíso Lychee Double Anaerobic", "origin": "Colombia, Fermentation",
+          "roaster": {"name": "SQR Coffee"}, "target_g": 36, "shots": 4, "last_pulled_at": 1795150000, "grams_left": 163,
+          "roast_date": "\(ago(10))", "rest_days": [7, 23], "freeze": {"from": "\(ago(8))", "until": "\(ago(6))"}},
+         {"id": "longlines000002", "name": "Finca Deborah", "origin": "Panama, Volcán, Gesha, washed, carbonic maceration",
+          "roaster": {"name": "Very Long Roastery Name"}, "target_g": 36, "shots": 0, "brews": 0, "grams_left": 1000,
+          "roast_date": "\(ago(2))", "rest_days": [21, 60], "decaffeinated": true},
+         {"id": "newbag000000001", "name": "Hartume", "origin": "Ethiopia, natural", "roaster": {"name": "Example Roasters"},
           "target_g": 40, "shots": 0, "brews": 0, "grams_left": 250, "archived_at": null},
          {"id": "started00000001", "name": "La Palma", "origin": "Colombia, washed", "roaster": {"name": "Example Roasters"},
           "target_g": 36, "shots": 5, "last_pulled_at": 1795150000, "grams_left": 163.6},
          {"id": "finished0000001", "name": "Kiamabara", "origin": "Kenya, washed", "roaster": {"name": "Example Roasters"},
-          "target_g": 38, "shots": 0, "archived_at": 1795150000, "grams_left": 40},
+          "target_g": 38, "shots": 12, "brews": 3, "archived_at": 1795150000, "grams_left": 40},
+         {"id": "finished0000002", "name": "Nothing Made", "origin": "Kenya, natural", "roaster": {"name": "Example Roasters"},
+          "shots": 0, "brews": 0, "archived_at": 1795150000},
          {"id": "tallcutout00001", "name": "Gesha Village Lot 74 Extra Long Name", "origin": "Ethiopia, washed",
           "roaster": {"name": "Example Roasters"}, "target_g": 36, "shots": 0, "brews": 2, "grams_left": 1000,
           "cutout": {"id": "c4aaaaaaaaaaaaa", "url": "/files/c4aaaaaaaaaaaaa"}},

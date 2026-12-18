@@ -168,6 +168,16 @@ struct CheckBeanDetails {
         let counted = try decode(#"{"id": "a", "name": "A", "grams_left": 500, "shots_left": 27, "brews_left": 33, "left_text": "500 g left · about 27 shots or 33 brews", "cutout": {"id": "w3zftup54mh9nkr", "url": "/files/w3zftup54mh9nkr?v=122e62f72353"}}"#)
         precondition(counted.gramsLeft == 500 && counted.shotsLeft == 27 && counted.artwork?.recordID == "w3zftup54mh9nkr")
 
-        print("Bean details passed: old and new keys, origin fallback, clearing, flavour chips, limits.")
+        // A finished bag's list line: what it made, singular for one.
+        let finished = { (extra: String) in try! decode(#"{"id": "f", "name": "F", "archived_at": 1795150000"# + extra + "}").finishedLine }
+        precondition(finished("") == "Finished")
+        precondition(finished(#", "shots": 0, "brews": 0"#) == "Finished")
+        precondition(finished(#", "shots": 12"#) == "Finished · 12 shots")
+        precondition(finished(#", "shots": 0, "brews": 3"#) == "Finished · 3 brews")
+        precondition(finished(#", "shots": 1, "brews": 1"#) == "Finished · 1 shot · 1 brew")
+        precondition(finished(#", "shots": 12, "brews": 3"#) == "Finished · 12 shots · 3 brews")
+        precondition(try! decode(#"{"id": "o", "name": "O", "shots": 4}"#).finishedLine == nil, "An open bag keeps its rest line")
+
+        print("Bean details passed: old and new keys, origin fallback, clearing, flavour chips, limits, finished line.")
     }
 }
