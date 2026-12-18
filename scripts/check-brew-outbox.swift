@@ -9,6 +9,7 @@ struct CheckBrewOutbox {
         brew.method = "pourover"
         brew.beanId = "bean1"
         brew.waterDg = 2500
+        brew.yieldDg = 2105
         brew.doseDg = 150
         brew.prep = [WebPrepStep(toolId: "wdt", setting: nil, name: "WDT"), WebPrepStep(toolId: "rinse", setting: "hot")]
         brew.samples = [BrewSample(t: 0, w: 0), BrewSample(t: 10, w: 400)]
@@ -57,6 +58,12 @@ struct CheckBrewOutbox {
         precondition(body["id"] as? String == "eeeeeeeeeeeeeee" && body["source"] as? String == "phone")
         precondition(body["duration_ds"] as? Int == 767 && body["water_dg"] as? Int == 2500 && body["dose_dg"] as? Int == 150)
         precondition(body["note"] == nil, "an empty note stays out")
+        precondition(body["yield_dg"] as? Int == 2105, "in the cup goes up as yield_dg")
+        var dry = b
+        dry.yieldDg = nil
+        precondition(dry.uploadBody["yield_dg"] == nil, "no weight in the cup: left out")
+        let decoded = try JSONDecoder().decode(OwnedBrew.self, from: JSONEncoder().encode(b))
+        precondition(decoded.yieldDg == 2105, "the outbox keeps the weight in the cup")
         precondition(body["brewer_id"] == nil && body["grind"] == nil, "unknown fields stay out for the carry-over")
         precondition(body["samples_total"] as? Int == 3)
         precondition((body["samples"] as? [[Int]]) == [[0, 0], [10, 400]])

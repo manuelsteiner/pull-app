@@ -321,7 +321,7 @@ struct WebBrewDetail: View {
                 if let method = BrewMethod.label(brew.method) { LabeledContent("Method", value: method) }
                 if let dose = brew.doseDg { LabeledContent("Coffee", value: "\(brewGrams(dose)) g") }
                 if let water = brew.waterDg { LabeledContent("Water", value: "\(brewWater(water)) g") }
-                if let yield = brew.yieldDg { LabeledContent("Beverage", value: "\(brewGrams(yield)) g") }
+                if let yield = brew.yieldDg { LabeledContent("In the cup", value: "\(brewGrams(yield)) g") }
                 if let temp = brew.waterTempC {
                     LabeledContent("Water temperature", value: "\(temp.formatted(.number.precision(.fractionLength(0...1)))) °C")
                 }
@@ -446,6 +446,8 @@ struct WebBrewEditor: View {
     @State private var brewerID: String?
     @State private var dose: String
     @State private var water: String
+    /// "In the cup": the beverage weight, less than the water poured.
+    @State private var yield: String
     @State private var temperature: String
     @State private var grind: String
     @State private var grinderID: String?
@@ -472,6 +474,7 @@ struct WebBrewEditor: View {
         _brewerID = State(initialValue: brew?.brewer?.id)
         _dose = State(initialValue: brew?.doseDg.map(tenths) ?? "")
         _water = State(initialValue: brew?.waterDg.map(tenths) ?? "")
+        _yield = State(initialValue: brew?.yieldDg.map(tenths) ?? "")
         _temperature = State(initialValue: Self.celsius(brew?.waterTempC))
         _grind = State(initialValue: brew?.grind ?? "")
         _grinderID = State(initialValue: brew?.grinder?.id)
@@ -513,6 +516,7 @@ struct WebBrewEditor: View {
                     }
                     numericField("Coffee", unit: "g", text: $dose)
                     numericField("Water", unit: "g", text: $water)
+                    numericField("In the cup", unit: "g", text: $yield, identifier: "brew-edit-yield")
                     numericField("Water temperature", unit: "°C", text: $temperature)
                     PullFieldRow(title: "Grind", text: $grind, prompt: "Not set")
                 }
@@ -646,8 +650,8 @@ struct WebBrewEditor: View {
         }
     }
 
-    private func numericField(_ title: String, unit: String, text: Binding<String>) -> some View {
-        PullFieldRow(title: title, text: text, prompt: "Not set", unit: unit).keyboardType(.decimalPad)
+    private func numericField(_ title: String, unit: String, text: Binding<String>, identifier: String? = nil) -> some View {
+        PullFieldRow(title: title, text: text, prompt: "Not set", unit: unit, identifier: identifier).keyboardType(.decimalPad)
     }
 
     private func loadEquipment() async {
@@ -674,6 +678,7 @@ struct WebBrewEditor: View {
         }
         if dose != (brew.doseDg.map(tenths) ?? "") { change.doseDg = .some(try recipeTenths(dose, range: 1...2000, label: "Coffee")) }
         if water != (brew.waterDg.map(tenths) ?? "") { change.waterDg = .some(try recipeTenths(water, range: 1...50000, label: "Water")) }
+        if yield != (brew.yieldDg.map(tenths) ?? "") { change.yieldDg = .some(try recipeTenths(yield, range: 1...50000, label: "In the cup")) }
         if temperature != Self.celsius(brew.waterTempC) {
             change.waterTempC = .some(try recipeTenths(temperature, range: 0...1000, label: "Water temperature").map { Double($0) / 10 })
         }
@@ -702,6 +707,7 @@ struct WebBrewEditor: View {
         new.beanId = beanID
         new.doseDg = try recipeTenths(dose, range: 1...2000, label: "Coffee")
         new.waterDg = try recipeTenths(water, range: 1...50000, label: "Water")
+        new.yieldDg = try recipeTenths(yield, range: 1...50000, label: "In the cup")
         new.waterTempC = try recipeTenths(temperature, range: 0...1000, label: "Water temperature").map { Double($0) / 10 }
         new.grinderId = grinderID
         new.grind = grind.isEmpty ? nil : grind

@@ -152,6 +152,8 @@ struct OwnedBrew: Codable, Equatable, Sendable {
     var brewerId: String?
     var beanId: String?
     var waterDg: Int?
+    /// "In the cup": the beverage weight, when it was weighed.
+    var yieldDg: Int?
     var doseDg: Int?
     var grinderId: String?
     var grind: String?
@@ -175,6 +177,7 @@ struct OwnedBrew: Codable, Equatable, Sendable {
         put("brewer_id", brewerId)
         put("bean_id", beanId)
         put("water_dg", waterDg)
+        put("yield_dg", yieldDg)
         put("dose_dg", doseDg)
         put("grinder_id", grinderId)
         put("grind", grind)
