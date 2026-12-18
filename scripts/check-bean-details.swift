@@ -140,6 +140,18 @@ struct CheckBeanDetails {
         precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": null, "shots_left": null, "brews_left": null, "left_text": ""}"#).leftLine == nil)
         precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": 124.0, "shots_left": 6}"#).leftLine == "124 g left")
         precondition(try! decode(#"{"id": "a", "name": "A", "shots_left": 8}"#).leftLine == "About 8 shots")
+        // A bag as /api/v1/beans sends it since 16 Dec: the art survives the new keys and their nulls.
+        let bag = try decode("""
+        {"id": "83vi7be4qdzdir3", "name": "Strong", "target_g": 36, "dose_dg": 180, "bag_g": 500,
+         "cover": {"id": "dgtgbxex1n0go6b", "url": "/files/dgtgbxex1n0go6b?v=9b726455f061"},
+         "cutout": {"id": "x9cwp3kxu8vclkv", "url": "/files/x9cwp3kxu8vclkv?v=69383d0490ea"},
+         "grams_left": null, "shots_left": null, "brews_left": null, "left_text": "", "last_shot_ds": null,
+         "photos": [{"id": "dgtgbxex1n0go6b", "url": "/files/dgtgbxex1n0go6b?v=9b726455f061"}]}
+        """)
+        precondition(bag.artwork?.url == "/files/x9cwp3kxu8vclkv?v=69383d0490ea" && bag.artwork?.recordID == "x9cwp3kxu8vclkv")
+        precondition(bag.cover?.url == "/files/dgtgbxex1n0go6b?v=9b726455f061" && bag.leftLine == nil)
+        let counted = try decode(#"{"id": "a", "name": "A", "grams_left": 500, "shots_left": 27, "brews_left": 33, "left_text": "500 g left · about 27 shots or 33 brews", "cutout": {"id": "w3zftup54mh9nkr", "url": "/files/w3zftup54mh9nkr?v=122e62f72353"}}"#)
+        precondition(counted.gramsLeft == 500 && counted.shotsLeft == 27 && counted.artwork?.recordID == "w3zftup54mh9nkr")
 
         print("Bean details passed: old and new keys, origin fallback, clearing, flavour chips, limits.")
     }

@@ -2,6 +2,7 @@
 import Foundation
 import Security
 import ImageIO
+import CryptoKit
 import UIKit
 
 #if os(iOS)
@@ -681,7 +682,41 @@ struct PullWebAPI {
 
     @MainActor static func cachedThumbnail(origin: URL, path: String, cutout: Bool) -> UIImage? {
         guard let url = try? thumbnailURL(origin: origin, path: path, cutout: cutout) else { return nil }
-        return thumbnails.object(forKey: url as NSURL)
+        if let hit = thumbnails.object(forKey: url as NSURL) { return hit }
+        return storedThumbnail(url)
+    }
+
+    /// Bag art on disk too (Caches/BeanArt), so the bean list kept from the
+    /// last refresh (`pullActiveBeanCache`) keeps its art after a relaunch
+    /// while the hub can't be reached. A file URL carries its version
+    /// (`?v=`), so a stored file never goes stale.
+    private static let thumbnailFolder: URL? = FileManager.default
+        .urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("BeanArt", isDirectory: true)
+
+    private static func thumbnailFile(_ url: URL) -> URL? {
+        let name = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        return thumbnailFolder?.appendingPathComponent(name + ".png")
+    }
+
+    /// Files looked for and not found this launch: a view body asks often.
+    @MainActor private static var storedMisses: Set<URL> = []
+
+    @MainActor private static func storedThumbnail(_ url: URL) -> UIImage? {
+        guard !storedMisses.contains(url) else { return nil }
+        guard let file = thumbnailFile(url), let data = try? Data(contentsOf: file),
+              let image = UIImage(data: data), let cgImage = image.cgImage else {
+            storedMisses.insert(url)
+            return nil
+        }
+        thumbnails.setObject(image, forKey: url as NSURL, cost: cgImage.bytesPerRow * cgImage.height)
+        return image
+    }
+
+    private static func storeThumbnail(_ image: UIImage, for url: URL) {
+        guard let folder = thumbnailFolder, let file = thumbnailFile(url), let data = image.pngData() else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
     }
 
     @MainActor private static var thumbnailRequests: [URL: Task<UIImage?, Error>] = [:]
@@ -696,10 +731,17 @@ struct PullWebAPI {
 
     @MainActor static func thumbnail(origin: URL, path: String, cutout: Bool) async throws -> UIImage? {
         guard let url = try thumbnailURL(origin: origin, path: path, cutout: cutout) else { return nil }
-        if let hit = thumbnails.object(forKey: url as NSURL) { return hit }
+        if let hit = thumbnails.object(forKey: url as NSURL) ?? storedThumbnail(url) { return hit }
 
         if let request = thumbnailRequests[url] { return try await request.value }
-        let request = Task { try await downloadThumbnail(url, maximumPixelSize: thumbnailPixels, limit: 4 * 1024 * 1024) }
+        let request = Task {
+            let image = try await downloadThumbnail(url, maximumPixelSize: thumbnailPixels, limit: 4 * 1024 * 1024)
+            if let image {
+                await Task.detached(priority: .utility) { storeThumbnail(image, for: url) }.value
+                storedMisses.remove(url)
+            }
+            return image
+        }
         thumbnailRequests[url] = request
         defer { thumbnailRequests[url] = nil }
         return try await request.value
