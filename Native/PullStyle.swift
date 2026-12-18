@@ -229,9 +229,11 @@ struct PullFlavourChips: View {
 /// card surface with a hairline border and a soft shadow, in the small caps
 /// tag style. Compact, in a list row's top-right corner, it reads "New" a
 /// size smaller; wide, over large art, "New bag". Decorative: the row says
-/// "New bag" itself.
+/// "New bag" itself. With `fill`, it takes the width it is offered, the
+/// word centred in it (a Beans row makes it as wide as the grams below).
 struct PullNewBagPill: View {
     var wide = false
+    var fill = false
 
     var body: some View {
         let size: CGFloat = wide ? 12 : 10
@@ -242,6 +244,7 @@ struct PullNewBagPill: View {
             .foregroundStyle(Palette.text)
             .lineLimit(1)
             .fixedSize()
+            .frame(maxWidth: fill ? .infinity : nil)
             .padding(.horizontal, wide ? 9 : 7)
             .padding(.vertical, wide ? 4 : 2)
             .background(Palette.card, in: Capsule())

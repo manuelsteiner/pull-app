@@ -360,60 +360,99 @@ struct WebBeansView: View {
 
 /// A Beans list row: the art, name, roaster · origin, the resting state
 /// (what it made, on a finished bag), and on the right the grams left in
-/// the bag ("163 g") over a thin bar of how full it is, with the New bag
-/// pill above them on a bag without shots or brews that isn't finished.
+/// the bag ("163 g") over a thin bar of how full it is. A bag without shots
+/// or brews that isn't finished has the New pill at the end of the name's
+/// line; then the grams sit beside the lines under the name, centred on
+/// them, and otherwise they're centred on the whole row (as Pull Web).
 struct WebBeanRow<Art: View>: View {
     let bean: WebBean
     @ViewBuilder var art: Art
-    /// The pill's gap to the grams below it (Pull Web: ~6 pt).
-    @ScaledMetric(relativeTo: .subheadline) private var pillGap: CGFloat = 6
     /// The grams' gap to the fill bar (Pull Web: ~5 pt).
     @ScaledMetric(relativeTo: .subheadline) private var barGap: CGFloat = 5
 
     var body: some View {
+        // With the pill on the name's line, the grams go under it, beside
+        // the lines below the name; with no lines there, beside the row.
+        let besideLines = bean.isNewBag && hasLines
         HStack(spacing: 12) {
             art
             // One line each, cut with an ellipsis (as Pull Web), so every
             // row is the same height: the text column takes the room left
-            // and gives way; the grams keep their own width.
+            // and gives way; the pill and the grams keep their own width.
             VStack(alignment: .leading, spacing: 3) {
-                Text(bean.name).font(.body.weight(.medium))
-                    .lineLimit(1)
-                    .accessibilityLabel(bean.isNewBag ? "\(bean.name), New bag" : bean.name)
-                let secondary = [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
-                if !secondary.isEmpty {
-                    Text(secondary).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
-                }
-                if let finished = bean.finishedLine {
-                    Text(finished).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
-                } else if let rest = bean.rest {
-                    HStack(spacing: 6) {
-                        PullRestDot(rest: rest)
-                        // "In its window, 15 days left · 2 days frozen" (Pull Web's list).
-                        let note = rest == .frozen ? nil : bean.freezeNote
-                        Text([rest.label, note].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
-                    }
-                    .font(.footnote).foregroundStyle(Palette.muted)
-                } else if let note = bean.freezeNote {
-                    Text(note.prefix(1).capitalized + note.dropFirst()).font(.footnote).foregroundStyle(Palette.muted)
+                HStack(spacing: 8) {
+                    Text(bean.name).font(.body.weight(.medium))
                         .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel(bean.isNewBag ? "\(bean.name), New bag" : bean.name)
+                    if bean.isNewBag { badge }
+                }
+                if besideLines {
+                    HStack(spacing: 12) {
+                        lines.frame(maxWidth: .infinity, alignment: .leading)
+                        gramsBlock
+                    }
+                } else {
+                    lines
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Pill, grams and bar in one column centred in the row, so a new
-            // bag's room above the pill matches the room below the bar.
-            VStack(alignment: .trailing, spacing: 0) {
-                if bean.isNewBag {
-                    PullNewBagPill()
-                        .padding(.bottom, bean.gramsLeftLabel == nil ? 0 : pillGap)
-                }
-                if let left = bean.gramsLeftLabel { grams(left) }
-            }
-            .fixedSize()
+            if !besideLines { gramsBlock }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("web-home-bean-\(bean.id)")
+    }
+
+    private var secondary: String {
+        [bean.subtitle, bean.isDecaf ? "Decaf" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Whether anything shows under the name.
+    private var hasLines: Bool {
+        !secondary.isEmpty || bean.finishedLine != nil || bean.rest != nil || bean.freezeNote != nil
+    }
+
+    /// Roaster · origin, and the resting state or what a finished bag made.
+    @ViewBuilder private var lines: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if !secondary.isEmpty {
+                Text(secondary).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
+            }
+            if let finished = bean.finishedLine {
+                Text(finished).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
+            } else if let rest = bean.rest {
+                HStack(spacing: 6) {
+                    PullRestDot(rest: rest)
+                    // "In its window, 15 days left · 2 days frozen" (Pull Web's list).
+                    let note = rest == .frozen ? nil : bean.freezeNote
+                    Text([rest.label, note].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
+                }
+                .font(.footnote).foregroundStyle(Palette.muted)
+            } else if let note = bean.freezeNote {
+                Text(note.prefix(1).capitalized + note.dropFirst()).font(.footnote).foregroundStyle(Palette.muted)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// The New pill as wide as the grams and bar below it ("500 g", or the
+    /// number if wider), the word centred, so all three share both edges.
+    private var badge: some View {
+        WidthOfFirst {
+            ZStack {
+                Text("500 g")
+                if let left = bean.gramsLeftLabel { Text(left) }
+            }
+            .font(.subheadline.monospacedDigit())
+            .hidden()
+            PullNewBagPill(fill: true)
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var gramsBlock: some View {
+        if let left = bean.gramsLeftLabel { grams(left).fixedSize() }
     }
 
     /// "163 g" over the fill bar, phone and iPad alike. The bar is as wide
@@ -429,7 +468,7 @@ struct WebBeanRow<Art: View>: View {
         .padding(.bottom, bean.bagFill == nil ? 0 : barGap + 3)
         .overlay(alignment: .bottom) {
             if let fill = bean.bagFill {
-                Capsule().fill(Palette.track)
+                Capsule().fill(Palette.line)
                     .overlay(alignment: .leading) {
                         GeometryReader { box in
                             Capsule().fill(bean.bagIsLow ? Palette.amber : Palette.dim)
@@ -442,6 +481,23 @@ struct WebBeanRow<Art: View>: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(left.replacingOccurrences(of: " g", with: " grams") + " left")
+    }
+}
+
+/// Two views: the first, hidden, sets the width (its ideal one, or the
+/// second's if wider); the second is laid out at that width and sets the
+/// height. A Beans row sizes its New pill to the grams column this way.
+private struct WidthOfFirst: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let width = max(subviews[0].sizeThatFits(.unspecified).width, subviews[1].sizeThatFits(.unspecified).width)
+        return CGSize(width: width, height: subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: .unspecified)
+        subviews[1].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 
