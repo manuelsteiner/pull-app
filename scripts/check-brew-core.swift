@@ -260,6 +260,51 @@ struct CheckBrewCore {
         check(brewDifferenceText(65) == ("+1:05", "") && brewDifferenceText(-60) == ("\u{2212}1:00", ""), "a minute or more")
     }
 
+    /// A curve from (t, w) pairs.
+    static func curve(_ pairs: [(Int, Int)]) -> [BrewSample] { pairs.map { BrewSample(t: $0.0, w: $0.1) } }
+
+    /// Settled weight: a swirl's spike, a lifted brewer, still pouring (the server's `brew` tests).
+    static func settledWater() {
+        // The last pour to 252.1 g, a swirl (257.1, down to ~200, back), then 251.9 by the stop.
+        var swirl: [(Int, Int)] = (0...700).map { ($0, min(max($0 - 20, 0) * 5, 2521)) }
+        for w in [2571, 2555, 2336, 2085, 2005, 2108, 2033, 2214, 2432] {
+            for _ in 0..<5 { swirl.append((swirl.count, w)) }
+        }
+        for _ in 0..<750 { swirl.append((swirl.count, 2519)) }
+        let samples = curve(swirl)
+        let stop = samples.last!.t
+        let facts = BrewFacts(samples: samples, stopDs: stop)
+        check(facts.pours.count == 1, "swirl: one pour, not two \(facts.pours)")
+        check(facts.pours.first.map { $0.endDs < 600 } == true, "swirl: the pour ends before the swirl")
+        check(facts.drawdownDs == stop - (facts.pours.first?.endDs ?? 0), "swirl: drawdown from the pour's end \(String(describing: facts.drawdownDs))")
+        check((facts.peakRate ?? 99) < 10, "swirl: peak rate is the pour's \(String(describing: facts.peakRate))")
+        check(BrewSettle.waterDg(samples) == 2519, "swirl: water is the settled weight \(String(describing: BrewSettle.waterDg(samples)))")
+        let midSwirl = Array(samples.dropLast(760))
+        check(BrewSettle.waterDg(midSwirl) == 2521, "stopped mid-swirl: the weight before it \(String(describing: BrewSettle.waterDg(midSwirl)))")
+        let off = samples + curve((1...4).map { (stop + $0, 0) })
+        check(BrewSettle.waterDg(off) == 2519, "brewer off at the stop: the settled weight")
+        let lifted = samples + curve((1...39).map { (stop + $0, 609) })
+        check(BrewSettle.waterDg(lifted) == 2519, "brewer lifted, the rest settled: the settled weight before")
+
+        // Lifted to swirl: strongly negative for 3 s, then back.
+        let lift = Array(samples.prefix(701)) + curve((701...730).map { ($0, -3900) }) + curve((731...1500).map { ($0, 2520) })
+        let liftFacts = BrewFacts(samples: lift, stopDs: 1500)
+        check(liftFacts.pours.count == 1, "lifted to swirl: one pour \(liftFacts.pours)")
+        check(BrewSettle.waterDg(lift) == 2520, "lifted to swirl: water \(String(describing: BrewSettle.waterDg(lift)))")
+
+        // Still pouring at the stop: the stop's weight.
+        let pouring = Array(samples.prefix(300))
+        check(BrewSettle.waterDg(pouring) == pouring.last!.w, "still pouring: the stop's weight")
+        check(BrewSettle.waterDg(curve([(0, 0), (1, 3)])) == 3, "two readings: the last")
+
+        // The run uses the same rule.
+        let t0 = Date(timeIntervalSince1970: 5000)
+        var run = BrewRun.started(at: t0, tared: false)
+        for p in swirl { run.reading(grams: Double(p.1) / 10, at: t0 + Double(p.0) / 10) }
+        run.stop(at: t0 + Double(stop) / 10)
+        check(run.waterDg == 2519, "run: swirl water \(String(describing: run.waterDg))")
+    }
+
     static func main() {
         scale()
         cues()
@@ -268,6 +313,7 @@ struct CheckBrewCore {
         running()
         nextBrew()
         comparable()
-        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples, next brew, comparable brew)")
+        settledWater()
+        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples, next brew, comparable brew, settled water)")
     }
 }

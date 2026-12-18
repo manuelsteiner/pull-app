@@ -307,6 +307,55 @@ struct BrewPour: Equatable, Sendable {
     let toDg: Int
 }
 
+/// Where the scale held still, and the water poured from that (`brew::settled`, `brew::water_dg`).
+enum BrewSettle {
+    /// A pour raises the settled weight by at least 3 g.
+    static let raisesDg = 30
+    /// Settled: within 0.5 g ...
+    static let stillDg = 5
+    /// ... for at least 1.5 s.
+    static let stillDs = 15
+
+    /// Where the scale held still, in time order; the weight is the stretch's last reading.
+    static func settled(_ samples: [BrewSample]) -> [(startDs: Int, endDs: Int, weightDg: Int)] {
+        var out: [(Int, Int, Int)] = []
+        var i = 0
+        while i < samples.count {
+            var lo = samples[i].w, hi = samples[i].w
+            var j = i
+            while j + 1 < samples.count {
+                let w = samples[j + 1].w
+                if max(w, hi) - min(w, lo) > stillDg { break }
+                lo = min(lo, w); hi = max(hi, w); j += 1
+            }
+            if samples[j].t - samples[i].t >= stillDs {
+                out.append((samples[i].t, samples[j].t, samples[j].w))
+                i = j + 1
+            } else {
+                i += 1
+            }
+        }
+        return out
+    }
+
+    /// Water poured by the stop: the last settled weight near the most (water
+    /// poured never goes down; a brewer lifted off settles lower, a swirl's
+    /// spike never settles), or the stop's weight when higher by a pour's worth
+    /// (still pouring). Nothing settled: the stop's weight, or the most read
+    /// when the stop's is lower by over 5 g.
+    static func waterDg(_ samples: [BrewSample]) -> Int? {
+        guard let last = samples.last?.w, let most = samples.map(\.w).max() else { return nil }
+        let still = settled(samples)
+        let water: Int
+        if let top = still.map(\.weightDg).max(), let w = still.last(where: { $0.weightDg >= top - stillDg })?.weightDg {
+            water = last < w + raisesDg ? w : last
+        } else {
+            water = last < most - 50 ? most : last
+        }
+        return water > 0 ? water : nil
+    }
+}
+
 /// Pours, bloom, drawdown and pour rate from a curve (`brew::facts`).
 struct BrewFacts: Equatable, Sendable {
     var pours: [BrewPour] = []
@@ -369,8 +418,17 @@ struct BrewFacts: Equatable, Sendable {
         if let s = open, let t = flow.last?.t {
             raw.append(BrewPour(startDs: s, endDs: t, fromDg: weight(at: s), toDg: weight(at: t)))
         }
-        // A bump of the table is not a pour; pours split by a short dip are one.
+        // A bump of the table is not a pour; nor is a rise the settled weight
+        // doesn't keep (a swirl, the brewer lifted and set back): `before` is the
+        // most settled by the pour's start, `after` the first stretch begun since
+        // that reaches past its end (the stop's weight if none). Pours split by a
+        // short dip are one.
+        let still = BrewSettle.settled(samples)
+        let lastW = samples.last?.w ?? 0
+        func before(_ p: BrewPour) -> Int { still.filter { $0.startDs <= p.startDs }.map(\.weightDg).max() ?? 0 }
+        func after(_ p: BrewPour) -> Int { still.first { $0.startDs > p.startDs && $0.endDs >= p.endDs }?.weightDg ?? lastW }
         raw = raw.filter { $0.endDs - $0.startDs >= 10 || $0.toDg - $0.fromDg >= 30 }
+        raw = raw.filter { after($0) - before($0) >= BrewSettle.raisesDg }
         var merged: [BrewPour] = []
         for p in raw {
             if let last = merged.last, p.startDs - last.endDs < 15 {
@@ -386,7 +444,8 @@ struct BrewFacts: Equatable, Sendable {
         let pouredDs = merged.reduce(0) { $0 + $1.endDs - $1.startDs }
         let pouredDg = merged.reduce(0) { $0 + $1.toDg - $1.fromDg }
         pourRate = pouredDs >= 10 ? ((Double(pouredDg) / Double(pouredDs)) * 100).rounded() / 100 : nil
-        peakRate = flow.map(\.rate).max()
+        // The fastest pour: only flow inside a pour, so a swirl's rise doesn't count.
+        peakRate = flow.filter { f in merged.contains { $0.startDs <= f.t && f.t <= $0.endDs } }.map(\.rate).max()
     }
 }
 
@@ -623,13 +682,10 @@ struct BrewRun: Equatable, Sendable {
     /// Whether the scale saw a pour: the net weight passed the start's 2 g.
     var poured: Bool { (peakDg ?? 0) > Int(Self.pourThreshold * 10) }
 
-    /// The water poured: the net weight at the stop, or the most it reached
-    /// when the brewer came off the scale before the stop.
-    var waterDg: Int? {
-        guard let last = samples.last?.w, let most = samples.map(\.w).max() else { return nil }
-        let water = last < most - 50 ? most : last
-        return water > 0 ? water : nil
-    }
+    /// The water poured: the last settled weight near the most, so neither a
+    /// swirl's spike nor a brewer lifted off before the stop counts
+    /// (`BrewSettle.waterDg`).
+    var waterDg: Int? { BrewSettle.waterDg(samples) }
 
     /// The curve for the upload: at most 6000 samples, every k-th, the last kept.
     func uploadSamples(limit: Int = BrewRun.uploadLimit) -> [BrewSample] {
