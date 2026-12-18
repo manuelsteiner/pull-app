@@ -40,6 +40,21 @@ struct CheckBeanDetails {
         let nulls = try decode(#"{"id": "a", "name": "B", "origin": "", "aromatics": null, "roasting_type": null, "decaffeinated": null, "rating": null, "price": null, "cup_score": null, "shots": 3}"#)
         precondition(nulls.flavours.isEmpty && !nulls.isDecaf && nulls.tag == nil)
 
+        // New: no shots and no brews, not finished (Pull Web, 18 Dec 2026).
+        precondition(try! decode(#"{"id": "a", "name": "A", "shots": 0, "brews": 0}"#).isNewBag)
+        precondition(try! decode(#"{"id": "a", "name": "A", "shots": 0}"#).isNewBag, "An older hub without brews")
+        let brewed = try decode(#"{"id": "a", "name": "A", "shots": 0, "brews": 3, "decaffeinated": true}"#)
+        precondition(!brewed.isNewBag && brewed.tag == "Decaf", "\(brewed.tag ?? "nil")")
+        precondition(!(try! decode(#"{"id": "a", "name": "A", "shots": 0, "last_brewed_at": 1795150000}"#).isNewBag))
+        precondition(!(try! decode(#"{"id": "a", "name": "A", "shots": 2, "brews": 0}"#).isNewBag))
+        precondition(!(try! decode(#"{"id": "a", "name": "A", "shots": 0, "brews": 0, "archived_at": 1}"#).isNewBag))
+
+        // The list's number: whole grams left, none without a size or when finished.
+        precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": 163.7, "target_g": 36}"#).gramsLeftLabel == "163 g")
+        precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": null, "target_g": 36}"#).gramsLeftLabel == nil)
+        precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": 80, "archived_at": 1}"#).gramsLeftLabel == nil)
+        precondition(try! decode(#"{"id": "a", "name": "A", "grams_left": -4}"#).gramsLeftLabel == "0 g")
+
         // The origin line falls back to country and process.
         let fallback = try decode(#"{"id": "a", "name": "B", "origin": "", "country": "Kenya", "processing": "washed"}"#)
         precondition(fallback.originLine == "Kenya, washed")

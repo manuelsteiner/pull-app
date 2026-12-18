@@ -370,14 +370,25 @@ extension WebBean {
 
     var flavours: [String] { (aromatics ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
     var isDecaf: Bool { decaffeinated ?? false }
-    /// The Beans list's New bag pill: no shots yet and not finished. Only
-    /// a known `shots == 0` counts.
-    var isNewBag: Bool { shots == 0 && archivedAt == nil }
+    /// The Beans list's New bag pill: no espresso shots and no filter brews
+    /// yet, and not finished (Pull Web, 18 Dec 2026). Only a known
+    /// `shots == 0` counts; an older hub without `brews` reads as no brews
+    /// unless it sent a last brew.
+    var isNewBag: Bool { shots == 0 && !hasBrews && archivedAt == nil }
     var hasShots: Bool { shots.map { $0 > 0 } ?? (lastPulledAt != nil) }
+    /// Used at all: a shot or a brew.
+    var isOpened: Bool { hasShots || hasBrews }
+
+    /// The Beans list's number on the right: whole grams left in the bag
+    /// ("163 g"), nil without a bag size and for a finished bag.
+    var gramsLeftLabel: String? {
+        guard archivedAt == nil, let gramsLeft else { return nil }
+        return "\(max(0, Int(gramsLeft.rounded(.down)))) g"
+    }
 
     /// "New bag", "Archived", with "Decaf" after it: one tag, or nil.
     var tag: String? {
-        let status = archivedAt != nil ? "Archived" : hasShots ? nil : "New bag"
+        let status = archivedAt != nil ? "Archived" : isOpened ? nil : "New bag"
         let parts = [status, isDecaf ? "Decaf" : nil].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

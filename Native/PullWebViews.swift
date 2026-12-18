@@ -359,13 +359,17 @@ struct WebBeansView: View {
 }
 
 /// A Beans list row: the art (with the New bag pill on a bag without shots
-/// that isn't finished), name, roaster · origin, the resting state, target.
+/// or brews that isn't finished), name, roaster · origin, the resting state,
+/// and the grams left in the bag ("163 g" over "left").
 struct WebBeanRow<Art: View>: View {
     let bean: WebBean
     @ViewBuilder var art: Art
     /// Half the body font's cap height: the name's first line's centre sits
     /// this far above its baseline.
     @ScaledMetric(relativeTo: .body) private var nameCapCentre: CGFloat = 6
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Twice how far a new bag's grams sit lower, clear of the pill.
+    @ScaledMetric(relativeTo: .subheadline) private var gramsBelowPill: CGFloat = 26
 
     var body: some View {
         HStack(spacing: 12) {
@@ -391,16 +395,34 @@ struct WebBeanRow<Art: View>: View {
                 }
             }
             Spacer(minLength: 4)
-            if let target = bean.targetG {
-                Text("\(wholeGrams(target)) g").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.muted)
-            } else if bean.isNewBag {
-                // No grams to sit above: keep the pill's width clear of the name.
-                PullNewBagPill().hidden()
+            ZStack(alignment: .trailing) {
+                // Keep the pill's width clear of the name, grams or not.
+                if bean.isNewBag { PullNewBagPill().hidden() }
+                if let left = bean.gramsLeftLabel {
+                    // Wide (iPad): "163 g left" on one line; narrow: "left"
+                    // small under the grams, as Pull Web.
+                    Group {
+                        if sizeClass == .regular {
+                            Text(left + " left").font(.subheadline.monospacedDigit())
+                        } else {
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text(left).font(.subheadline.monospacedDigit())
+                                Text("left").font(.caption2)
+                            }
+                        }
+                    }
+                    .foregroundStyle(Palette.muted)
+                    // Below the pill on a new bag (as Pull Web): centred in
+                    // the row, this padding moves it down by half.
+                    .padding(.top, bean.isNewBag ? gramsBelowPill : 0)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(left.replacingOccurrences(of: " g", with: " grams") + " left")
+                }
             }
         }
         .padding(.vertical, 4)
         // The pill level with the name's first line, its right edge on the
-        // grams' (as Pull Web); an overlay, so the row's height and centring
+        // grams left (as Pull Web); an overlay, so the row's height and centring
         // don't move.
         .overlay(alignment: Alignment(horizontal: .trailing, vertical: .beanNameLine)) {
             if bean.isNewBag {
