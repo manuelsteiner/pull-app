@@ -303,6 +303,9 @@ final class BrewController {
     func loadDefaults(_ credential: PullWebCredential, beanID: String?) async {
         let key = DefaultsKey(credential: credential, beanID: beanID, brewerID: pinnedBrewerID)
         guard key != defaultsFor, !busy else { return }
+        // The targets never come from the server: show them now, not after
+        // its reply (or its 15 s timeout while the hub can't be reached).
+        if setup.waterDg == nil || setup.doseDg == nil { applyTargets() }
         do {
             let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
             guard !busy, !Task.isCancelled else { return }
