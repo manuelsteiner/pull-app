@@ -69,6 +69,20 @@ struct CheckBeanDetails {
         precondition(!fill(#"{"id": "a", "name": "A", "grams_left": 76, "bag_g": 500}"#).bagIsLow)
         precondition(!fill(#"{"id": "a", "name": "A", "grams_left": 76}"#).bagIsLow)
 
+        // The bean page's figures (Pull Web, 20 Dec 2026): the last filter brew,
+        // optional for older servers; Espresso for shots or an espresso-able roast.
+        precondition(try! decode(#"{"id": "a", "name": "A"}"#).lastBrew == nil)
+        precondition(try! decode(#"{"id": "a", "name": "A", "last_brew": null}"#).lastBrew == nil)
+        let last = try decode(#"{"id": "a", "name": "A", "roasting_type": "filter", "shots": 0, "last_brew": {"id": "b", "at": 1795150000, "method": "pour_over", "brewer": "Origami", "dose_dg": 150, "water_dg": 2501, "grind": "24"}}"#)
+        precondition(last.lastBrew == .init(id: "b", at: 1795150000, method: "pour_over", brewer: "Origami", doseDg: 150, waterDg: 2501, grind: "24"))
+        precondition(!last.showsEspressoFigures, "A filter roast without shots has no Espresso figures")
+        let bare = try decode(#"{"id": "a", "name": "A", "last_brew": {"id": "b", "at": 1, "method": "aeropress", "brewer": null, "dose_dg": null, "water_dg": null, "grind": ""}}"#)
+        precondition(bare.lastBrew?.brewer == nil && bare.lastBrew?.doseDg == nil)
+        precondition(try! decode(#"{"id": "a", "name": "A", "roasting_type": "filter", "shots": 2}"#).showsEspressoFigures)
+        precondition(try! decode(#"{"id": "a", "name": "A", "roasting_type": "omni", "shots": 0}"#).showsEspressoFigures)
+        precondition(try! decode(#"{"id": "a", "name": "A", "roasting_type": "espresso"}"#).showsEspressoFigures)
+        precondition(try! decode(#"{"id": "a", "name": "A"}"#).showsEspressoFigures)
+
         // The origin line falls back to country and process.
         let fallback = try decode(#"{"id": "a", "name": "B", "origin": "", "country": "Kenya", "processing": "washed"}"#)
         precondition(fallback.originLine == "Kenya, washed")

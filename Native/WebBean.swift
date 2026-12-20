@@ -70,6 +70,9 @@ struct WebBean: Codable, Identifiable {
     /// Filter brews of this bag (Brew mode), and when the last one was made.
     var brews: Int?
     var lastBrewedAt: Int?
+    /// The bag's latest filter brew (Pull Web, 20 Dec 2026), for the bean
+    /// page's Filter figures; nil without one or from an older server.
+    var lastBrew: LastBrew?
 
     // Bag details (Pull Web, 12 Dec 2026). All optional so a missing key
     // (an older server, an older cache) reads as empty, nil or false; read
@@ -105,6 +108,23 @@ struct WebBean: Codable, Identifiable {
     }
     var subtitle: String {
         [roaster?.name, originLine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    struct LastBrew: Codable, Equatable {
+        let id: String
+        /// Unix seconds.
+        let at: Int
+        let method: String
+        let brewer: String?
+        let doseDg: Int?
+        let waterDg: Int?
+        let grind: String?
+    }
+
+    /// The bean page's Espresso figures, as Pull Web: a bag with shots, or
+    /// one roasted for espresso, for both or for nothing in particular.
+    var showsEspressoFigures: Bool {
+        (shots ?? 0) > 0 || roastingType == nil || roastingType == "espresso" || roastingType == "omni"
     }
 
     struct Freeze: Codable, Equatable {

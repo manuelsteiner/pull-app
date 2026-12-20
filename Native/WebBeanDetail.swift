@@ -80,6 +80,7 @@ struct WebBeanDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header(bean)
+                figures(bean)
                 if let detailError {
                     Text(detailError).foregroundStyle(Palette.muted)
                     Button("Retry") { reload += 1 }
@@ -93,7 +94,6 @@ struct WebBeanDetail: View {
                         if needsReadback { Button("Refresh bean") { reload += 1 } }
                     }
                 }
-                recipe(bean)
                 bag(bean)
                 if let note = bean.note, !note.isEmpty {
                     GroupBox("Note") { Text(note).frame(maxWidth: .infinity, alignment: .leading) }
@@ -197,15 +197,38 @@ struct WebBeanDetail: View {
         }
     }
 
-    @ViewBuilder private func recipe(_ bean: WebBean) -> some View {
-        if bean.doseDg != nil || bean.targetG != nil || bean.lastGrind?.isEmpty == false {
-            PullSection("Recipe") {
-                if let dose = bean.doseDg { LabeledContent("Dose", value: "\(tenths(dose)) g") }
-                if let target = bean.targetG { LabeledContent("Target", value: "\(wholeGrams(target)) g") }
-                if let ratio = ratio(bean) { LabeledContent("Ratio", value: ratio) }
-                if let grind = bean.lastGrind, !grind.isEmpty { LabeledContent("Last grind", value: grind) }
+    /// The big figures under the header, as Pull Web's bean page: the
+    /// espresso recipe (dose, target, the last shot's grind) and the latest
+    /// filter brew's dose, water and grind, each under a small heading.
+    @ViewBuilder private func figures(_ bean: WebBean) -> some View {
+        let brew = bean.lastBrew
+        if bean.showsEspressoFigures || brew != nil {
+            VStack(alignment: .leading, spacing: 16) {
+                if bean.showsEspressoFigures {
+                    BeanFigureGroup(title: "Espresso", context: nil, figures: [
+                        .init(label: "Dose", value: bean.doseDg.map(tenths), unit: "g"),
+                        .init(label: "Target", value: bean.targetG.map(String.init), unit: "g"),
+                        .init(label: "Grind", value: bean.lastGrind, unit: nil),
+                    ])
+                }
+                if let brew {
+                    BeanFigureGroup(title: "Filter", context: brewContext(brew), figures: [
+                        .init(label: "Dose", value: brew.doseDg.map(tenths), unit: "g"),
+                        .init(label: "Water", value: brew.waterDg.map(brewWater), unit: "g"),
+                        .init(label: "Grind", value: brew.grind, unit: nil),
+                    ])
+                }
             }
+            .padding(.bottom, 4)
         }
+    }
+
+    /// "Origami, Today": the brewer and the brew's day, as the brew lists say it.
+    private func brewContext(_ brew: WebBean.LastBrew) -> String {
+        let calendar = library.shotCalendar
+        let date = Date(timeIntervalSince1970: TimeInterval(brew.at))
+        let day = ShotDay<WebShot>(id: calendar.startOfDay(for: date), shots: []).title(calendar: calendar, now: .now)
+        return [brew.brewer, day].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", ")
     }
 
     /// Always shown: it holds the Rating row.
@@ -279,12 +302,6 @@ struct WebBeanDetail: View {
         guard let raw = bean.url, let url = URL(string: raw),
               let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else { return nil }
         return url
-    }
-
-    /// "1 : 2", "1 : 2.2", from the bean's dose and target.
-    private func ratio(_ bean: WebBean) -> String? {
-        guard let dose = bean.doseDg, dose > 0, let target = bean.targetG else { return nil }
-        return "1 : " + (Double(target * 10) / Double(dose)).formatted(.number.precision(.fractionLength(0...1)))
     }
 
     /// "16 Nov · 25 days ago", as Pull Web's bean page.
@@ -716,6 +733,65 @@ struct WebBeanDetail: View {
         } catch {
             if !Task.isCancelled, session == library.sessionID { historyError = PullWebError.message(error) }
         }
+    }
+}
+
+/// One group of the bean page's figures: "Espresso" or "Filter · Origami,
+/// Today", then three equal columns of a small label over a big number with
+/// its unit, in the shot page's hero style; a missing value reads "–".
+private struct BeanFigureGroup: View {
+    struct Figure {
+        let label: String
+        let value: String?
+        let unit: String?
+    }
+
+    let title: String
+    let context: String?
+    let figures: [Figure]
+    /// The shot page's 34 and 15 pt, growing with Dynamic Type so the
+    /// numbers stay bigger than their labels; the row shrinks to fit.
+    @ScaledMetric(relativeTo: .largeTitle) private var valueSize = 34
+    @ScaledMetric(relativeTo: .subheadline) private var unitSize = 15
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            heading
+                .lineLimit(2)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(figures, id: \.label) { figure in
+                    column(figure).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            // On iPad the columns keep the phone's spacing instead of spreading out.
+            .frame(maxWidth: 480, alignment: .leading)
+        }
+    }
+
+    private var heading: Text {
+        let word = Text(title).font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+        guard let context, !context.isEmpty else { return word }
+        return word + Text(" · \(context)").font(.footnote).foregroundStyle(Palette.dim)
+    }
+
+    private func column(_ figure: Figure) -> some View {
+        let value = figure.value.flatMap { $0.isEmpty ? nil : $0 }
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(figure.label).font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value ?? "–").font(.system(size: valueSize).monospacedDigit()).tracking(-0.7)
+                    .foregroundStyle(value == nil ? Palette.dim : Palette.text)
+                if value != nil, let unit = figure.unit {
+                    Text(unit).font(.system(size: unitSize)).foregroundStyle(Palette.muted)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.4)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(figure.label)
+        .accessibilityValue(value.map { figure.unit == "g" ? "\($0) grams" : $0 } ?? "none")
     }
 }
 
