@@ -75,11 +75,31 @@ struct WebStats: Decodable {
             let summary: Summary
         }
 
+        struct Period: Decodable {
+            let start: String
+            let brews: Int
+        }
+        struct BeanLine: Decodable {
+            /// The bean's id.
+            let id: String
+            let name: String
+            let summary: Summary
+        }
+
         let summary: Summary
         /// Each most brews first.
         let brewers: [Line]
         let methods: [Line]
         let recipes: [Line]
+        /// "week" or "month"; this and the three below are nil on servers
+        /// from before 20 Dec.
+        let period: String?
+        /// Oldest first.
+        let periods: [Period]?
+        /// Brews by local hour, 24 of them.
+        let hours: [Int]?
+        /// Most brews first.
+        let beans: [BeanLine]?
     }
 }
 #endif

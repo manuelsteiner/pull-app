@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Stats across every bag, as Pull Web's Stats page (`pull-ui/src/app/stats.rs`):
 /// the headline numbers, shots per week or month, when you pull, rating and
-/// flow by bean age, and the beans with the most shots. Bars are muted, the
+/// flow by bean age, and the beans with the most shots; then the same for
+/// filter brews, with brewers, methods and recipes. Bars are muted, the
 /// current week (or the best age) in the text colour, as on the web.
 struct WebStatsView: View {
     let library: PullWebLibrary
@@ -112,12 +113,12 @@ struct WebStatsView: View {
 
     @ViewBuilder private func content(_ stats: WebStats) -> some View {
         kpis(stats)
-        GroupBox { periodChart(stats) } label: {
+        GroupBox { periodChart(monthly: stats.period == "month", stats.periods.map { ($0.start, $0.shots) }, .shots) } label: {
             Text(stats.period == "month" ? "Shots per month" : "Shots per week")
         }
         .groupBoxStyle(PullCardStyle())
-        GroupBox { hourChart(stats) } label: {
-            chartTitle("When you pull", sub: "most around \(String(format: "%02d", peakHour(stats))):00")
+        GroupBox { hourChart(stats.hours, .shots) } label: {
+            chartTitle("When you pull", sub: "most around \(String(format: "%02d", peakHour(stats.hours))):00")
         }
         .groupBoxStyle(PullCardStyle())
         ratingByAge(stats)
@@ -164,19 +165,27 @@ struct WebStatsView: View {
 
     // MARK: Charts
 
-    private func periodChart(_ stats: WebStats) -> some View {
-        let monthly = stats.period == "month"
-        let points = stats.periods.enumerated().compactMap { index, period in
-            WebBean.day(period.start).map { (date: $0, shots: period.shots, current: index == stats.periods.count - 1) }
+    /// What a chart counts: shots or filter brews.
+    private enum Count {
+        case shots, brews
+        var axis: String { self == .shots ? "Shots" : "Brews" }
+        func label(_ n: Int) -> String { self == .shots ? plural(n, "shot", "shots") : plural(n, "brew", "brews") }
+    }
+
+    /// Shots or brews per week (or month), oldest first, the newest bar in
+    /// the text colour.
+    private func periodChart(monthly: Bool, _ periods: [(start: String, count: Int)], _ count: Count) -> some View {
+        let points = periods.enumerated().compactMap { index, period in
+            WebBean.day(period.start).map { (date: $0, shots: period.count, current: index == periods.count - 1) }
         }
         return Chart(points, id: \.date) { point in
             BarMark(x: .value(monthly ? "Month" : "Week", point.date, unit: monthly ? .month : .weekOfYear),
-                    y: .value("Shots", grown ? point.shots : 0))
+                    y: .value(count.axis, grown ? point.shots : 0))
                 .foregroundStyle(point.current ? Palette.text : Palette.muted)
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
                 .accessibilityLabel(monthly ? point.date.formatted(.dateTime.month(.wide).year())
                                             : "Week of \(point.date.formatted(.dateTime.day().month(.abbreviated)))")
-                .accessibilityValue(plural(point.shots, "shot", "shots"))
+                .accessibilityValue(count.label(point.shots))
         }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 5)) { _ in
@@ -189,15 +198,14 @@ struct WebStatsView: View {
         .padding(.top, 6)
     }
 
-    private func hourChart(_ stats: WebStats) -> some View {
-        let hours = Array(stats.hours.enumerated())
-        let peak = peakHour(stats)
-        return Chart(hours, id: \.offset) { hour, shots in
-            BarMark(x: .value("Hour", hour), y: .value("Shots", grown ? shots : 0), width: .ratio(0.7))
+    private func hourChart(_ hours: [Int], _ count: Count) -> some View {
+        let peak = peakHour(hours)
+        return Chart(Array(hours.enumerated()), id: \.offset) { hour, shots in
+            hourBar(hour, shots: shots, axis: count.axis)
                 .foregroundStyle(hour == peak && shots > 0 ? Palette.text : Palette.muted)
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2))
                 .accessibilityLabel(String(format: "%02d:00 to %02d:00", hour, (hour + 1) % 24))
-                .accessibilityValue(plural(shots, "shot", "shots"))
+                .accessibilityValue(count.label(shots))
         }
         .chartXScale(domain: -0.5...23.5)
         .chartXAxis {
@@ -210,6 +218,18 @@ struct WebStatsView: View {
         .chartYAxis { countAxis }
         .frame(height: 150)
         .padding(.top, 6)
+    }
+
+    /// One hour's bar, 0.7 of the hour wide, as a rectangle with explicit edges: on
+    /// a continuous axis an Int x with `width: .ratio` is binned and draws
+    /// no bar.
+    private func hourBar(_ hour: Int, shots: Int, axis: String) -> RectangleMark {
+        let x = Double(hour)
+        let start: PlottableValue<Double> = .value("Hour", x - 0.35)
+        let end: PlottableValue<Double> = .value("Hour", x + 0.35)
+        let base: PlottableValue<Int> = .value(axis, 0)
+        let top: PlottableValue<Int> = .value(axis, grown ? shots : 0)
+        return RectangleMark(xStart: start, xEnd: end, yStart: base, yEnd: top)
     }
 
     private var countAxis: some AxisContent {
@@ -358,8 +378,10 @@ struct WebStatsView: View {
 
     // MARK: - Brews
 
-    /// Filter brews (`stats.filter`): the headline numbers, then brewers,
-    /// methods and recipes, most brews first.
+    /// Filter brews (`stats.filter`): the headline numbers, brews per week
+    /// or month, when you brew and the beans, then brewers, methods and
+    /// recipes, most brews first. The newer sections show only when the
+    /// server sends them and they have a brew.
     @ViewBuilder private func brewSection(_ filter: WebStats.Filter) -> some View {
         let s = filter.summary
         let water: (String, String)? = s.waterG.map { $0 >= 1000 ? (format($0 / 1000, digits: 1), "L") : (format($0, digits: 0), "g") }
@@ -378,6 +400,20 @@ struct WebStatsView: View {
                 ForEach(tiles) { $0 }
             }
         }
+        let periods = filter.periods ?? []
+        if periods.contains(where: { $0.brews > 0 }) {
+            GroupBox { periodChart(monthly: filter.period == "month", periods.map { ($0.start, $0.brews) }, .brews) } label: {
+                Text(filter.period == "month" ? "Brews per month" : "Brews per week")
+            }
+            .groupBoxStyle(PullCardStyle())
+        }
+        if let hours = filter.hours, hours.contains(where: { $0 > 0 }) {
+            GroupBox { hourChart(hours, .brews) } label: {
+                chartTitle("When you brew", sub: "most around \(String(format: "%02d", peakHour(hours))):00")
+            }
+            .groupBoxStyle(PullCardStyle())
+        }
+        brewBeans(filter.beans ?? [])
         brewLines("Brewers", filter.brewers)
         brewLines("Methods", filter.methods.map { line in
             WebStats.Filter.Line(id: line.id, name: BrewMethod.label(line.id) ?? line.name, summary: line.summary)
@@ -417,12 +453,41 @@ struct WebStatsView: View {
         }
     }
 
-    private func brewRow(_ line: WebStats.Filter.Line, most: Int) -> some View {
+    /// The bags brewed most, each opening its bean page when it's in the
+    /// library, as the espresso Beans list.
+    @ViewBuilder private func brewBeans(_ lines: [WebStats.Filter.BeanLine]) -> some View {
+        if !lines.isEmpty {
+            let most = max(lines.first?.summary.brews ?? 1, 1)
+            GroupBox {
+                PullRows {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        let row = WebStats.Filter.Line(id: line.id, name: line.name, summary: line.summary)
+                        if let bean = library.snapshot?.beans.first(where: { $0.id == line.id }) {
+                            NavigationLink { WebBeanDetail(library: library, summary: bean) } label: {
+                                brewRow(row, most: most, artwork: line.id, link: true)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            brewRow(row, most: most, artwork: line.id)
+                        }
+                    }
+                }
+            } label: {
+                chartTitle("Beans", sub: "Most brews first")
+            }
+            .groupBoxStyle(PullCardStyle())
+        }
+    }
+
+    /// One line of a brew list; `artwork` (a bean id) puts the bag's art in
+    /// front, `link` a chevron after.
+    private func brewRow(_ line: WebStats.Filter.Line, most: Int, artwork: String? = nil, link: Bool = false) -> some View {
         let s = line.summary
         let details = [plural(s.brews, "brew", "brews"), s.ratio.map { "1:" + format($0, digits: 1) },
                        s.durationDs.map { brewClock(Int($0.rounded())) }]
             .compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: 12) {
+            if let artwork { WebBeanArtwork(library: library, beanID: artwork, size: 40) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(line.name).lineLimit(1)
                 Text(details).font(.footnote.monospacedDigit()).foregroundStyle(Palette.muted).lineLimit(1)
@@ -445,15 +510,21 @@ struct WebStatsView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Rated \(format(rating, digits: 1)) of 5")
             }
+            if link {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.dim)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.vertical, 8)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
     // MARK: - Helpers
 
-    private func peakHour(_ stats: WebStats) -> Int {
-        stats.hours.enumerated().max { $0.element < $1.element }?.offset ?? 0
+    private func peakHour(_ hours: [Int]) -> Int {
+        hours.enumerated().max { $0.element < $1.element }?.offset ?? 0
     }
 }
 
