@@ -1139,7 +1139,7 @@ struct BrewSetupSheet: View {
                             .multilineTextAlignment(.trailing)
                             .focused($typing, equals: .grind)
                     }
-                    numberRow("Water temperature", value: temperature, range: 60...100, step: 0.5, digits: 0...1,
+                    numberRow("Temperature", value: temperature, range: 60...100, step: 0.5, digits: 0...1,
                               unit: "°C", field: .temperature)
                 }
                 Section {
@@ -1171,7 +1171,7 @@ struct BrewSetupSheet: View {
     /// A number typed on the decimal pad (taken when the field loses focus)
     /// with a stepper beside it for small changes. The label never wraps or
     /// truncates: each row is one line (label, value and unit, stepper) when
-    /// every number row fits on one line; otherwise every one of them puts
+    /// every number row fits on one line at its widest value; otherwise every one of them puts
     /// the label above the value and its stepper (a narrow sheet, larger
     /// text), so the rows stay alike.
     private func numberRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double,
@@ -1192,7 +1192,9 @@ struct BrewSetupSheet: View {
             Text(unit).foregroundStyle(Palette.muted).accessibilityHidden(true)
         }
         let stepper = Stepper(title, value: clamped, in: range, step: step).labelsHidden().fixedSize()
-        let shown = value.wrappedValue.formatted(.number.precision(.fractionLength(digits)).grouping(.never))
+        // The widest number the row can show (its upper bound with every
+        // fraction digit), so stepping never flips the layout.
+        let widest = range.upperBound.formatted(.number.precision(.fractionLength(digits.upperBound)).grouping(.never))
         return Group {
             if stacked {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1215,12 +1217,13 @@ struct BrewSetupSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { rowWidth = $0 }
         .background {
-            // What this row needs on one line, measured in the current text size.
+            // What this row needs on one line at its widest number, measured
+            // in the current text size.
             HStack(spacing: 8) {
                 Text(title)
                 Color.clear.frame(width: 4)
                 HStack(spacing: 4) {
-                    Text(shown).monospacedDigit()
+                    Text(widest).monospacedDigit()
                     Text(unit)
                 }
                 Stepper(title, value: .constant(0), in: 0...1).labelsHidden()
