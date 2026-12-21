@@ -19,6 +19,9 @@ struct HoldSurface<Label: View>: View {
     /// The start or stop haptic when the hold completes; off where the
     /// action plays its own (a brew's stop plays the melodic done).
     var completionHaptic = true
+    /// A second tap target (Brew's kettle line), as `tappedArea`.
+    var otherTapArea: CGRect = .null
+    var otherTap: (() -> Void)? = nil
     @GestureState private var swiping = false
     #endif
     @ViewBuilder let label: (Bool) -> Label
@@ -114,7 +117,8 @@ struct HoldSurface<Label: View>: View {
             .onChanged { value in
                 if contact == nil {
                     contact = WatchHoldContact(at: value.time, allowsHold: true)
-                    contactTap = tappedArea.contains(value.startLocation) ? tapExcludedArea : nil
+                    contactTap = tappedArea.contains(value.startLocation) ? tapExcludedArea
+                        : otherTapArea.contains(value.startLocation) ? otherTap : nil
                 }
                 contact?.move(value.translation)
                 if contact?.allowsHold == true { begin(at: value.startLocation) }

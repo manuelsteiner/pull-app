@@ -59,6 +59,12 @@ final class OwnedBrewOutbox {
                 } catch PullWebError.status(409) {
                     // The id belongs to a shot: it can never go up. Drop it
                     // rather than block the queue (ids are random; this is a bug).
+                } catch PullWebError.status(400) where entry.brew.kettleId != nil {
+                    // The kettle was deleted meanwhile: the brew goes up without it.
+                    var brew = entry.brew
+                    brew.kettleId = nil
+                    let withoutCurve = try await PullWebAPI.uploadOwnedBrew(brew, credential: credential)
+                    if latest?.id == entry.brew.id { latest?.status = .saved(withoutCurve: withoutCurve) }
                 }
                 try queue.remove(entry.brew.id)
                 lastUpload = UploadReceipt(origin: credential.origin, deviceID: credential.deviceID)
@@ -85,6 +91,8 @@ struct BrewSetup: Equatable {
     var waterTempC: Double?
     var recipeID: String?
     var recipeText: String?
+    /// The kettle that heats the water; nil: no kettle.
+    var kettleID: String?
     var prep: [WebPrepStep] = []
 
     init() {}
@@ -98,6 +106,7 @@ struct BrewSetup: Equatable {
         grind = defaults.grind
         recipeID = defaults.recipeId
         recipeText = defaults.recipeText
+        kettleID = defaults.kettleId
         prep = defaults.prep ?? []
     }
 
@@ -122,6 +131,8 @@ final class BrewController {
 
     let scale = ScaleSession()
     let outbox = OwnedBrewOutbox()
+    /// The chosen smart kettle, live (BrewKettle).
+    let kettle = BrewKettle()
 
     private(set) var run: BrewRun?
     /// The record the done screen shows, saved in the outbox.
@@ -146,6 +157,7 @@ final class BrewController {
     private(set) var brewers: [WebBrewer] = []
     private(set) var recipes: [WebRecipe] = []
     private(set) var prepTools: [WebPrepTool] = []
+    private(set) var kettles: [WebKettle] = []
     private(set) var defaultsFor: DefaultsKey?
     private(set) var serverFailed = false
     /// The targets last set from the recipe or the brewer's own: lists that
@@ -273,16 +285,75 @@ final class BrewController {
     var brewer: WebBrewer? { brewers.first { $0.id == setup.brewerID } }
     var recipe: WebRecipe? { recipes.first { $0.id == setup.recipeID } }
 
+    // MARK: Kettle
+
+    /// The kettles the Kettle row lists after "No kettle"; none: no row.
+    var kettleChoices: [WebKettle] {
+        brewChoices(kettles, selected: setup.kettleID, id: \.id, archived: { $0.archivedAt != nil })
+    }
+
+    /// The chosen kettle, while it is still on the server.
+    var chosenKettle: WebKettle? { kettles.first { $0.id == setup.kettleID } }
+
+    /// The chosen kettle when it is a smart one: the ready screen shows it live.
+    var smartKettle: WebKettle? { chosenKettle.flatMap { $0.isSmart && $0.archivedAt == nil ? $0 : nil } }
+
+    private static let kettlePickKey = "brewPickedKettle"
+    private static let kettleBaseKey = "brewPickedKettleBase"
+    private static let noKettle = "none"
+
+    /// The Kettle row: remembered over the carry-over (`/brews/defaults`)
+    /// until the server's own choice moves on (`applyKettlePick`).
+    func pickKettle(_ kettle: WebKettle?, credential: PullWebCredential?) {
+        guard !busy else { return }
+        let defaults = UserDefaults.standard
+        defaults.set(kettle?.id ?? Self.noKettle, forKey: Self.kettlePickKey)
+        defaults.set(serverKettleID ?? Self.noKettle, forKey: Self.kettleBaseKey)
+        setup.kettleID = kettle?.id
+        // The temperature goes with it: a smart kettle takes what's set.
+        if let credential { sendKettleTarget(credential, after: .zero) }
+    }
+
+    /// The carry-over's kettle, before the person's pick.
+    private var serverKettleID: String?
+
+    /// A pick made over the carry-over stays while the carry-over is what
+    /// it was then; once it shows the pick (a brew with it) or something
+    /// else (a brew elsewhere), the server's choice counts again.
+    private func applyKettlePick(server: String?) {
+        serverKettleID = server
+        let defaults = UserDefaults.standard
+        guard let pick = defaults.string(forKey: Self.kettlePickKey) else { return }
+        let base = defaults.string(forKey: Self.kettleBaseKey)
+        if base == (server ?? Self.noKettle) {
+            setup.kettleID = pick == Self.noKettle ? nil : pick
+        } else {
+            defaults.removeObject(forKey: Self.kettlePickKey)
+            defaults.removeObject(forKey: Self.kettleBaseKey)
+        }
+    }
+
+    /// The person changed the temperature (or picked a recipe or kettle):
+    /// the smart kettle takes it as its target, a moment after the last
+    /// change. Never from a reload: only the person's own changes send.
+    func sendKettleTarget(_ credential: PullWebCredential, after delay: Duration = .milliseconds(700)) {
+        guard !busy, let kettle = smartKettle, let celsius = setup.waterTempC,
+              KettleText.targetRange.contains(celsius) else { return }
+        self.kettle.sendTarget(credential, id: kettle.id, celsius: celsius, after: delay)
+    }
+
     // MARK: Server
 
     func loadLists(_ credential: PullWebCredential) async {
         async let brewers = try? PullWebAPI.brewers(credential)
         async let recipes = try? PullWebAPI.recipes(credential)
         async let tools = try? PullWebAPI.prepTools(credential)
-        let (b, r, t) = await (brewers, recipes, tools)
+        async let kettles = try? PullWebAPI.kettles(credential)
+        let (b, r, t, k) = await (brewers, recipes, tools, kettles)
         if let b { self.brewers = b }
         if let r { self.recipes = r }
         if let t { self.prepTools = t }
+        if let k { self.kettles = k }
         serverFailed = b == nil && r == nil
         let dropped = dropMismatchedRecipe()
         // The recipe's numbers, when the defaults came before the recipes
@@ -310,6 +381,7 @@ final class BrewController {
             let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
             guard !busy, !Task.isCancelled else { return }
             setup = BrewSetup(defaults)
+            applyKettlePick(server: defaults.kettleId)
             dropMismatchedRecipe()
             applyTargets()
             defaultsFor = key
@@ -395,13 +467,15 @@ final class BrewController {
         if let credential { Task { await loadDefaults(credential, beanID: beanID) } }
     }
 
-    func pickRecipe(_ recipe: WebRecipe?) {
+    func pickRecipe(_ recipe: WebRecipe?, credential: PullWebCredential? = nil) {
         guard !busy else { return }
         setup.recipeID = recipe?.id
         setup.recipeText = recipe?.text
         // A recipe's own dose, water and temperature, as written; no recipe:
         // the brewer's own targets.
         applyTargets()
+        // The recipe's temperature becomes the smart kettle's target.
+        if let credential { sendKettleTarget(credential, after: .zero) }
     }
 
     // MARK: Scale
@@ -526,6 +600,8 @@ final class BrewController {
         runCredential = context.credential
         runBean = context.beanID.map { ($0, context.beanName ?? "") }
         runSetup = setup
+        // The water as the smart kettle measured it, else the temperature set.
+        if let measured = kettle.measuredWater(for: smartKettle?.id) { runSetup.waterTempC = measured }
         runUsesScale = scale.connected
         runStartedByScale = false
         runConnection = scale.connectedSince
@@ -613,6 +689,10 @@ final class BrewController {
         brew.grinderId = setup.grinderID
         brew.grind = setup.grind.flatMap { $0.isEmpty ? nil : $0 }
         brew.waterTempC = setup.waterTempC
+        // A kettle deleted since it was picked isn't sent.
+        brew.kettleId = setup.kettleID.flatMap { id in kettles.isEmpty || kettles.contains { $0.id == id } ? id : nil }
+        // "No kettle" over kettles there are: not the carry-over's.
+        brew.noKettle = setup.kettleID == nil && !kettles.isEmpty ? true : nil
         brew.recipeId = setup.recipeID
         brew.recipeText = setup.recipeText.flatMap { $0.isEmpty ? nil : $0 }
         brew.prep = setup.prep.isEmpty ? nil : setup.prep.map { WebPrepStep(toolId: $0.toolId, setting: $0.setting) }
@@ -891,6 +971,15 @@ extension BrewController {
         1:15 Pour to 250 g in slow circles, then swirl so the bed lies flat (drawdown 2:30 to 3:00; slow the pour if it runs fast)
         1:45 Stir, then let it draw down
         """
+        // "kettle-heating|ready|off|offline|lifted": a smart kettle, as read.
+        if let state = variant?.split(separator: "-").dropFirst().first, variant?.hasPrefix("kettle") == true {
+            let id = "debugkettle0001"
+            kettles = [WebKettle(id: id, name: "Stagg EKG Pro", kind: "stagg_ekg_pro", kindLabel: "Fellow Stagg EKG Pro",
+                                 smart: true, address: "10.0.0.5", default: true)]
+            setup.kettleID = id
+            kettle.debugShow(WebKettleStatus(state: String(state), tempC: state == "lifted" ? nil : (state == "ready" ? 93.1 : 64.2),
+                                             targetC: 93), id: id)
+        }
         guard screen != .ready else { return }
         let elapsed: TimeInterval = screen == .done ? 196.7 : 82
         let start = Date.now.addingTimeInterval(-elapsed)

@@ -1,0 +1,135 @@
+import Foundation
+import Observation
+
+/// One smart kettle, live, through pull-web: its status read every couple
+/// of seconds while a screen shows it, a target sent a moment after the
+/// last change, and Heat or Switch off on a tap. Brew mode's ready screen
+/// (iPhone, iPad, watch) and a kettle's settings page each hold one.
+///
+/// Nothing here sends a command by itself: the target goes only when the
+/// person picks a recipe or changes the temperature, heat and off only on
+/// a tap. An unreachable server or kettle reads as offline, quietly.
+@MainActor
+@Observable
+final class BrewKettle {
+    /// The last reading of `kettleID`.
+    private(set) var status: WebKettleStatus?
+    private(set) var kettleID: String?
+    /// A Heat or Switch off on its way.
+    private(set) var switching = false
+    /// A target on its way (sent, or waiting out the debounce).
+    private(set) var settingTarget = false
+    /// The server's refusal of the last command, for the settings page.
+    private(set) var error: String?
+
+    /// The water last read on the base: the brew records it.
+    private var measured: (id: String, celsius: Double, at: Date)?
+    private var targetTask: Task<Void, Never>?
+
+    /// The status for this kettle, nil before its first reading.
+    func status(for id: String?) -> WebKettleStatus? {
+        guard let id, id == kettleID else { return nil }
+        return status
+    }
+
+    /// Reads the kettle now and then every `interval` until cancelled (the
+    /// screen went away or the kettle changed). The server caches 1.5 s.
+    func poll(_ credential: PullWebCredential, id: String, every interval: Duration = .seconds(2)) async {
+        follow(id)
+        while !Task.isCancelled {
+            await read(credential, id: id)
+            do { try await Task.sleep(for: interval) } catch { return }
+        }
+    }
+
+    /// The kettle on screen changed: forget the other one's reading.
+    func follow(_ id: String?) {
+        guard id != kettleID else { return }
+        kettleID = id
+        status = nil
+        error = nil
+        targetTask?.cancel()
+        targetTask = nil
+        settingTarget = false
+    }
+
+    func read(_ credential: PullWebCredential, id: String) async {
+        #if DEBUG
+        if debugFrozen { return }
+        #endif
+        do {
+            let reading = try await PullWebAPI.kettleStatus(credential, id: id)
+            apply(reading, id: id)
+        } catch {
+            // Cancelled: the screen went away, nothing to say.
+            guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
+            apply(.offline, id: id)
+        }
+    }
+
+    /// The water read in the last two minutes, to 0.1 °C: lifted to pour,
+    /// the kettle reads nothing, so the reading from just before counts.
+    func measuredWater(for id: String?, at date: Date = .now) -> Double? {
+        guard let id, let measured, measured.id == id, date.timeIntervalSince(measured.at) < 120 else { return nil }
+        return (measured.celsius * 10).rounded() / 10
+    }
+
+    /// Sends the target a moment after the last change (the temperature
+    /// stepper sends one per step otherwise). 40–100 °C, half degrees.
+    func sendTarget(_ credential: PullWebCredential, id: String, celsius: Double,
+                    after delay: Duration = .milliseconds(700)) {
+        guard id == kettleID || kettleID == nil else { return }
+        follow(id)
+        targetTask?.cancel()
+        settingTarget = true
+        targetTask = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.settingTarget = false } }
+            do {
+                let reading = try await PullWebAPI.setKettleTarget(credential, id: id, celsius: celsius)
+                guard !Task.isCancelled else { return }
+                self.error = nil
+                self.apply(reading, id: id)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = PullWebError.message(error)
+            }
+        }
+    }
+
+    /// Heat or Switch off: only ever from a person's tap.
+    func power(_ credential: PullWebCredential, id: String, on: Bool) async {
+        guard !switching else { return }
+        follow(id)
+        switching = true
+        defer { switching = false }
+        do {
+            let reading = try await PullWebAPI.setKettlePower(credential, id: id, on: on)
+            error = nil
+            apply(reading, id: id)
+        } catch {
+            self.error = PullWebError.message(error)
+        }
+    }
+
+    private func apply(_ reading: WebKettleStatus, id: String) {
+        guard id == kettleID else { return }
+        status = reading
+        if let celsius = reading.tempC, reading.state != "offline" {
+            measured = (id, celsius, .now)
+        }
+    }
+
+    #if DEBUG
+    /// Screenshots without a server (`BrewScreenSnapshot`).
+    func debugShow(_ reading: WebKettleStatus?, id: String) {
+        follow(id)
+        status = reading
+        debugFrozen = true
+    }
+
+    /// A staged reading stays (no server to read).
+    @ObservationIgnored private var debugFrozen = false
+    #endif
+}
