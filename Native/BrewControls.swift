@@ -48,6 +48,9 @@ struct BrewControls: View {
     #if os(watchOS)
     /// The bottom row, where a tap on the kettle's line asks to heat or switch off.
     @State private var actionRowArea: CGRect = .null
+    /// A double tap sent Heat: until a reading shows it on (or it failed, or
+    /// 10 s passed), another double tap does nothing.
+    @State private var heatSentAt: Date?
     #endif
 
     private enum Command { case start, stop, disarm }
@@ -218,6 +221,19 @@ struct BrewControls: View {
             }
             .onChange(of: context?.beanID, initial: true) { _, _ in brew.readyContext = canStart ? context : nil }
             .onChange(of: canStart) { _, _ in brew.readyContext = canStart ? context : nil }
+            #if os(watchOS)
+            // A double tap's Heat: done once a reading shows the kettle on,
+            // and never longer than 10 s (still off or offline: as before).
+            .onChange(of: brew.kettle.status(for: brew.smartKettle?.id)?.isOn) { _, on in
+                if on == true { heatSentAt = nil }
+            }
+            .onChange(of: brew.smartKettle?.id) { _, _ in heatSentAt = nil }
+            .task(id: heatSentAt) {
+                guard heatSentAt != nil else { return }
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                heatSentAt = nil
+            }
+            #endif
             // Heated: the hold prompt is back, with Pull's ready haptic.
             .onChange(of: kettleHeats) { heated, heats in
                 guard heated, !heats, visit.active, !dimmed, brew.screen == .ready,
@@ -615,7 +631,29 @@ struct BrewControls: View {
     /// The bottom row's own text for the kettle: heating, or off with Heat
     /// a tap away. Nil otherwise: the hold prompt.
     private var watchKettleRow: Bool {
-        kettleHeats || brew.kettle.status(for: brew.smartKettle?.id)?.state == "off"
+        guard credential != nil, brew.message == nil else { return false }
+        return kettleHeats || brew.kettle.status(for: brew.smartKettle?.id)?.state == "off"
+    }
+
+    /// What the double tap does now (`KettleText.doubleTap`).
+    private var doubleTap: KettleText.DoubleTap {
+        let smart = brew.smartKettle
+        let status = smart.flatMap { brew.kettle.fresh ? brew.kettle.status(for: $0.id) : nil }
+        return KettleText.doubleTap(status, smart: smart != nil, kettleLine: watchKettleRow,
+                                    waiting: brew.kettle.switching || heatSentAt != nil, canStart: canStart)
+    }
+
+    /// The double tap with the kettle off: Heat to the target at once (the
+    /// gesture is deliberate; a touch on the row still asks first).
+    private func heatByDoubleTap() {
+        guard let credential, let kettle = brew.smartKettle, heatSentAt == nil else { return }
+        WKInterfaceDevice.current().play(.click)
+        heatSentAt = .now
+        let sent = heatSentAt
+        Task {
+            let went = await brew.kettle.power(credential, id: kettle.id, on: true)
+            if !went, heatSentAt == sent { heatSentAt = nil }
+        }
     }
 
     /// A short tap on the bottom row: Heat or Switch off, asked first. It
@@ -881,6 +919,16 @@ struct BrewControls: View {
                     Color.clear
                     if enabled {
                         Button {
+                            #if os(watchOS)
+                            // Kettle off: the double tap heats; then it brews.
+                            if command == .start {
+                                switch doubleTap {
+                                case .heat: heatByDoubleTap(); return
+                                case .nothing: return
+                                case .start: break
+                                }
+                            }
+                            #endif
                             // The stop plays the melodic done itself (BrewController.stop).
                             if command != .stop { WKInterfaceDevice.current().play(stopping ? .stop : .start) }
                             perform(command)
@@ -895,7 +943,9 @@ struct BrewControls: View {
                         }
                         .buttonStyle(.plain)
                         .handGestureShortcut(.primaryAction)
-                        .accessibilityLabel(title)
+                        // What activating it does: Heat to 93° with the kettle off.
+                        .accessibilityLabel(command == .start && doubleTap == .heat ? kettleAction?.title ?? title
+                                            : command == .start && doubleTap == .nothing ? kettleAccessibility : title)
                     } else if command == .start {
                         readyContext.font(.caption2)
                     }

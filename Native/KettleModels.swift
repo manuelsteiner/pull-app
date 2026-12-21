@@ -140,6 +140,30 @@ enum KettleText {
         }
     }
 
+    /// What the watch's double tap (the bottom row's primary action) does
+    /// on the ready screen.
+    enum DoubleTap: Equatable { case heat, start, nothing }
+
+    /// - status: the smart kettle's current reading (nil: none, or a plain
+    ///   kettle or none chosen, `smart` false).
+    /// - kettleLine: the row shows the kettle's own line, not a message or
+    ///   the pairing text.
+    /// - waiting: a Heat is on its way, or sent and no reading shows it yet
+    ///   (bounded by the caller to about 10 s).
+    /// - canStart: the hold could start (or arm) a brew now.
+    ///
+    /// Off with its line on the row: heat, no brew. A Heat on its way:
+    /// nothing, never a brew or a second Heat. Heating: nothing (the start
+    /// waits, and it never switches off). Otherwise the brew, as before.
+    static func doubleTap(_ status: WebKettleStatus?, smart: Bool, kettleLine: Bool, waiting: Bool,
+                          canStart: Bool) -> DoubleTap {
+        if smart {
+            if waiting || heats(status) { return .nothing }
+            if kettleLine, status?.state == "off" { return .heat }
+        }
+        return canStart ? .start : .nothing
+    }
+
     /// "93", "92.5": a target in half degrees, no unit.
     private static func celsius(_ value: Double) -> String {
         ((value * 2).rounded() / 2).formatted(.number.precision(.fractionLength(0...1)))

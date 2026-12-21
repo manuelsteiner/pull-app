@@ -113,8 +113,10 @@ final class BrewKettle {
     }
 
     /// Heat or Switch off: only ever from a person's tap.
-    func power(_ credential: PullWebCredential, id: String, on: Bool) async {
-        guard !switching else { return }
+    /// False when it didn't go (refused, unreachable, or one already on its way).
+    @discardableResult
+    func power(_ credential: PullWebCredential, id: String, on: Bool) async -> Bool {
+        guard !switching else { return false }
         follow(id)
         switching = true
         defer { switching = false }
@@ -122,8 +124,10 @@ final class BrewKettle {
             let reading = try await PullWebAPI.setKettlePower(credential, id: id, on: on)
             error = nil
             apply(reading, id: id)
+            return true
         } catch {
             self.error = PullWebError.message(error)
+            return false
         }
     }
 

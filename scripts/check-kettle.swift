@@ -42,6 +42,26 @@ struct CheckKettle {
         precondition(!KettleText.heats(nil) && KettleText.context(nil) == nil, "no reading: no block, no line")
         do { let s = try status(#"{"state":"other","temp_c":50.4}"#); precondition(!KettleText.heats(s) && KettleText.context(s) == "Kettle \(n(50.5)) °C") }
 
+        // The watch's double tap: heat when off (its line on the row), then brew.
+        func tap(_ status: WebKettleStatus?, smart: Bool = true, line: Bool = true, waiting: Bool = false,
+                 canStart: Bool = true) -> KettleText.DoubleTap {
+            KettleText.doubleTap(status, smart: smart, kettleLine: line, waiting: waiting, canStart: canStart)
+        }
+        precondition(tap(off) == .heat, "off: heat, no brew")
+        precondition(tap(off, waiting: true) == .nothing, "a Heat on its way: no brew, no second Heat")
+        precondition(tap(off, line: false) == .start, "a message has the row: no heat")
+        precondition(tap(off, line: false, canStart: false) == .nothing)
+        precondition(tap(heating, canStart: false) == .nothing && tap(heating) == .nothing, "heating: never off, never a brew")
+        precondition(tap(blind) == .nothing, "heating without a temperature")
+        precondition(tap(heating, waiting: true) == .nothing)
+        precondition(tap(topping) == .start, "topping up at 92 of 93: brew")
+        precondition(tap(ready) == .start && tap(ready, canStart: false) == .nothing)
+        precondition(tap(lifted) == .start && tap(offline) == .start && tap(nil) == .start)
+        precondition(tap(ready, waiting: true) == .nothing, "the Heat's reading not in yet")
+        precondition(tap(nil, smart: false) == .start, "a plain kettle or none: brew")
+        precondition(tap(nil, smart: false, waiting: true) == .start)
+        precondition(tap(nil, smart: false, canStart: false) == .nothing)
+
         // Targets: 40–100 °C in half degrees.
         precondition(KettleText.target(92.4) == 92.5 && KettleText.target(93) == 93)
         precondition(KettleText.target(30) == 40 && KettleText.target(120) == 100)

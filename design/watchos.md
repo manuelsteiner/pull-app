@@ -198,10 +198,20 @@ back to ready, as on the phone). A brew stopped by hand plays one sound,
   accessibility action. A tap on the line offers Switch off, asked first.
   When it turns ready the hold label comes back with `.success`, as when
   the Micra is ready (screen active, wrist up, ready screen).
-- Off: "Kettle off · Heat" (`caption2`, Muted). A tap asks "Heat to 93°"
-  first; a hold still brews ("Hold to brew" while holding), and double
-  tap starts the brew. A short tap never starts one.
-- Ready, off the base, offline, other, no reading yet: the hold label.
+- Off: "Kettle off · Heat" (`caption2`, Muted). A touch on the row asks
+  "Heat to 93°" first; a hold still brews ("Hold to brew" while holding).
+  The double tap heats to the target at once (a click, no confirmation,
+  never a brew): double tap to heat, then double tap to brew. While that
+  Heat is on its way, and until a reading shows the kettle on, another
+  double tap does nothing (no brew, no second Heat); a refused or
+  unreachable Heat gives the row back, and after 10 s still off or
+  offline the usual rules return. VoiceOver keeps two actions: start the
+  brew (with its confirmation) and heat; the row reads as what it does
+  ("Heat to 93°"). A message or the pairing text on the row: no heat.
+- Heating: the double tap does nothing (the start waits; it never
+  switches the kettle off). `KettleText.doubleTap` decides.
+- Ready, off the base, offline, other, no reading yet: the hold label,
+  and the double tap brews (or arms) as always.
 - Only a current reading blocks: readings older than 10 s (the poll is
   every 3 s) end the block, so a lost kettle never keeps the start
   waiting. A brew running or armed is never affected. A plain kettle or
