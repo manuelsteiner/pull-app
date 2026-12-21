@@ -325,6 +325,7 @@ struct WebBrewDetail: View {
                 if let temp = brew.waterTempC {
                     LabeledContent("Water temperature", value: "\(temp.formatted(.number.precision(.fractionLength(0...1)))) °C")
                 }
+                if let kettle = brew.kettle { LabeledContent("Kettle", value: kettle.name ?? "Unknown kettle") }
                 if let grind = brew.grind, !grind.isEmpty {
                     LabeledContent("Grind") {
                         Text("\(grind)\(Text(brew.grinder?.name.map { " · \($0)" } ?? "").foregroundStyle(Palette.muted))")
@@ -451,6 +452,7 @@ struct WebBrewEditor: View {
     @State private var temperature: String
     @State private var grind: String
     @State private var grinderID: String?
+    @State private var kettleID: String?
     @State private var recipeID: String?
     @State private var recipeText: String
     @State private var prep: [WebShot.Prep]
@@ -460,6 +462,7 @@ struct WebBrewEditor: View {
     @State private var recipes: [WebRecipe] = []
     @State private var tools: [WebPrepTool] = []
     @State private var grinders: [WebSettingsRoster.Entry] = []
+    @State private var kettles: [WebKettle] = []
     @State private var saving = false
     @State private var error: String?
 
@@ -478,6 +481,7 @@ struct WebBrewEditor: View {
         _temperature = State(initialValue: Self.celsius(brew?.waterTempC))
         _grind = State(initialValue: brew?.grind ?? "")
         _grinderID = State(initialValue: brew?.grinder?.id)
+        _kettleID = State(initialValue: brew?.kettle?.id)
         _recipeID = State(initialValue: brew?.recipe?.id)
         _recipeText = State(initialValue: brew?.recipeText ?? "")
         _prep = State(initialValue: brew?.prep ?? [])
@@ -518,6 +522,18 @@ struct WebBrewEditor: View {
                     numericField("Water", unit: "g", text: $water)
                     numericField("In the cup", unit: "g", text: $yield, identifier: "brew-edit-yield")
                     numericField("Water temperature", unit: "°C", text: $temperature)
+                    // No kettles on the server and none on the brew: no row.
+                    if !kettles.isEmpty || brew?.kettle != nil {
+                        Picker("Kettle", selection: $kettleID) {
+                            Text("No kettle").tag(nil as String?)
+                            if let current = brew?.kettle, !kettles.contains(where: { $0.id == current.id }) {
+                                Text(current.name ?? "Unknown kettle").tag(Optional(current.id))
+                            }
+                            ForEach(brewChoices(kettles, selected: brew?.kettle?.id, id: \.id, archived: { $0.archivedAt != nil })) {
+                                Text($0.name).tag(Optional($0.id))
+                            }
+                        }
+                    }
                     PullFieldRow(title: "Grind", text: $grind, prompt: "Not set")
                 }
                 if brew == nil {
@@ -636,6 +652,10 @@ struct WebBrewEditor: View {
         fill("water", &water, d.waterDg.map(tenths))
         fill("temperature", &temperature, d.waterTempC.map { Self.celsius($0) })
         fill("grind", &grind, d.grind)
+        if kettleID == nil || carried["kettle"] == kettleID {
+            kettleID = d.kettleId.flatMap { id in kettles.contains { $0.id == id && $0.archivedAt == nil } ? id : nil }
+            carried["kettle"] = kettleID ?? ""
+        }
         if grinderID == nil || carried["grinder"] == grinderID {
             grinderID = d.grinderId.flatMap { id in grinders.contains { $0.id == id } ? id : nil }
             carried["grinder"] = grinderID ?? ""
@@ -660,8 +680,10 @@ struct WebBrewEditor: View {
         async let recipeList = try? PullWebAPI.recipes(credential)
         async let toolList = try? PullWebAPI.prepTools(credential)
         async let grinderList: WebSettingsRoster? = try? PullWebAPI.settingsValue(credential, path: ["grinders"])
-        let (b, r, t, g) = await (brewerList, recipeList, toolList, grinderList)
+        async let kettleList = try? PullWebAPI.kettles(credential)
+        let (b, r, t, g, k) = await (brewerList, recipeList, toolList, grinderList, kettleList)
         guard !Task.isCancelled, session == library.sessionID else { return }
+        kettles = k ?? []
         brewers = b ?? []
         recipes = r ?? []
         tools = t ?? []
@@ -684,6 +706,7 @@ struct WebBrewEditor: View {
         }
         if grind != (brew.grind ?? "") { change.grind = grind }
         if grinderID != brew.grinder?.id { change.grinderId = .some(grinderID) }
+        if kettleID != brew.kettle?.id { change.kettleId = .some(kettleID) }
         if recipeID != brew.recipe?.id { change.recipeId = .some(recipeID) }
         if recipeText != (brew.recipeText ?? "") { change.recipeText = recipeText }
         if prep != (brew.prep ?? []) { change.prep = prep.map { .init(toolId: $0.toolId, setting: $0.setting) } }
@@ -710,6 +733,8 @@ struct WebBrewEditor: View {
         new.yieldDg = try recipeTenths(yield, range: 1...50000, label: "In the cup")
         new.waterTempC = try recipeTenths(temperature, range: 0...1000, label: "Water temperature").map { Double($0) / 10 }
         new.grinderId = grinderID
+        new.kettleId = kettleID
+        new.noKettle = kettleID == nil && !kettles.isEmpty ? true : nil
         new.grind = grind.isEmpty ? nil : grind
         new.recipeId = recipeID
         new.recipeText = recipeText.isEmpty ? nil : recipeText
