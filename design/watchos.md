@@ -198,7 +198,8 @@ back to ready, as on the phone). A brew stopped by hand plays one sound,
   accessibility action. A tap on the line offers Switch off, asked first.
   When it turns ready the hold label comes back with `.success`, as when
   the Micra is ready (screen active, wrist up, ready screen).
-- Off: "Kettle off · Heat" (`caption2`, Muted). A touch on the row asks
+- Off: "Kettle off, tap to heat" (`caption2`, Muted; the action line
+  reads like Pull's standby, state then what to do, never a "·"). A touch on the row asks
   "Heat to 93°" first; a hold still brews ("Hold to brew" while holding).
   The double tap heats to the target at once (a click, no confirmation,
   never a brew): double tap to heat, then double tap to brew. While that
@@ -227,8 +228,9 @@ and a reload never sends. The ready screen's "Heating 64 → 93 °C" and
 "Heat to 93°" follow the kettle's new target.
 
 Next brew's **Kettle** page lists "No kettle" and the kettles; with a
-smart kettle chosen it also shows its status (the dot and the same text)
-and Heat or Switch off, asked first, so a ready kettle can be switched
+smart kettle chosen it also shows its status (the dot and the same text,
+"Kettle ready at 93 °C"; off it says just "Kettle off", with Heat right
+below) and Heat or Switch off, asked first, so a ready kettle can be switched
 off too.
 
 A brew running on the **iPhone** shows on the watch too, "ON IPHONE" over

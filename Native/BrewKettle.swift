@@ -48,6 +48,10 @@ final class BrewKettle {
     /// screen went away or the kettle changed). The server caches 1.5 s.
     func poll(_ credential: PullWebCredential, id: String, every interval: Duration = .seconds(2)) async {
         follow(id)
+        // Back on screen (the wrist raised, the app back): the last reading
+        // stands until the first new one, at most `lifetime`, so the row and
+        // a heating block don't flicker while it comes.
+        if status != nil { markCurrent() }
         while !Task.isCancelled {
             await read(credential, id: id)
             do { try await Task.sleep(for: interval) } catch { return }
@@ -134,14 +138,19 @@ final class BrewKettle {
     private func apply(_ reading: WebKettleStatus, id: String) {
         guard id == kettleID else { return }
         status = reading
+        markCurrent()
+        if let celsius = reading.tempC, reading.state != "offline" {
+            measured = (id, celsius, .now)
+        }
+    }
+
+    /// The reading on hand counts as current for `lifetime` from now.
+    private func markCurrent() {
         fresh = true
         expiry?.cancel()
         expiry = Task { [weak self] in
             do { try await Task.sleep(for: Self.lifetime) } catch { return }
             self?.fresh = false
-        }
-        if let celsius = reading.tempC, reading.state != "offline" {
-            measured = (id, celsius, .now)
         }
     }
 

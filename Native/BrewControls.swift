@@ -236,9 +236,9 @@ struct BrewControls: View {
             #endif
             // Heated: the hold prompt is back, with Pull's ready haptic.
             .onChange(of: kettleHeats) { heated, heats in
-                guard heated, !heats, visit.active, !dimmed, brew.screen == .ready,
-                      let state = brew.kettle.status(for: brew.smartKettle?.id)?.state,
-                      state == "ready" || state == "heating" else { return }
+                guard visit.active, !dimmed, brew.screen == .ready,
+                      KettleText.becameReady(wasHeating: heated, heats: heats,
+                                             state: brew.kettle.status(for: brew.smartKettle?.id)?.state) else { return }
                 PullCue.success.play()
             }
             .onChange(of: brew.screen, initial: true) { previous, screen in
@@ -600,7 +600,7 @@ struct BrewControls: View {
     #if os(iOS)
     private static let kettleInContext = true
 
-    /// "Kettle off · Heat": a tap asks to heat (or switch off). The tap
+    /// "Kettle off, tap to heat": a tap asks to heat (or switch off). The tap
     /// target is 44 pt, reaching below the line, never over the pill.
     @ViewBuilder private func kettleContextLine(_ text: String) -> some View {
         let line = Text(text).foregroundStyle(Palette.muted)
@@ -638,8 +638,9 @@ struct BrewControls: View {
     /// What the double tap does now (`KettleText.doubleTap`).
     private var doubleTap: KettleText.DoubleTap {
         let smart = brew.smartKettle
-        let status = smart.flatMap { brew.kettle.fresh ? brew.kettle.status(for: $0.id) : nil }
-        return KettleText.doubleTap(status, smart: smart != nil, kettleLine: watchKettleRow,
+        // The reading the row shows, so the double tap does what it says.
+        return KettleText.doubleTap(brew.kettle.status(for: smart?.id), smart: smart != nil,
+                                    kettleLine: watchKettleRow, heating: kettleHeats,
                                     waiting: brew.kettle.switching || heatSentAt != nil, canStart: canStart)
     }
 
@@ -934,7 +935,7 @@ struct BrewControls: View {
                             perform(command)
                         } label: {
                             if command == .start && !holding && watchKettleRow {
-                                // "Kettle off · Heat": a tap asks to heat, a hold still brews.
+                                // "Kettle off, tap to heat": a tap asks to heat, a hold still brews.
                                 Text(KettleText.context(brew.kettle.status(for: brew.smartKettle?.id)) ?? idleLabel)
                                     .font(.caption2).foregroundStyle(Palette.muted)
                             } else {
@@ -1721,6 +1722,8 @@ private struct BrewWatchKettlePage: View {
     private func statusText(_ status: WebKettleStatus?) -> String {
         guard let status else { return "No reading yet" }
         if KettleText.heats(status) { return KettleText.heating(status) }
+        // The Heat button sits right below: the state alone.
+        if status.state == "off" { return "Kettle off" }
         return KettleText.context(status) ?? status.label
     }
 

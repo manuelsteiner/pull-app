@@ -127,8 +127,8 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   Micra heats, and the start waits (a tap offers Switch off, asked
   first; ready brings the hold back with Pull's ready haptic). Otherwise
   the line under the pill shows the kettle when nothing more important
-  does (no pairing, a message, an issue): "Kettle off · Heat",
-  "Kettle 93 °C · ready", "Kettle off the base", "Kettle offline"; a tap
+  does (no pairing, a message): "Kettle off, tap to heat",
+  "Kettle ready at 93 °C", "Kettle off the base", "Kettle offline"; a tap
   (44 pt, reaching below the line) asks to heat or switch off. The rows
   are Pull's: showing or hiding the kettle never moves the card. The
   watch: watchos.md "Ready". "Hold to brew" resets the scale's

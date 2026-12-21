@@ -21,7 +21,7 @@ struct CheckKettle {
         precondition(KettleText.dot(heating) == .amber)
         let topping = try status(#"{"state":"heating","temp_c":92,"target_c":93}"#)
         precondition(!KettleText.heats(topping), "back on the base at 92 of 93: no block")
-        precondition(KettleText.context(topping) == "Kettle 93 °C · ready")
+        precondition(KettleText.context(topping) == "Kettle ready at 93 °C")
         do { let s = try status(#"{"state":"heating","temp_c":91.4,"target_c":93}"#); precondition(KettleText.heats(s), "91.4 of 93 still heats") }
         let blind = try status(#"{"state":"heating","temp_c":null,"target_c":93}"#)
         precondition(KettleText.heats(blind), "heating without a temperature counts as heating")
@@ -30,10 +30,10 @@ struct CheckKettle {
         precondition(KettleText.heating(pending) == "Heating 70 → \(n(92.5)) °C", "the pending target first")
         let ready = try status(#"{"state":"ready","temp_c":91.8,"target_c":93}"#)
         precondition(!KettleText.heats(ready), "ready is always ready")
-        precondition(KettleText.context(ready) == "Kettle 93 °C · ready")
+        precondition(KettleText.context(ready) == "Kettle ready at 93 °C")
         precondition(KettleText.dot(ready) == .green)
         let off = try status(#"{"state":"off","temp_c":40,"target_c":93}"#)
-        precondition(!KettleText.heats(off) && KettleText.context(off) == "Kettle off · Heat")
+        precondition(!KettleText.heats(off) && KettleText.context(off) == "Kettle off, tap to heat")
         let lifted = try status(#"{"state":"lifted","mode":"S_Standby","temp_c":null,"target_c":93}"#)
         precondition(!KettleText.heats(lifted) && KettleText.context(lifted) == "Kettle off the base")
         precondition(KettleText.dot(lifted) == .grey && lifted.label == "Off the base" && !lifted.isOn)
@@ -43,9 +43,10 @@ struct CheckKettle {
         do { let s = try status(#"{"state":"other","temp_c":50.4}"#); precondition(!KettleText.heats(s) && KettleText.context(s) == "Kettle \(n(50.5)) °C") }
 
         // The watch's double tap: heat when off (its line on the row), then brew.
-        func tap(_ status: WebKettleStatus?, smart: Bool = true, line: Bool = true, waiting: Bool = false,
-                 canStart: Bool = true) -> KettleText.DoubleTap {
-            KettleText.doubleTap(status, smart: smart, kettleLine: line, waiting: waiting, canStart: canStart)
+        func tap(_ status: WebKettleStatus?, smart: Bool = true, line: Bool = true, heating: Bool? = nil,
+                 waiting: Bool = false, canStart: Bool = true) -> KettleText.DoubleTap {
+            KettleText.doubleTap(status, smart: smart, kettleLine: line, heating: heating ?? KettleText.heats(status),
+                                 waiting: waiting, canStart: canStart)
         }
         precondition(tap(off) == .heat, "off: heat, no brew")
         precondition(tap(off, waiting: true) == .nothing, "a Heat on its way: no brew, no second Heat")
@@ -61,6 +62,20 @@ struct CheckKettle {
         precondition(tap(nil, smart: false) == .start, "a plain kettle or none: brew")
         precondition(tap(nil, smart: false, waiting: true) == .start)
         precondition(tap(nil, smart: false, canStart: false) == .nothing)
+        // The row still says "Kettle off, tap to heat" from an expired reading: heat.
+        precondition(tap(off, heating: false) == .heat && tap(off, heating: false, canStart: false) == .heat)
+        // An expired "heating" doesn't block (no current reading); a current one does.
+        precondition(tap(heating, heating: false) == .start && tap(heating, heating: true) == .nothing)
+
+        // The ready cue: once, when the block ends because it got there.
+        precondition(KettleText.becameReady(wasHeating: true, heats: false, state: "ready"), "old heating, then ready")
+        precondition(KettleText.becameReady(wasHeating: true, heats: false, state: "heating"), "topping up")
+        precondition(!KettleText.becameReady(wasHeating: true, heats: false, state: "off"), "old heating, then off")
+        precondition(!KettleText.becameReady(wasHeating: true, heats: false, state: "lifted"))
+        precondition(!KettleText.becameReady(wasHeating: true, heats: false, state: "offline"))
+        precondition(!KettleText.becameReady(wasHeating: true, heats: false, state: nil))
+        precondition(!KettleText.becameReady(wasHeating: false, heats: false, state: "ready"), "no block before: no cue")
+        precondition(!KettleText.becameReady(wasHeating: true, heats: true, state: "heating"))
 
         // Targets: 40–100 °C in half degrees.
         precondition(KettleText.target(92.4) == 92.5 && KettleText.target(93) == 93)
