@@ -121,7 +121,17 @@ The brand stays PULL; the mode is a word on a switch, not a second app.
   on the watch a Next brew menu with dose and water on the Crown, brewer,
   recipe and Start on first pour), water and ratio under it, grind and
   temperature; on the phone a brewer chip, a recipe chip and a "First
-  pour" chip (Straw outline when on). "Hold to brew" resets the scale's
+  pour" chip (Straw outline when on). While the chosen smart kettle
+  heats (more than 1.5 °C under its target), the hold pill's slot shows
+  "Heating 64 → 93 °C" in Straw with the kettle icon, as Pull's while the
+  Micra heats, and the start waits (a tap offers Switch off, asked
+  first; ready brings the hold back with Pull's ready haptic). Otherwise
+  the line under the pill shows the kettle when nothing more important
+  does (no pairing, a message, an issue): "Kettle off · Heat",
+  "Kettle 93 °C · ready", "Kettle off the base", "Kettle offline"; a tap
+  (44 pt, reaching below the line) asks to heat or switch off. The rows
+  are Pull's: showing or hiding the kettle never moves the card. The
+  watch: watchos.md "Ready". "Hold to brew" resets the scale's
   timer to 0:00, then tares and starts it; with "Start on first pour" on
   it says "Hold to arm": reset, tare, and the clock starts when the weight
   passes 2 g and still rises. Without a scale the brew is a clock ("No

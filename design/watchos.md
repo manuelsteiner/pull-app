@@ -153,7 +153,13 @@ From the top:
   reserved; the grams (the target in Pull, the dose in Brew), 132 pt wide;
   one line under them (Pull's "ShotStopper at 36 g" or "Ready", Brew's
   "250 g water · 1:16.7"), reserved.
-- **Dots**, then the action line (hold label or context) at the bottom.
+- **Dots**, then the action line (hold label or context) at the bottom,
+  20 pt. It is also where heating shows: Pull's "Heating 47 → 93 °C"
+  with the machine icon in Crema while the Micra heats, Brew's
+  "Heating 64 → 93 °C" with the kettle icon (14 pt tall, as Pull's) in
+  Straw while the chosen smart kettle heats ("Heating" alone when a value
+  is missing). Both block the start the same way. The status slot above
+  is for issue icons only.
 
 Sizes by screen height, so the 40 mm watch shows the whole screen instead
 of pushing the status under the clock and the action line off the bottom:
@@ -177,11 +183,33 @@ must match pixel for pixel.
 Brew mode's screens follow Pull's on the watch: ready (the bag, the dose
 big, "250 g water · 1:16.7"; a tap on the dose opens **Next brew**: Coffee
 and Water on the Crown, 0.1 g and 1 g per detent, Brewer and Recipe to pick
-or clear, and Start on first pour), armed, running (m:ss, the weight in
+or clear, Kettle, and Start on first pour), armed, running (m:ss, the weight in
 Straw, the recipe step wrapping to four lines), done (the time, the
 summary, the bean, saved row, the curve replaying, the countdown dripper
 back to ready, as on the phone). A brew stopped by hand plays one sound,
 `.success`.
+
+**The smart kettle** on Brew's ready screen lives in the action line:
+
+- Heating (water more than 1.5 °C under the target, Pull's rule for the
+  Micra; heating without a readable temperature counts): "Heating 64 →
+  93 °C" in Straw, and the start waits: hold, arm, double tap and the
+  accessibility action. A tap on the line offers Switch off, asked first.
+  When it turns ready the hold label comes back with `.success`, as when
+  the Micra is ready (screen active, wrist up, ready screen).
+- Off: "Kettle off · Heat" (`caption2`, Muted). A tap asks "Heat to 93°"
+  first; a hold still brews ("Hold to brew" while holding), and double
+  tap starts the brew. A short tap never starts one.
+- Ready, off the base, offline, other, no reading yet: the hold label.
+- Only a current reading blocks: readings older than 10 s (the poll is
+  every 3 s) end the block, so a lost kettle never keeps the start
+  waiting. A brew running or armed is never affected. A plain kettle or
+  "No kettle": nothing shows and nothing is read.
+
+Next brew's **Kettle** page lists "No kettle" and the kettles; with a
+smart kettle chosen it also shows its status (the dot and the same text)
+and Heat or Switch off, asked first, so a ready kettle can be switched
+off too.
 
 A brew running on the **iPhone** shows on the watch too, "ON IPHONE" over
 the time, the weight in Straw and the step (`BrewMirror`, over

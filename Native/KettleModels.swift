@@ -103,23 +103,46 @@ enum KettleText {
         celsius.map { $0.formatted(.number.precision(.fractionLength(1))) + " °C" } ?? "–"
     }
 
-    /// The brew screen's chip: "Kettle 64° → 93° · heating", "93° · ready",
-    /// "Kettle off · Heat", "Kettle offline", "Off the base". Nil before the
-    /// first reading.
-    static func chip(_ status: WebKettleStatus?) -> String? {
+    /// Still heating, by Pull's rule for the Micra (`PullMicraStatus`):
+    /// the water more than 1.5 °C under the target. A kettle put back on its
+    /// base at 92 of 93 °C tops up without blocking; heating without a
+    /// readable temperature counts as heating. Only this blocks a brew's
+    /// start: off, off the base, offline and no reading never do.
+    static func heats(_ status: WebKettleStatus?) -> Bool {
+        guard let status, status.state == "heating" else { return false }
+        guard let water = status.tempC, let target = status.shownTargetC else { return true }
+        return water + 1.5 < target
+    }
+
+    /// Where the hold prompt goes while it heats, as Pull's
+    /// "Heating 47 → 93 °C"; "Heating" when a value is missing.
+    static func heating(_ status: WebKettleStatus?) -> String {
+        guard let water = status?.tempC, let target = status?.shownTargetC, water.isFinite, target.isFinite else {
+            return "Heating"
+        }
+        return "Heating \(water.formatted(.number.precision(.fractionLength(0)))) → \(celsius(target)) °C"
+    }
+
+    /// The line under the hold pill when it isn't heating: "Kettle off · Heat",
+    /// "Kettle 93 °C · ready", "Kettle off the base", "Kettle offline". Nil
+    /// before the first reading.
+    static func context(_ status: WebKettleStatus?) -> String? {
         guard let status else { return nil }
-        let target = status.shownTargetC.map { degrees($0) }
-        let water = status.tempC.map { degrees($0, half: false) }
         switch status.state {
         case "offline": return "Kettle offline"
-        case "lifted": return "Off the base"
+        case "lifted": return "Kettle off the base"
         case "off": return "Kettle off · Heat"
-        case "heating":
-            let arrow = [water, target].compactMap { $0 }.joined(separator: " → ")
-            return arrow.isEmpty ? "Kettle heating" : "Kettle \(arrow) · heating"
-        case "ready": return "\(target ?? water ?? "Kettle") · ready"
-        default: return water.map { "Kettle \($0)" } ?? "Kettle on"
+        case "ready", "heating":
+            // Heating within 1.5 °C of the target is topping up: ready.
+            guard let shown = status.shownTargetC ?? status.tempC else { return "Kettle ready" }
+            return "Kettle \(celsius(shown)) °C · ready"
+        default: return status.tempC.map { "Kettle \(celsius($0)) °C" }
         }
+    }
+
+    /// "93", "92.5": a target in half degrees, no unit.
+    private static func celsius(_ value: Double) -> String {
+        ((value * 2).rounded() / 2).formatted(.number.precision(.fractionLength(0...1)))
     }
 
     /// The dot beside the status: ready green, heating amber, else grey.

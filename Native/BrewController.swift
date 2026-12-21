@@ -335,6 +335,27 @@ final class BrewController {
         }
     }
 
+    /// What a tap on the kettle offers: Heat to the target when it's off,
+    /// Switch off while it heats or holds; nothing offline, off the base,
+    /// before a reading, or while a switch is on its way.
+    var kettleAction: (title: String, on: Bool)? {
+        guard let kettle = smartKettle, let status = self.kettle.status(for: kettle.id),
+              !self.kettle.switching else { return nil }
+        switch status.state {
+        case "offline", "lifted": return nil
+        case "heating", "ready": return ("Switch off", false)
+        default:
+            let target = status.shownTargetC ?? setup.waterTempC
+            return (target.map { "Heat to \(KettleText.degrees($0))" } ?? "Heat", true)
+        }
+    }
+
+    /// Heat or Switch off: only ever from a person's tap (and a confirmation).
+    func powerKettle(on: Bool, credential: PullWebCredential?) {
+        guard let credential, let kettle = smartKettle, screen == .ready else { return }
+        Task { await self.kettle.power(credential, id: kettle.id, on: on) }
+    }
+
     /// The person changed the temperature (or picked a recipe or kettle):
     /// the smart kettle takes it as its target, a moment after the last
     /// change. Never from a reload: only the person's own changes send.

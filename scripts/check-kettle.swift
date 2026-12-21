@@ -11,23 +11,36 @@ struct CheckKettle {
     }
 
     static func main() throws {
-        let heating = try status(#"{"state":"heating","state_label":"Heating","mode":"S_Heat","temp_c":64.2,"target_c":93.0,"pending_target_c":null,"at":1,"error":null}"#)
-        precondition(KettleText.chip(heating) == "Kettle 64° → 93° · heating", KettleText.chip(heating) ?? "nil")
-        precondition(KettleText.dot(heating) == .amber)
-        let pending = try status(#"{"state":"heating","temp_c":70,"target_c":93.3,"pending_target_c":92.5}"#)
         // In the device's own decimal separator (92,5 in German).
-        let half = 92.5.formatted(.number.precision(.fractionLength(0...1)))
-        precondition(KettleText.chip(pending) == "Kettle 70° → \(half)° · heating", "the pending target first")
+        func n(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...1))) }
+
+        // What blocks a brew's start: only heating, by Pull's rule (1.5 °C under the target).
+        let heating = try status(#"{"state":"heating","state_label":"Heating","mode":"S_Heat","temp_c":64.2,"target_c":93.0,"pending_target_c":null,"at":1,"error":null}"#)
+        precondition(KettleText.heats(heating), "heating at 64 of 93 blocks")
+        precondition(KettleText.heating(heating) == "Heating 64 → 93 °C", KettleText.heating(heating))
+        precondition(KettleText.dot(heating) == .amber)
+        let topping = try status(#"{"state":"heating","temp_c":92,"target_c":93}"#)
+        precondition(!KettleText.heats(topping), "back on the base at 92 of 93: no block")
+        precondition(KettleText.context(topping) == "Kettle 93 °C · ready")
+        do { let s = try status(#"{"state":"heating","temp_c":91.4,"target_c":93}"#); precondition(KettleText.heats(s), "91.4 of 93 still heats") }
+        let blind = try status(#"{"state":"heating","temp_c":null,"target_c":93}"#)
+        precondition(KettleText.heats(blind), "heating without a temperature counts as heating")
+        precondition(KettleText.heating(blind) == "Heating")
+        let pending = try status(#"{"state":"heating","temp_c":70,"target_c":93.3,"pending_target_c":92.5}"#)
+        precondition(KettleText.heating(pending) == "Heating 70 → \(n(92.5)) °C", "the pending target first")
         let ready = try status(#"{"state":"ready","temp_c":91.8,"target_c":93}"#)
-        precondition(KettleText.chip(ready) == "93° · ready")
+        precondition(!KettleText.heats(ready), "ready is always ready")
+        precondition(KettleText.context(ready) == "Kettle 93 °C · ready")
         precondition(KettleText.dot(ready) == .green)
-        do { let s = try status(#"{"state":"off","temp_c":40,"target_c":93}"#); precondition(KettleText.chip(s) == "Kettle off · Heat") }
-        do { let s = try status(#"{"state":"offline","error":"No answer from the kettle."}"#); precondition(KettleText.chip(s) == "Kettle offline") }
+        let off = try status(#"{"state":"off","temp_c":40,"target_c":93}"#)
+        precondition(!KettleText.heats(off) && KettleText.context(off) == "Kettle off · Heat")
         let lifted = try status(#"{"state":"lifted","mode":"S_Standby","temp_c":null,"target_c":93}"#)
-        precondition(KettleText.chip(lifted) == "Off the base" && KettleText.dot(lifted) == .grey)
-        precondition(lifted.label == "Off the base" && !lifted.isOn)
-        precondition(KettleText.chip(nil) == nil, "nothing before the first reading")
-        do { let s = try status(#"{"state":"other","temp_c":50.4}"#); precondition(KettleText.chip(s) == "Kettle 50°") }
+        precondition(!KettleText.heats(lifted) && KettleText.context(lifted) == "Kettle off the base")
+        precondition(KettleText.dot(lifted) == .grey && lifted.label == "Off the base" && !lifted.isOn)
+        let offline = try status(#"{"state":"offline","error":"No answer from the kettle."}"#)
+        precondition(!KettleText.heats(offline) && KettleText.context(offline) == "Kettle offline")
+        precondition(!KettleText.heats(nil) && KettleText.context(nil) == nil, "no reading: no block, no line")
+        do { let s = try status(#"{"state":"other","temp_c":50.4}"#); precondition(!KettleText.heats(s) && KettleText.context(s) == "Kettle \(n(50.5)) °C") }
 
         // Targets: 40–100 °C in half degrees.
         precondition(KettleText.target(92.4) == 92.5 && KettleText.target(93) == 93)

@@ -22,14 +22,26 @@ final class BrewKettle {
     /// The server's refusal of the last command, for the settings page.
     private(set) var error: String?
 
+    /// The last reading came in the last `lifetime`: a heating kettle
+    /// blocks a brew's start only while its readings keep coming.
+    private(set) var fresh = false
+    static let lifetime: Duration = .seconds(10)
+
     /// The water last read on the base: the brew records it.
     private var measured: (id: String, celsius: Double, at: Date)?
     private var targetTask: Task<Void, Never>?
+    private var expiry: Task<Void, Never>?
 
     /// The status for this kettle, nil before its first reading.
     func status(for id: String?) -> WebKettleStatus? {
         guard let id, id == kettleID else { return nil }
         return status
+    }
+
+    /// Still heating (`KettleText.heats`) by a current reading: the ready
+    /// screen's start waits, as Pull's waits for the Micra.
+    func heats(_ id: String?) -> Bool {
+        fresh && KettleText.heats(status(for: id))
     }
 
     /// Reads the kettle now and then every `interval` until cancelled (the
@@ -47,6 +59,8 @@ final class BrewKettle {
         guard id != kettleID else { return }
         kettleID = id
         status = nil
+        fresh = false
+        expiry?.cancel()
         error = nil
         targetTask?.cancel()
         targetTask = nil
@@ -116,6 +130,12 @@ final class BrewKettle {
     private func apply(_ reading: WebKettleStatus, id: String) {
         guard id == kettleID else { return }
         status = reading
+        fresh = true
+        expiry?.cancel()
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for: Self.lifetime) } catch { return }
+            self?.fresh = false
+        }
         if let celsius = reading.tempC, reading.state != "offline" {
             measured = (id, celsius, .now)
         }
@@ -126,6 +146,7 @@ final class BrewKettle {
     func debugShow(_ reading: WebKettleStatus?, id: String) {
         follow(id)
         status = reading
+        fresh = true
         debugFrozen = true
     }
 

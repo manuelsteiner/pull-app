@@ -43,10 +43,11 @@ struct BrewControls: View {
     @GestureState private var draggingBeans = false
     #endif
     @State private var confirming: Command?
-    /// The watch's kettle line was tapped: Heat (or Switch off) asks first.
+    /// The kettle's line was tapped: Heat (or Switch off) asks first.
     @State private var confirmingKettle = false
     #if os(watchOS)
-    @State private var kettleTapArea: CGRect = .null
+    /// The bottom row, where a tap on the kettle's line asks to heat or switch off.
+    @State private var actionRowArea: CGRect = .null
     #endif
 
     private enum Command { case start, stop, disarm }
@@ -129,7 +130,13 @@ struct BrewControls: View {
         credential.map { .init(credential: $0, beanID: bean?.id, beanName: bean?.name) }
     }
 
-    private var canStart: Bool { visit.active && !dimmed && credential != nil && brew.screen == .ready }
+    /// The chosen smart kettle still heats: the start waits, as Pull's waits
+    /// for the Micra. A brew already running or armed is never affected.
+    private var kettleHeats: Bool { brew.smartKettle.map { brew.kettle.heats($0.id) } ?? false }
+
+    private var canStart: Bool {
+        visit.active && !dimmed && credential != nil && brew.screen == .ready && !kettleHeats
+    }
     private var canStop: Bool { visit.active && !dimmed && (brew.screen == .running || brew.screen == .armed) }
 
     // MARK: Body
@@ -211,6 +218,13 @@ struct BrewControls: View {
             }
             .onChange(of: context?.beanID, initial: true) { _, _ in brew.readyContext = canStart ? context : nil }
             .onChange(of: canStart) { _, _ in brew.readyContext = canStart ? context : nil }
+            // Heated: the hold prompt is back, with Pull's ready haptic.
+            .onChange(of: kettleHeats) { heated, heats in
+                guard heated, !heats, visit.active, !dimmed, brew.screen == .ready,
+                      let state = brew.kettle.status(for: brew.smartKettle?.id)?.state,
+                      state == "ready" || state == "heating" else { return }
+                PullCue.success.play()
+            }
             .onChange(of: brew.screen, initial: true) { previous, screen in
                 if screen == .done, previous != .done || doneShownAt == nil { doneShownAt = .now }
                 if screen == .ready { doneShownAt = nil }
@@ -298,13 +312,7 @@ struct BrewControls: View {
             // The same layout as Pull's ready screen (WatchReadyLayout).
             VStack(spacing: 0) {
                 if openSettings != nil {
-                    WatchReadyHeader {
-                        statusRow.overlay(alignment: .bottom) {
-                            // The issue icons on top; the text row is the kettle's
-                            // line unless an issue is announcing itself there.
-                            if issues.isEmpty || !readyIssues.expanded { watchKettleLine }
-                        }
-                    }
+                    WatchReadyHeader { statusRow }
                 }
                 carousel
             }
@@ -463,13 +471,9 @@ struct BrewControls: View {
     }
 
     #if os(iOS)
-    /// The brewer and the recipe: a tap switches them. Under them, the
-    /// chosen smart kettle, live.
+    /// The brewer and the recipe: a tap switches them.
     private var chips: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) { gearChips }
-            if let kettle = brew.smartKettle { kettleChip(kettle) }
-        }
+        HStack(spacing: 8) { gearChips }
         .disabled(!visit.active || brew.busy)
         .sensoryFeedback(.selection, trigger: brew.startOnPour)
     }
@@ -523,39 +527,10 @@ struct BrewControls: View {
             .accessibilityHint("Hold to arm: the clock starts when the weight rises past 2 g")
     }
 
-    /// "Kettle 64° → 93° · heating": the dot, the reading, and a menu to
-    /// heat or switch off (two taps, so a brush never heats the kettle).
-    @ViewBuilder private func kettleChip(_ kettle: WebKettle) -> some View {
-        let status = brew.kettle.status(for: kettle.id)
-        let text = KettleText.chip(status) ?? kettle.name
-        let label = chip(text, dot: KettleText.dot(status), busy: brew.kettle.switching)
-        if let action = kettleAction {
-            Menu {
-                Button(action.title, systemImage: "power") { performKettle(on: action.on) }
-            } label: {
-                label
-            }
-            .menuOrder(.fixed)
-            .accessibilityLabel("\(kettle.name): \(text)")
-            .accessibilityHint(action.title)
-        } else {
-            label
-                .foregroundStyle(status == nil || status?.isOffline == true ? Palette.muted : Palette.text)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(kettle.name): \(text)")
-        }
-    }
-
-    private func chip(_ text: String, systemImage: String? = nil, on: Bool = false,
-                      dot: KettleText.Dot? = nil, busy: Bool = false) -> some View {
+    private func chip(_ text: String, systemImage: String? = nil, on: Bool = false) -> some View {
         HStack(spacing: 4) {
             if let systemImage { Image(systemName: systemImage).font(.caption2.weight(.semibold)) }
-            if busy {
-                ProgressView().controlSize(.mini)
-            } else if let dot {
-                Circle().fill(dot.color).frame(width: 7, height: 7).padding(.trailing, 2)
-            }
-            Text(text).monospacedDigit()
+            Text(text)
         }
         .font(.footnote)
         .lineLimit(1)
@@ -570,60 +545,84 @@ struct BrewControls: View {
 
     // MARK: Kettle
 
-    /// What a tap on the kettle offers: Heat to the target when it's off,
-    /// Switch off while it heats or holds; nothing offline or off the base.
-    private var kettleAction: (title: String, on: Bool)? {
-        guard let kettle = brew.smartKettle, let status = brew.kettle.status(for: kettle.id),
-              !brew.kettle.switching else { return nil }
-        switch status.state {
-        case "offline", "lifted": return nil
-        case "heating", "ready": return ("Switch off", false)
-        default:
-            let target = status.shownTargetC ?? brew.setup.waterTempC
-            return (target.map { "Heat to \(KettleText.degrees($0))" } ?? "Heat", true)
-        }
-    }
+    private var kettleAction: (title: String, on: Bool)? { brew.kettleAction }
 
     private func performKettle(on: Bool) {
-        guard let credential, let kettle = brew.smartKettle, brew.screen == .ready else { return }
+        guard brew.screen == .ready else { return }
         #if os(watchOS)
         WKInterfaceDevice.current().play(.click)
         #endif
-        Task { await brew.kettle.power(credential, id: kettle.id, on: on) }
+        brew.powerKettle(on: on, credential: credential)
     }
 
-    #if os(watchOS)
-    /// One line under the toolbar: the dot and "Kettle 64° → 93° · heating".
-    /// A tap asks "Heat to 93°" (or Switch off) first.
-    @ViewBuilder private var watchKettleLine: some View {
-        if let kettle = brew.smartKettle {
-            let status = brew.kettle.status(for: kettle.id)
-            HStack(spacing: 4) {
-                if brew.kettle.switching {
-                    ProgressView().controlSize(.mini).frame(width: 8, height: 8)
-                } else {
-                    Circle().fill(KettleText.dot(status).color).frame(width: 6, height: 6)
-                }
-                Text(KettleText.chip(status) ?? kettle.name).monospacedDigit()
+    /// "Heating 64 → 93 °C" where the hold prompt was, as Pull's
+    /// `startActionContext` while the Micra heats: the kettle icon in Straw.
+    private var kettleHeatingLabel: some View {
+        Label {
+            Text(KettleText.heating(brew.kettle.status(for: brew.smartKettle?.id))).monospacedDigit()
+        } icon: {
+            // Pull's heating icon is 14 pt tall: the kettle at its height.
+            Image("PullKettle").resizable().scaledToFit().frame(height: 14).accessibilityHidden(true)
+        }
+        .foregroundStyle(Palette.straw)
+    }
+
+    /// The kettle's line under the hold pill (iPhone, iPad) when it isn't
+    /// heating; nil with a plain kettle or none, and before a reading.
+    private var kettleContext: String? {
+        guard let kettle = brew.smartKettle else { return nil }
+        return KettleText.context(brew.kettle.status(for: kettle.id))
+    }
+
+    private var kettleAccessibility: String {
+        let status = brew.kettle.status(for: brew.smartKettle?.id)
+        return kettleHeats ? KettleText.heating(status) : KettleText.context(status) ?? "Kettle"
+    }
+
+    /// The kettle's status under the hold pill: iPhone and iPad (the watch
+    /// says it in the bottom row itself).
+    #if os(iOS)
+    private static let kettleInContext = true
+
+    /// "Kettle off · Heat": a tap asks to heat (or switch off). The tap
+    /// target is 44 pt, reaching below the line, never over the pill.
+    @ViewBuilder private func kettleContextLine(_ text: String) -> some View {
+        let line = Text(text).foregroundStyle(Palette.muted)
+        if let action = kettleAction {
+            let reach = 44 - PhoneReadyLayout.contextHeight
+            Button { confirmingKettle = true } label: {
+                line.padding(.horizontal, 16)
+                    .frame(height: PhoneReadyLayout.contextHeight)
+                    .padding(.bottom, reach)
+                    .contentShape(Rectangle())
             }
-            .font(.caption2)
-            .foregroundStyle(dimmed || status == nil || status?.isOffline == true ? Palette.muted : Palette.text)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { kettleTapArea = $0 }
-            .onDisappear { kettleTapArea = .null }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(kettle.name): \(KettleText.chip(status) ?? "no reading yet")")
-            .accessibilityAction(named: kettleAction?.title ?? "Read again") {
-                if kettleAction != nil { confirmingKettle = true }
-            }
+            .buttonStyle(.plain)
+            .disabled(!visit.active || dimmed)
+            // The line's own height in the layout: the card doesn't move.
+            .padding(.bottom, -reach)
+            .accessibilityLabel(text)
+            .accessibilityHint(action.title)
+        } else {
+            line
         }
     }
+    #else
+    private static let kettleInContext = false
+    private func kettleContextLine(_ text: String) -> some View { EmptyView() }
+    #endif
 
-    private func tapKettle() {
-        guard visit.active, !dimmed, brew.screen == .ready, kettleAction != nil else { return }
+    #if os(watchOS)
+    /// The bottom row's own text for the kettle: heating, or off with Heat
+    /// a tap away. Nil otherwise: the hold prompt.
+    private var watchKettleRow: Bool {
+        kettleHeats || brew.kettle.status(for: brew.smartKettle?.id)?.state == "off"
+    }
+
+    /// A short tap on the bottom row: Heat or Switch off, asked first. It
+    /// never starts a brew (the hold does).
+    private func tapActionRow() {
+        guard visit.active, !dimmed, brew.screen == .ready, brew.message == nil, watchKettleRow,
+              kettleAction != nil else { return }
         WKInterfaceDevice.current().play(.click)
         confirmingKettle = true
     }
@@ -655,6 +654,10 @@ struct BrewControls: View {
             Text("Pair with Pull Web to brew").foregroundStyle(Palette.muted)
         } else if let message = brew.message {
             Text(message).foregroundStyle(Palette.amber)
+        } else if kettleHeats {
+            kettleHeatingLabel
+        } else if Self.kettleInContext, issues.isEmpty, let kettleContext {
+            kettleContextLine(kettleContext)
         } else {
             switch brew.scale.state {
             case .connected:
@@ -869,8 +872,8 @@ struct BrewControls: View {
             swipeChanged: swipe == nil ? nil : { draggingBeans = $0 },
             tappedArea: tap == nil ? .null : doseTapArea, selectionID: bean?.id,
             completionHaptic: command != .stop,
-            otherTapArea: command == .start && (issues.isEmpty || !readyIssues.expanded) ? kettleTapArea : .null,
-            otherTap: command == .start ? { tapKettle() } : nil
+            otherTapArea: command == .start ? actionRowArea : .null,
+            otherTap: command == .start ? { tapActionRow() } : nil
         ) { holding in
             VStack(spacing: 0) {
                 layout
@@ -882,7 +885,13 @@ struct BrewControls: View {
                             if command != .stop { WKInterfaceDevice.current().play(stopping ? .stop : .start) }
                             perform(command)
                         } label: {
-                            Text(holding ? title : idleLabel).font(.footnote.weight(.medium))
+                            if command == .start && !holding && watchKettleRow {
+                                // "Kettle off · Heat": a tap asks to heat, a hold still brews.
+                                Text(KettleText.context(brew.kettle.status(for: brew.smartKettle?.id)) ?? idleLabel)
+                                    .font(.caption2).foregroundStyle(Palette.muted)
+                            } else {
+                                Text(holding ? title : idleLabel).font(.footnote.weight(.medium))
+                            }
                         }
                         .buttonStyle(.plain)
                         .handGestureShortcut(.primaryAction)
@@ -894,12 +903,16 @@ struct BrewControls: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .frame(height: 20)
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { actionRowArea = $0 }
                 .padding(.bottom, 6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .accessibilityActions {
             if enabled { Button(title) { confirming = command } }
+            if command == .start, let action = kettleAction {
+                Button(action.title) { confirmingKettle = true }
+            }
         }
         #else
         return VStack(spacing: 0) {
@@ -927,7 +940,20 @@ struct BrewControls: View {
             } else if command == .start {
                 ZStack {
                     Color.clear
-                    readyContext.font(.footnote)
+                    if kettleHeats && credential != nil && brew.message == nil {
+                        // As Pull's slot while the Micra heats; a tap offers Switch off.
+                        Button { confirmingKettle = true } label: {
+                            kettleHeatingLabel.font(.footnote)
+                                .frame(width: 248, height: PhoneReadyLayout.pillHeight)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(kettleAction == nil || !visit.active)
+                        .accessibilityLabel(kettleAccessibility)
+                        .accessibilityHint(kettleAction?.title ?? "")
+                    } else {
+                        readyContext.font(.footnote)
+                    }
                 }
                 .frame(height: PhoneReadyLayout.pillHeight + PhoneReadyLayout.contextTop + PhoneReadyLayout.contextHeight)
             } else {
@@ -1455,10 +1481,7 @@ struct BrewWatchSetupSheet: View {
                 // No kettles on the server: no row.
                 if !brew.kettles.isEmpty {
                     NavigationLink {
-                        BrewChoiceList(title: "Kettle", options: kettles, selected: brew.chosenKettle?.id,
-                                       none: "No kettle") { id in
-                            brew.pickKettle(brew.kettles.first { $0.id == id }, credential: credential)
-                        }
+                        BrewWatchKettlePage(brew: brew, credential: credential, options: kettles)
                     } label: {
                         row("Kettle", brew.chosenKettle?.name ?? "No kettle")
                     }
@@ -1564,6 +1587,74 @@ private struct BrewCrownValue: View {
 }
 
 /// Pick one (or none): a tap picks and goes back.
+/// The Kettle row's page: which kettle, and for a smart one its status
+/// with Heat or Switch off (asked first), so a ready kettle can be
+/// switched off too.
+private struct BrewWatchKettlePage: View {
+    let brew: BrewController
+    let credential: PullWebCredential?
+    let options: [(id: String, name: String)]
+    @State private var confirming = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            if let kettle = brew.smartKettle {
+                let status = brew.kettle.status(for: kettle.id)
+                Section {
+                    HStack(spacing: 6) {
+                        if brew.kettle.switching {
+                            ProgressView().controlSize(.mini).frame(width: 8, height: 8)
+                        } else {
+                            Circle().fill(KettleText.dot(status).color).frame(width: 7, height: 7)
+                        }
+                        Text(statusText(status)).monospacedDigit().lineLimit(2)
+                    }
+                    .accessibilityElement(children: .combine)
+                    if let action = brew.kettleAction {
+                        Button(action.title) { confirming = true }
+                    }
+                } header: {
+                    Text(kettle.name)
+                }
+            }
+            Section {
+                choice("No kettle", id: nil)
+                ForEach(options, id: \.id) { choice($0.name, id: $0.id) }
+            }
+        }
+        .navigationTitle("Kettle")
+        .confirmationDialog(brew.kettleAction?.title ?? "", isPresented: $confirming, titleVisibility: .hidden) {
+            if let action = brew.kettleAction {
+                Button(action.title) {
+                    WKInterfaceDevice.current().play(.click)
+                    brew.powerKettle(on: action.on, credential: credential)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func statusText(_ status: WebKettleStatus?) -> String {
+        guard let status else { return "No reading yet" }
+        if KettleText.heats(status) { return KettleText.heating(status) }
+        return KettleText.context(status) ?? status.label
+    }
+
+    private func choice(_ name: String, id: String?) -> some View {
+        Button {
+            brew.pickKettle(brew.kettles.first { $0.id == id }, credential: credential)
+            dismiss()
+        } label: {
+            HStack {
+                Text(name).lineLimit(2)
+                Spacer(minLength: 4)
+                if id == brew.chosenKettle?.id { Image(systemName: "checkmark").foregroundStyle(Palette.straw) }
+            }
+        }
+    }
+}
+
 private struct BrewChoiceList: View {
     let title: String
     let options: [(id: String, name: String)]

@@ -83,7 +83,7 @@ struct HoldSurface<Label: View>: View {
             .contentShape(Rectangle())
         #if os(watchOS)
         return content.overlay {
-            if enabled || selectBySwipe != nil || tapExcludedArea != nil {
+            if enabled || selectBySwipe != nil || tapExcludedArea != nil || otherTap != nil {
                 // Capture touches above the carousel's focus and buttons. The
                 // underlying accessibility actions still operate independently.
                 Rectangle().fill(.clear).contentShape(Rectangle())

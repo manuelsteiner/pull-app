@@ -50,6 +50,7 @@ func pillFilled() { fillTap.impactOccurred() }
 | A mark (bloom, first drip, press, drawdown) | Selection | `.click` | |
 | The server stored the brew (check turns green) | Success | none (the stop already chimed) | As for shots |
 | An armed brew gave up (no pour in two minutes, the scale went away) | Warning | `.failure` | Nothing was recorded |
+| The smart kettle stops heating and is ready (ready screen showing, wrist up) | The hub's `success.wav` (`PullCue.success`) | `.success` | The hold is back: as Pull's cue when the Micra is ready |
 
 The brew and shot done sounds on the iPhone and iPad are the hub's
 `success.wav`, played ambient so they follow the silent switch. This is
