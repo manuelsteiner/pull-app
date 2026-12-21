@@ -133,3 +133,63 @@ enum KettleText {
         }
     }
 }
+
+/// The brew's water temperature: what the Temperature row allows, what a
+/// brew records when the smart kettle measured it, and how a recorded
+/// reading comes back as a set temperature.
+enum BrewWater {
+    /// The Temperature row in Next brew.
+    static let range: ClosedRange<Double> = 60...100
+
+    /// What a brew records: the kettle's reading when it lies in the brew
+    /// range (an off kettle with cold water, or one still heating, doesn't
+    /// count), else the temperature set.
+    static func recorded(measured: Double?, set: Double?) -> Double? {
+        guard let measured, range.contains(measured) else { return set }
+        return measured
+    }
+
+    /// A brew that recorded a reading over what was set.
+    struct Pair: Equatable {
+        var measured: Double
+        var set: Double
+    }
+
+    /// A carried-over temperature (`/brews/defaults`) as the next set
+    /// temperature: the one set for it when it is this device's last
+    /// reading, else rounded to half a degree, so readings never drift
+    /// into the set temperature.
+    static func carried(_ value: Double?, remembered: Pair?) -> Double? {
+        guard let value else { return nil }
+        if let remembered, remembered.measured == value { return remembered.set }
+        return (value * 2).rounded() / 2
+    }
+
+    private static let measuredKey = "brewWaterMeasured"
+    private static let setKey = "brewWaterSet"
+
+    /// The last pair this device recorded.
+    static var remembered: Pair? {
+        get {
+            let defaults = UserDefaults.standard
+            guard defaults.object(forKey: measuredKey) != nil, defaults.object(forKey: setKey) != nil else { return nil }
+            return Pair(measured: defaults.double(forKey: measuredKey), set: defaults.double(forKey: setKey))
+        }
+        set {
+            let defaults = UserDefaults.standard
+            if let newValue {
+                defaults.set(newValue.measured, forKey: measuredKey)
+                defaults.set(newValue.set, forKey: setKey)
+            } else {
+                defaults.removeObject(forKey: measuredKey)
+                defaults.removeObject(forKey: setKey)
+            }
+        }
+    }
+
+    /// Remembers the pair when the brew recorded a reading, not the set value.
+    static func remember(recorded: Double?, set: Double?) {
+        guard let recorded, let set, recorded != set else { return }
+        remembered = Pair(measured: recorded, set: set)
+    }
+}

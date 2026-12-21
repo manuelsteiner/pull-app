@@ -35,6 +35,29 @@ struct CheckKettle {
         precondition(KettleText.reading(64.2) == 64.2.formatted(.number.precision(.fractionLength(1))) + " °C")
         precondition(KettleText.reading(nil) == "–")
 
+        // What a brew records: the reading only within the brew range.
+        precondition(BrewWater.range == 60...100)
+        precondition(BrewWater.recorded(measured: 92.7, set: 93) == 92.7)
+        precondition(BrewWater.recorded(measured: 35, set: 93) == 93, "a cold kettle keeps the set temperature")
+        precondition(BrewWater.recorded(measured: 100.4, set: 93) == 93)
+        precondition(BrewWater.recorded(measured: nil, set: 93) == 93)
+        precondition(BrewWater.recorded(measured: 50, set: nil) == nil)
+
+        // The carry-over: this device's reading comes back as what was set,
+        // another device's is rounded to half a degree.
+        let pair = BrewWater.Pair(measured: 92.7, set: 93)
+        precondition(BrewWater.carried(92.7, remembered: pair) == 93, "the remembered set value")
+        precondition(BrewWater.carried(92.7, remembered: nil) == 92.5, "no pair: rounded")
+        precondition(BrewWater.carried(91.8, remembered: pair) == 92, "another reading: rounded")
+        precondition(BrewWater.carried(94, remembered: pair) == 94)
+        precondition(BrewWater.carried(nil, remembered: pair) == nil)
+        let saved = BrewWater.remembered
+        BrewWater.remember(recorded: 93, set: 93)
+        precondition(BrewWater.remembered == saved, "no reading, nothing remembered")
+        BrewWater.remember(recorded: 92.7, set: 93)
+        precondition(BrewWater.remembered == pair)
+        BrewWater.remembered = saved
+
         // The kettle list.
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase

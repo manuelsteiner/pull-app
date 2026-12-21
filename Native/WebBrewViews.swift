@@ -650,7 +650,8 @@ struct WebBrewEditor: View {
         }
         fill("dose", &dose, d.doseDg.map(tenths))
         fill("water", &water, d.waterDg.map(tenths))
-        fill("temperature", &temperature, d.waterTempC.map { Self.celsius($0) })
+        fill("temperature", &temperature,
+             BrewWater.carried(d.waterTempC, remembered: BrewWater.remembered).map { Self.celsius($0) })
         fill("grind", &grind, d.grind)
         if kettleID == nil || carried["kettle"] == kettleID {
             kettleID = d.kettleId.flatMap { id in kettles.contains { $0.id == id && $0.archivedAt == nil } ? id : nil }

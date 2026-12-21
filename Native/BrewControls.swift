@@ -1281,7 +1281,7 @@ struct BrewSetupSheet: View {
                         }
                         .pickerStyle(.menu)
                     }
-                    numberRow("Temperature", value: temperature, range: 60...100, step: 0.5, digits: 0...1,
+                    numberRow("Temperature", value: temperature, range: BrewWater.range, step: 0.5, digits: 0...1,
                               unit: "°C", field: .temperature)
                 } footer: {
                     if let kettle = brew.smartKettle {

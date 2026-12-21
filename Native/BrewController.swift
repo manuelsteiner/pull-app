@@ -177,6 +177,8 @@ final class BrewController {
     private var runBean: (id: String, name: String)?
     private var runCredential: PullWebCredential?
     private var runSetup = BrewSetup()
+    /// The temperature set in Next brew for the run (`runSetup` holds what it records).
+    private var runWaterSet: Double?
     /// The scale was connected when the brew started: the water is what it
     /// measured, never the target.
     private(set) var runUsesScale = false
@@ -600,8 +602,11 @@ final class BrewController {
         runCredential = context.credential
         runBean = context.beanID.map { ($0, context.beanName ?? "") }
         runSetup = setup
-        // The water as the smart kettle measured it, else the temperature set.
-        if let measured = kettle.measuredWater(for: smartKettle?.id) { runSetup.waterTempC = measured }
+        runWaterSet = setup.waterTempC
+        // The water as the smart kettle measured it, when that's a brew
+        // temperature, else the temperature set.
+        runSetup.waterTempC = BrewWater.recorded(measured: kettle.measuredWater(for: smartKettle?.id),
+                                                 set: setup.waterTempC)
         runUsesScale = scale.connected
         runStartedByScale = false
         runConnection = scale.connectedSince
@@ -739,6 +744,8 @@ final class BrewController {
         do {
             try outbox.enqueue(brew, credential: credential)
             storageFailed = false
+            // A reading comes back in the carry-over: as what was set for it.
+            BrewWater.remember(recorded: brew.waterTempC, set: runWaterSet)
             Task { await outbox.flush(credential) }
         } catch {
             storageFailed = true
