@@ -14,6 +14,11 @@ struct PullServerSettings: View {
                 Label("Machines", image: "PullMachine")
             }
             NavigationLink {
+                PullKettlesSettings(library: library, session: session)
+            } label: {
+                Label("Kettles", image: "PullKettle")
+            }
+            NavigationLink {
                 PullSettingsInventory(library: library, session: session, kind: .hubs)
             } label: {
                 Label("Hubs", image: "PullHub")
@@ -304,7 +309,7 @@ private struct PullSettingsInventory: View {
     private func row(_ entry: WebSettingsRoster.Entry, currentDevice: Bool = false,
                      uses: WebInventoryDraft.Resource? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(entry.name)
+            PullDefaultName(name: entry.name, isDefault: entry.defaultForNew == true)
             let tags = [
                 currentDevice ? "This device" : nil,
                 entry.online.map { $0 ? "Online" : "Offline" },
@@ -312,7 +317,6 @@ private struct PullSettingsInventory: View {
                     switch platform { case "iphone": "iPhone"; case "ipad": "iPad"; case "watch": "Apple Watch"; default: platform }
                 },
                 entry.version, entry.archivedAt.map { _ in "Archived" },
-                entry.defaultForNew == true ? "Default" : nil,
                 entry.setting.flatMap { $0.isEmpty ? nil : $0 },
                 entry.mode.flatMap { $0 == "filter" ? "Filter" : $0 == "both" ? "Espresso and filter" : nil },
                 uses.flatMap { resource in
