@@ -123,15 +123,15 @@ enum KettleText {
         return "Heating \(water.formatted(.number.precision(.fractionLength(0)))) → \(celsius(target)) °C"
     }
 
-    /// The line under the hold pill when it isn't heating: "Kettle off, tap to heat",
-    /// "Kettle ready at 93 °C", "Kettle off the base", "Kettle offline". Nil
-    /// before the first reading.
+    /// The line under the hold pill when it isn't heating: "Kettle ready at
+    /// 93 °C", "Kettle off the base", "Kettle offline". Nil before the first
+    /// reading, and off (the pill says "Kettle is off, hold to heat").
     static func context(_ status: WebKettleStatus?) -> String? {
         guard let status else { return nil }
         switch status.state {
         case "offline": return "Kettle offline"
         case "lifted": return "Kettle off the base"
-        case "off": return "Kettle off, tap to heat"
+        case "off": return nil
         case "ready", "heating":
             // Heating within 1.5 °C of the target is topping up: ready.
             guard let shown = status.shownTargetC ?? status.tempC else { return "Kettle ready" }
@@ -140,29 +140,29 @@ enum KettleText {
         }
     }
 
-    /// What the watch's double tap (the bottom row's primary action) does
-    /// on the ready screen.
-    enum DoubleTap: Equatable { case heat, start, nothing }
+    /// What the ready screen's primary action does: the hold, the watch's
+    /// double tap and VoiceOver's action alike.
+    enum Primary: Equatable { case heat, start, nothing }
 
-    /// - status: the smart kettle's last reading, as the row shows it (nil:
-    ///   none yet, or a plain kettle or none chosen, `smart` false).
-    /// - kettleLine: the row shows the kettle's own line, not a message or
-    ///   the pairing text.
+    /// - status: the smart kettle's last reading (nil: none yet, or a plain
+    ///   kettle or none chosen, `smart` false).
     /// - heating: it still heats by a current reading (`BrewKettle.heats`).
     /// - waiting: a Heat is on its way, or sent and no reading shows it yet
     ///   (bounded by the caller to about 10 s).
-    /// - canStart: the hold could start (or arm) a brew now.
+    /// - ready: the ready screen could act (on screen, wrist up, paired).
     ///
-    /// Whenever the row says "Kettle off, tap to heat": heat, never a brew. A Heat
-    /// on its way: nothing, never a brew or a second Heat. Heating: nothing
-    /// (the start waits, and it never switches off). Otherwise the brew.
-    static func doubleTap(_ status: WebKettleStatus?, smart: Bool, kettleLine: Bool, heating: Bool,
-                          waiting: Bool, canStart: Bool) -> DoubleTap {
+    /// Off: heat, like Pull's "Hold to wake"; a brew can't start. A Heat on
+    /// its way or heating: nothing (never a brew, a second Heat or Switch
+    /// off). Off the base, offline, no reading, a plain kettle or none: the
+    /// brew, as always (lift the kettle or pick another to brew without it).
+    static func primary(_ status: WebKettleStatus?, smart: Bool, heating: Bool, waiting: Bool,
+                        ready: Bool) -> Primary {
+        guard ready else { return .nothing }
         if smart {
             if waiting || heating { return .nothing }
-            if kettleLine, status?.state == "off" { return .heat }
+            if status?.state == "off" { return .heat }
         }
-        return canStart ? .start : .nothing
+        return .start
     }
 
     /// Pull's ready cue: the block ended because the kettle got there

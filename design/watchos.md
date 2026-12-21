@@ -198,21 +198,21 @@ back to ready, as on the phone). A brew stopped by hand plays one sound,
   accessibility action. A tap on the line offers Switch off, asked first.
   When it turns ready the hold label comes back with `.success`, as when
   the Micra is ready (screen active, wrist up, ready screen).
-- Off: "Kettle off, tap to heat" (`caption2`, Muted; the action line
-  reads like Pull's standby, state then what to do, never a "·"). A touch on the row asks
-  "Heat to 93°" first; a hold still brews ("Hold to brew" while holding).
-  The double tap heats to the target at once (a click, no confirmation,
-  never a brew): double tap to heat, then double tap to brew. While that
-  Heat is on its way, and until a reading shows the kettle on, another
-  double tap does nothing (no brew, no second Heat); a refused or
-  unreachable Heat gives the row back, and after 10 s still off or
-  offline the usual rules return. VoiceOver keeps two actions: start the
-  brew (with its confirmation) and heat; the row reads as what it does
-  ("Heat to 93°"). A message or the pairing text on the row: no heat.
-- Heating: the double tap does nothing (the start waits; it never
-  switches the kettle off). `KettleText.doubleTap` decides.
+- Off: the hold label reads "Kettle is off, hold to heat", like Pull's
+  standby "Hold to wake" (state, then what to do; never a "·"). Holding
+  heats to the target with the hold's own fill and completion, no
+  confirmation; the double tap does the same. A brew can't start or arm
+  while it's off. VoiceOver's action is "Heat to 93°", asked first, as
+  Pull's wake. A short tap on the line does nothing. Once Heat is sent
+  the line says "Heating" at once and the start stays blocked until a
+  reading takes over; refused, or still off after 10 s: "Kettle is off,
+  hold to heat" again. A hold kept down after heating never becomes a
+  brew: a new hold is needed. `KettleText.primary` decides for the hold,
+  the double tap and VoiceOver.
 - Ready, off the base, offline, other, no reading yet: the hold label,
-  and the double tap brews (or arms) as always.
+  and the double tap brews (or arms) as always. To brew without heating,
+  lift the kettle or pick another in Next brew (a tap on the dose opens
+  it in every state).
 - Only a current reading blocks: readings older than 10 s (the poll is
   every 3 s) end the block, so a lost kettle never keeps the start
   waiting. A brew running or armed is never affected. A plain kettle or
@@ -228,9 +228,9 @@ and a reload never sends. The ready screen's "Heating 64 → 93 °C" and
 "Heat to 93°" follow the kettle's new target.
 
 Next brew's **Kettle** page lists "No kettle" and the kettles; with a
-smart kettle chosen it also shows its status (the dot and the same text,
-"Kettle ready at 93 °C"; off it says just "Kettle off", with Heat right
-below) and Heat or Switch off, asked first, so a ready kettle can be switched
+smart kettle chosen it also shows its status (the dot, "Heating 64 →
+93 °C", "Kettle ready at 93 °C"; off it says just "Kettle off", with
+Heat right below) and Heat or Switch off, asked first, so a ready kettle can be switched
 off too.
 
 A brew running on the **iPhone** shows on the watch too, "ON IPHONE" over

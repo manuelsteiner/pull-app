@@ -33,7 +33,7 @@ struct CheckKettle {
         precondition(KettleText.context(ready) == "Kettle ready at 93 °C")
         precondition(KettleText.dot(ready) == .green)
         let off = try status(#"{"state":"off","temp_c":40,"target_c":93}"#)
-        precondition(!KettleText.heats(off) && KettleText.context(off) == "Kettle off, tap to heat")
+        precondition(!KettleText.heats(off) && KettleText.context(off) == nil, "off: the pill says it")
         let lifted = try status(#"{"state":"lifted","mode":"S_Standby","temp_c":null,"target_c":93}"#)
         precondition(!KettleText.heats(lifted) && KettleText.context(lifted) == "Kettle off the base")
         precondition(KettleText.dot(lifted) == .grey && lifted.label == "Off the base" && !lifted.isOn)
@@ -42,30 +42,26 @@ struct CheckKettle {
         precondition(!KettleText.heats(nil) && KettleText.context(nil) == nil, "no reading: no block, no line")
         do { let s = try status(#"{"state":"other","temp_c":50.4}"#); precondition(!KettleText.heats(s) && KettleText.context(s) == "Kettle \(n(50.5)) °C") }
 
-        // The watch's double tap: heat when off (its line on the row), then brew.
-        func tap(_ status: WebKettleStatus?, smart: Bool = true, line: Bool = true, heating: Bool? = nil,
-                 waiting: Bool = false, canStart: Bool = true) -> KettleText.DoubleTap {
-            KettleText.doubleTap(status, smart: smart, kettleLine: line, heating: heating ?? KettleText.heats(status),
-                                 waiting: waiting, canStart: canStart)
+        // The primary action (hold, double tap, VoiceOver): off heats, never a brew.
+        func act(_ status: WebKettleStatus?, smart: Bool = true, heating: Bool? = nil, waiting: Bool = false,
+                 ready: Bool = true) -> KettleText.Primary {
+            KettleText.primary(status, smart: smart, heating: heating ?? KettleText.heats(status),
+                               waiting: waiting, ready: ready)
         }
-        precondition(tap(off) == .heat, "off: heat, no brew")
-        precondition(tap(off, waiting: true) == .nothing, "a Heat on its way: no brew, no second Heat")
-        precondition(tap(off, line: false) == .start, "a message has the row: no heat")
-        precondition(tap(off, line: false, canStart: false) == .nothing)
-        precondition(tap(heating, canStart: false) == .nothing && tap(heating) == .nothing, "heating: never off, never a brew")
-        precondition(tap(blind) == .nothing, "heating without a temperature")
-        precondition(tap(heating, waiting: true) == .nothing)
-        precondition(tap(topping) == .start, "topping up at 92 of 93: brew")
-        precondition(tap(ready) == .start && tap(ready, canStart: false) == .nothing)
-        precondition(tap(lifted) == .start && tap(offline) == .start && tap(nil) == .start)
-        precondition(tap(ready, waiting: true) == .nothing, "the Heat's reading not in yet")
-        precondition(tap(nil, smart: false) == .start, "a plain kettle or none: brew")
-        precondition(tap(nil, smart: false, waiting: true) == .start)
-        precondition(tap(nil, smart: false, canStart: false) == .nothing)
-        // The row still says "Kettle off, tap to heat" from an expired reading: heat.
-        precondition(tap(off, heating: false) == .heat && tap(off, heating: false, canStart: false) == .heat)
-        // An expired "heating" doesn't block (no current reading); a current one does.
-        precondition(tap(heating, heating: false) == .start && tap(heating, heating: true) == .nothing)
+        precondition(act(off) == .heat, "off: hold to heat, no brew")
+        precondition(act(off, heating: false) == .heat, "off from an expired reading: still heat")
+        precondition(act(off, ready: false) == .nothing, "wrist down, not paired: nothing")
+        precondition(act(off, waiting: true) == .nothing, "Heat on its way: no brew, no second Heat")
+        precondition(act(ready, waiting: true) == .nothing, "Heat sent, its reading not in yet")
+        precondition(act(heating) == .nothing && act(blind) == .nothing, "heating: blocked, never switched off")
+        precondition(act(heating, heating: false) == .start, "an expired heating reading doesn't block")
+        precondition(act(topping) == .start, "topping up at 92 of 93: brew")
+        precondition(act(ready) == .start)
+        precondition(act(lifted) == .start && act(offline) == .start && act(nil) == .start,
+                     "off the base, offline, no reading: brew")
+        precondition(act(nil, smart: false) == .start && act(off, smart: false) == .start, "plain kettle or none: brew")
+        precondition(act(nil, smart: false, waiting: true) == .start)
+        precondition(act(nil, smart: false, ready: false) == .nothing)
 
         // The ready cue: once, when the block ends because it got there.
         precondition(KettleText.becameReady(wasHeating: true, heats: false, state: "ready"), "old heating, then ready")
