@@ -75,6 +75,18 @@ struct CheckBrewOutbox {
         precondition(prep?[1]["setting"] as? String == "hot")
         precondition(JSONSerialization.isValidJSONObject(body), "serialisable")
 
+        // The kettle: its id; "No kettle" over kettles there are as null; else left out.
+        precondition(body["kettle_id"] == nil, "no kettle chosen: the carry-over")
+        var kettled = b
+        kettled.kettleId = "kkkkkkkkkkkkkkk"
+        precondition(kettled.uploadBody["kettle_id"] as? String == "kkkkkkkkkkkkkkk")
+        var unkettled = b
+        unkettled.noKettle = true
+        precondition(unkettled.uploadBody["kettle_id"] is NSNull, "no kettle: null, not the carry-over")
+        precondition(JSONSerialization.isValidJSONObject(unkettled.uploadBody))
+        let kettledBack = try JSONDecoder().decode(OwnedBrew.self, from: JSONEncoder().encode(kettled))
+        precondition(kettledBack.kettleId == "kkkkkkkkkkkkkkk")
+
         // Brews without a curve: no samples keys at all.
         let bare = OwnedBrew(id: "fffffffffffffff", startedAt: 1, durationDs: 10).uploadBody
         precondition(bare["samples"] == nil && bare["samples_total"] == nil && bare["marks"] == nil && bare["prep"] == nil)

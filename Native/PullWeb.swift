@@ -180,6 +180,8 @@ struct WebShot: Decodable, Identifiable {
     var brewer: Equipment?
     var waterDg: Int?
     var waterTempC: Double?
+    /// What heated the water (`{id, name}`); nil on a shot or without one.
+    var kettle: Equipment?
     var recipe: Equipment?
     var recipeText: String?
 
@@ -250,6 +252,8 @@ struct WebBrewPatch: Encodable {
     var brewerId: String??
     var waterDg: Int??
     var waterTempC: Double??
+    /// `null` clears it.
+    var kettleId: String??
     var recipeId: String??
     var recipeText: String?
     var startedAt: Int?
@@ -258,7 +262,8 @@ struct WebBrewPatch: Encodable {
     var isEmpty: Bool {
         beanId == nil && doseDg == nil && grind == nil && rating == nil && note == nil && yieldDg == nil &&
             grinderId == nil && prep == nil && method == nil && brewerId == nil && waterDg == nil &&
-            waterTempC == nil && recipeId == nil && recipeText == nil && startedAt == nil && durationDs == nil
+            waterTempC == nil && kettleId == nil && recipeId == nil && recipeText == nil && startedAt == nil &&
+            durationDs == nil
     }
 }
 
@@ -830,6 +835,47 @@ struct PullWebAPI {
         let _: Empty = try await request(origin: credential.origin, path: [resource, try recordID(id)],
                                          token: credential.token, method: "DELETE", noContent: Empty(),
                                          serverMessages: true)
+    }
+    #endif
+
+    // MARK: Kettles (always through pull-web, never to the kettle)
+
+    static func kettles(_ credential: PullWebCredential) async throws -> [WebKettle] {
+        struct Reply: Decodable { let kettles: [WebKettle] }
+        let reply: Reply = try await read(credential, ["kettles"])
+        return reply.kettles
+    }
+
+    /// A smart kettle now. Unreachable is `state: "offline"`, not an error.
+    static func kettleStatus(_ credential: PullWebCredential, id: String) async throws -> WebKettleStatus {
+        try await read(credential, ["kettles", try recordID(id), "status"])
+    }
+
+    /// `PUT /kettles/{id}/target`: 40–100 °C in half degrees. Only from a person's change.
+    static func setKettleTarget(_ credential: PullWebCredential, id: String, celsius: Double) async throws -> WebKettleStatus {
+        let body = try JSONSerialization.data(withJSONObject: ["target_c": KettleText.target(celsius)])
+        return try await request(origin: credential.origin, path: ["kettles", try recordID(id), "target"],
+                                 token: credential.token, body: body, method: "PUT", serverMessages: true)
+    }
+
+    /// `POST /kettles/{id}/heat` or `/off`: only ever on a person's tap.
+    static func setKettlePower(_ credential: PullWebCredential, id: String, on: Bool) async throws -> WebKettleStatus {
+        try await request(origin: credential.origin, path: ["kettles", try recordID(id), on ? "heat" : "off"],
+                          token: credential.token, method: "POST", serverMessages: true)
+    }
+
+    #if os(iOS)
+    static func kettleSettings(_ credential: PullWebCredential, id: String) async throws -> WebKettleSettings {
+        try await request(origin: credential.origin, path: ["kettles", try recordID(id), "settings"],
+                          token: credential.token, serverMessages: true)
+    }
+
+    /// `PUT /kettles/{id}/settings` with only what changed.
+    static func updateKettleSettings(_ credential: PullWebCredential, id: String,
+                                     fields: [String: Any]) async throws -> WebKettleSettings {
+        let body = try JSONSerialization.data(withJSONObject: fields)
+        return try await request(origin: credential.origin, path: ["kettles", try recordID(id), "settings"],
+                                 token: credential.token, body: body, method: "PUT", serverMessages: true)
     }
     #endif
 

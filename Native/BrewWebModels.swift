@@ -61,6 +61,8 @@ struct WebBrewDefaults: Codable, Equatable, Sendable {
     var waterTempC: Double?
     var recipeId: String?
     var recipeText: String?
+    /// The last filter brew's kettle, else the default one.
+    var kettleId: String?
     var prep: [WebPrepStep]?
 }
 
@@ -158,6 +160,10 @@ struct OwnedBrew: Codable, Equatable, Sendable {
     var grinderId: String?
     var grind: String?
     var waterTempC: Double?
+    var kettleId: String?
+    /// "No kettle" was chosen: sent as `null`, so the carry-over doesn't
+    /// put the last brew's kettle on it.
+    var noKettle: Bool?
     var recipeId: String?
     var recipeText: String?
     var prep: [WebPrepStep]?
@@ -182,6 +188,7 @@ struct OwnedBrew: Codable, Equatable, Sendable {
         put("grinder_id", grinderId)
         put("grind", grind)
         put("water_temp_c", waterTempC)
+        if let kettleId { body["kettle_id"] = kettleId } else if noKettle == true { body["kettle_id"] = NSNull() }
         put("recipe_id", recipeId)
         put("recipe_text", recipeText)
         put("rating", rating)
