@@ -999,6 +999,9 @@ extension BrewController {
         1:15 Pour to 250 g in slow circles, then swirl so the bed lies flat (drawdown 2:30 to 3:00; slow the pour if it runs fast)
         1:45 Stir, then let it draw down
         """
+        // "temperature": a half degree set; "temperature-unset": none.
+        if variant == "temperature" { setup.waterTempC = 92.5 }
+        if variant == "temperature-unset" { setup.waterTempC = nil }
         // "kettle-heating|ready|off|offline|lifted[-noscale]": a smart kettle, as read.
         if let state = variant?.split(separator: "-").dropFirst().first, variant?.hasPrefix("kettle") == true {
             let id = "debugkettle0001"

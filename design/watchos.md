@@ -182,8 +182,9 @@ must match pixel for pixel.
 
 Brew mode's screens follow Pull's on the watch: ready (the bag, the dose
 big, "250 g water · 1:16.7"; a tap on the dose opens **Next brew**: Coffee
-and Water on the Crown, 0.1 g and 1 g per detent, Brewer and Recipe to pick
-or clear, Kettle, and Start on first pour), armed, running (m:ss, the weight in
+and Water on the Crown, 0.1 g and 1 g per detent, Temperature on the Crown
+too, Brewer and Recipe to pick or clear, Kettle, and Start on first pour),
+armed, running (m:ss, the weight in
 Straw, the recipe step wrapping to four lines), done (the time, the
 summary, the bean, saved row, the curve replaying, the countdown dripper
 back to ready, as on the phone). A brew stopped by hand plays one sound,
@@ -205,6 +206,15 @@ back to ready, as on the phone). A brew stopped by hand plays one sound,
   every 3 s) end the block, so a lost kettle never keeps the start
   waiting. A brew running or armed is never affected. A plain kettle or
   "No kettle": nothing shows and nothing is read.
+
+Next brew's **Temperature** row sets the same temperature as the phone's
+(per brewer without a recipe; a recipe's own wins when it is picked):
+"93", "92,5" (the half only when there is one) °C, "—" when none is set.
+Unset, the page starts at 93 and sets nothing until the value moves.
+With a smart kettle chosen, a change goes to it as its target once the
+Crown settles (0.7 s after the last detent); it never starts heating,
+and a reload never sends. The ready screen's "Heating 64 → 93 °C" and
+"Heat to 93°" follow the kettle's new target.
 
 Next brew's **Kettle** page lists "No kettle" and the kettles; with a
 smart kettle chosen it also shows its status (the dot and the same text)
@@ -387,7 +397,7 @@ upload by itself or hands it to the iPhone is in the notes.
 | Screen | The Crown does | Detent |
 |---|---|---|
 | Ready (Pull and Brew) | steps through the beans, one per detent, each showing its bag; 0.8 s after it rests the bag morphs into the numbers (Pull sends the pick then) | one bean |
-| Brew's Next brew, Coffee or Water | the value; a finger dragged up or down on the number moves it too (8 pt a step, a click each, the same limits) | 0.1 g coffee, 1 g water |
+| Brew's Next brew, Coffee, Water or Temperature | the value; a finger dragged up or down on the number moves it too (8 pt a step, a click each, the same limits) | 0.1 g coffee, 1 g water, 0.5 °C (60–100 °C) |
 | Target | target weight | 1 g |
 | Done | nothing | |
 | Machine, Coffee focused | coffee temperature | 0.5 °C |

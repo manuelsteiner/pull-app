@@ -59,6 +59,11 @@ struct BrewScreenSnapshot: View {
                         NavigationStack { WatchMachinesSettings(link: .shared, canEdit: true) }
                             .environment(observer)
                             .environment(\.scenePhase, .active)
+                    } else if Self.variant == "setup" || Self.variant?.hasPrefix("temperature") == true {
+                        // `-BrewSnapshotVariant setup`: Next brew; `temperature`
+                        // (`temperature-unset`): its Temperature page.
+                        let sheet = BrewWatchSetupSheet(brew: brew, credential: nil, beanID: nil)
+                        if Self.variant == "setup" { sheet } else { sheet.debugTemperaturePage }
                     } else if Self.variant == "mirror" {
                         NavigationStack { BrewMirrorScreen(mirror: Self.mirror) }
                     } else if Self.pull {

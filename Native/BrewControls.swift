@@ -1439,9 +1439,9 @@ struct BrewSetupSheet: View {
 #endif
 
 #if os(watchOS)
-/// The watch's Next brew menu, from a tap on the grams: dose and water on
-/// the Crown, the brewer and the recipe (switching is common), and Start
-/// on first pour (per device).
+/// The watch's Next brew menu, from a tap on the grams: dose, water and
+/// temperature on the Crown, the brewer and the recipe (switching is
+/// common), the kettle, and Start on first pour (per device).
 struct BrewWatchSetupSheet: View {
     let brew: BrewController
     let credential: PullWebCredential?
@@ -1461,6 +1461,11 @@ struct BrewWatchSetupSheet: View {
                                    color: Palette.text, value: Binding(get: { brew.setup.waterDg ?? 2500 }, set: { brew.setup.waterDg = $0 }))
                 } label: {
                     row("Water", brew.setup.waterDg.map { "\(brewWater($0)) g" + (brew.setup.ratio.map { " · " + brewRatioText($0) } ?? "") } ?? "—")
+                }
+                NavigationLink {
+                    temperaturePage
+                } label: {
+                    row("Temperature", brew.setup.waterTempC.map { "\(Self.halfDegrees(Int(($0 * 2).rounded()))) °C" } ?? "—")
                 }
                 NavigationLink {
                     BrewChoiceList(title: "Brewer", options: brewers, selected: brew.setup.brewerID, none: nil) { id in
@@ -1496,6 +1501,35 @@ struct BrewWatchSetupSheet: View {
             }
             .navigationTitle("Next brew")
         }
+    }
+
+    /// The temperature in half degrees, as the Crown steps it (0.5 °C a
+    /// detent). Unset, the page starts at 93 °C and sets nothing until the
+    /// value moves; a change goes to a smart kettle as its target once the
+    /// Crown settles (the phone's Temperature row does the same).
+    private var temperature: Binding<Int> {
+        let shown = Int(((brew.setup.waterTempC ?? 93) * 2).rounded())
+        return Binding(get: { shown }, set: { halves in
+            guard halves != shown else { return }
+            brew.setup.waterTempC = Double(halves) / 2
+            if let credential { brew.sendKettleTarget(credential) }
+        })
+    }
+
+    private var temperaturePage: some View {
+        BrewCrownValue(title: "Temperature", unit: "°C",
+                       range: Int(BrewWater.range.lowerBound * 2)...Int(BrewWater.range.upperBound * 2),
+                       step: 1, text: Self.halfDegrees, color: Palette.text, value: temperature)
+    }
+
+    #if DEBUG
+    /// Screenshots (`BrewScreenSnapshot`): the Temperature page as opened.
+    var debugTemperaturePage: some View { NavigationStack { temperaturePage } }
+    #endif
+
+    /// "93", "92,5": the half only when there is one, in the locale's separator.
+    static func halfDegrees(_ halves: Int) -> String {
+        (Double(halves) / 2).formatted(.number.precision(.fractionLength(0...1)))
     }
 
     private var brewers: [(id: String, name: String)] {
@@ -1586,7 +1620,6 @@ private struct BrewCrownValue: View {
     }
 }
 
-/// Pick one (or none): a tap picks and goes back.
 /// The Kettle row's page: which kettle, and for a smart one its status
 /// with Heat or Switch off (asked first), so a ready kettle can be
 /// switched off too.
@@ -1655,6 +1688,7 @@ private struct BrewWatchKettlePage: View {
     }
 }
 
+/// Pick one (or none): a tap picks and goes back.
 private struct BrewChoiceList: View {
     let title: String
     let options: [(id: String, name: String)]
