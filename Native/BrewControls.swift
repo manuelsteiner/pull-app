@@ -656,7 +656,7 @@ struct BrewControls: View {
             Text(message).foregroundStyle(Palette.amber)
         } else if kettleHeats {
             kettleHeatingLabel
-        } else if Self.kettleInContext, issues.isEmpty, let kettleContext {
+        } else if Self.kettleInContext, let kettleContext {
             kettleContextLine(kettleContext)
         } else {
             switch brew.scale.state {

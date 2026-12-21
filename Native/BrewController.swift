@@ -999,7 +999,7 @@ extension BrewController {
         1:15 Pour to 250 g in slow circles, then swirl so the bed lies flat (drawdown 2:30 to 3:00; slow the pour if it runs fast)
         1:45 Stir, then let it draw down
         """
-        // "kettle-heating|ready|off|offline|lifted": a smart kettle, as read.
+        // "kettle-heating|ready|off|offline|lifted[-noscale]": a smart kettle, as read.
         if let state = variant?.split(separator: "-").dropFirst().first, variant?.hasPrefix("kettle") == true {
             let id = "debugkettle0001"
             kettles = [WebKettle(id: id, name: "Stagg EKG Pro", kind: "stagg_ekg_pro", kindLabel: "Fellow Stagg EKG Pro",
@@ -1008,6 +1008,8 @@ extension BrewController {
             kettle.debugShow(WebKettleStatus(state: String(state), tempC: state == "lifted" ? nil : (state == "ready" ? 93.1 : 64.2),
                                              targetC: 93), id: id)
         }
+        // "kettle-off-noscale": the scale failed too (the issue icon).
+        if variant?.hasSuffix("-noscale") == true { scale.disconnect("No scale found.") }
         guard screen != .ready else { return }
         let elapsed: TimeInterval = screen == .done ? 196.7 : 82
         let start = Date.now.addingTimeInterval(-elapsed)
