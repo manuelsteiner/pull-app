@@ -291,15 +291,7 @@ struct WebBrewDetail: View {
                 LabeledContent(mark.label, value: brewClock(mark.t))
             }
         }
-        let received = curve.samplesReceived ?? points.count
-        Group {
-            if let total = curve.samplesTotal, total > received {
-                Text("\(received) of \(total) readings · Partial capture")
-            } else {
-                Text("\(received) readings")
-            }
-        }
-        .font(.footnote).foregroundStyle(Palette.muted)
+        CurveSamplesLine(received: curve.samplesReceived ?? points.count, total: curve.samplesTotal)
     }
 
     @ViewBuilder private func rate(_ title: String, _ value: Double?) -> some View {

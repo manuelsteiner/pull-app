@@ -334,8 +334,12 @@ control ("This shot" / "Same bean": `Divider` track, the selected segment
 - **Markers:** dashed `Hairline` rules (2/3) with an 11 pt `Dim` label at
   the top: "Latch", "Stop" or "Paddle".
 - **Flow:** least-squares slope over ±1 s of raw samples, clamped at 0.
-- **Samples:** "277/280 samples" in 12 `Dim` at the right of the derived
-  line. Lost samples are not drawn as gaps.
+- **Samples:** "1964 of 1966 samples" under the curve, footnote `Muted`,
+  also with none missing ("292 of 292 samples"); always "samples". More
+  than 5 % missing (lost × 20 > total) adds " · ⚠ 73 lost over
+  Bluetooth" with the amber warning mark (Pull Web: an amber dot). No
+  total, or one below the count: "292 samples". Shots and filter brews
+  alike (`CurveSamples`). Lost samples are not drawn as gaps.
 - **Scrub:** long press and drag; a `Muted` rule and two dots (weight
   `Text`, flow `Muted`); the legend becomes "13.5 s · 10.9 g · 2.0 g/s";
   selection haptic on touch-down; letting go restores the legend.

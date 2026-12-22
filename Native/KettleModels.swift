@@ -165,6 +165,14 @@ enum KettleText {
         return .start
     }
 
+    /// A Heat counts as on its way (the screen says "Heating" and the start
+    /// waits) while one is being sent or was sent and no reading shows it
+    /// yet. A Switch off on its way never does: the screen keeps what it
+    /// showed until the next reading.
+    static func heatWaiting(switching: Bool, switchingOn: Bool?, heatSent: Bool) -> Bool {
+        heatSent || (switching && switchingOn == true)
+    }
+
     /// Pull's ready cue: the block ended because the kettle got there
     /// (ready, or topping up within 1.5 °C), not because it went off,
     /// was lifted or went offline.

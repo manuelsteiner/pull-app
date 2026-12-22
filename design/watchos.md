@@ -206,7 +206,9 @@ back to ready, as on the phone). A brew stopped by hand plays one sound,
   Pull's wake. A short tap on the line does nothing. Once Heat is sent
   the line says "Heating" at once and the start stays blocked until a
   reading takes over; refused, or still off after 10 s: "Kettle is off,
-  hold to heat" again. A hold kept down after heating never becomes a
+  hold to heat" again. Any Heat (hold, double tap, VoiceOver, the Kettle
+  page, the line's dialog) does this; a Switch off on its way never shows
+  "Heating": the line keeps what it showed until the next reading. A hold kept down after heating never becomes a
   brew: a new hold is needed. `KettleText.primary` decides for the hold,
   the double tap and VoiceOver.
 - Ready, off the base, offline, other, no reading yet: the hold label,

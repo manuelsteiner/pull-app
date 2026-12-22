@@ -1108,15 +1108,7 @@ struct WebShotDetail: View {
             flowMetric("Flow at the end", curve.endFlow)
         }
 
-        let received = curve.samplesReceived ?? weight.count
-        Group {
-            if let total = curve.samplesTotal, total >= received {
-                Text(total > received ? "\(received) of \(total) samples · Partial capture" : "\(received) samples")
-            } else {
-                Text("\(received) samples")
-            }
-        }
-        .font(.footnote).foregroundStyle(Palette.muted)
+        CurveSamplesLine(received: curve.samplesReceived ?? weight.count, total: curve.samplesTotal)
     }
 
     /// First drops and the stop, as Pull Web marks them, and where the goal was reached.
@@ -1180,4 +1172,24 @@ struct WebShotDetail: View {
 func tenths(_ value: Int) -> String {
     (Double(value) / 10).formatted(.number.precision(.fractionLength(1)))
 }
+/// The line under a shot's or a brew's curve (`CurveSamples`): footnote,
+/// muted, the loss over Bluetooth after the app's amber problem mark.
+struct CurveSamplesLine: View {
+    let received: Int
+    let total: Int?
+
+    var body: some View {
+        let line = CurveSamples(received: received, total: total)
+        Group {
+            if let lost = line.lost {
+                Text("\(line.count) · \(Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(Palette.amber)) \(lost)")
+            } else {
+                Text(line.count)
+            }
+        }
+        .font(.footnote).foregroundStyle(Palette.muted)
+        .accessibilityLabel([line.count, line.lost].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
 #endif

@@ -138,7 +138,10 @@ struct BrewControls: View {
     private var kettleHeats: Bool { brew.smartKettle.map { brew.kettle.heats($0.id) } ?? false }
 
     /// A Heat on its way, or sent and no reading shows it yet.
-    private var heatWaiting: Bool { brew.kettle.switching || heatSentAt != nil }
+    private var heatWaiting: Bool {
+        KettleText.heatWaiting(switching: brew.kettle.switching, switchingOn: brew.kettle.switchingOn,
+                               heatSent: heatSentAt != nil)
+    }
 
     /// What the hold, the watch's double tap and VoiceOver do now
     /// (`KettleText.primary`): heat an off smart kettle, start, or nothing.

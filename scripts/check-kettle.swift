@@ -63,6 +63,18 @@ struct CheckKettle {
         precondition(act(nil, smart: false, waiting: true) == .start)
         precondition(act(nil, smart: false, ready: false) == .nothing)
 
+        // Only a Heat on its way waits; a Switch off keeps the screen as it was.
+        precondition(KettleText.heatWaiting(switching: true, switchingOn: true, heatSent: false), "Heat being sent")
+        precondition(KettleText.heatWaiting(switching: false, switchingOn: true, heatSent: true), "Heat sent, no reading yet")
+        precondition(!KettleText.heatWaiting(switching: true, switchingOn: false, heatSent: false), "Switch off: no \"Heating\"")
+        precondition(!KettleText.heatWaiting(switching: false, switchingOn: false, heatSent: false))
+        precondition(!KettleText.heatWaiting(switching: false, switchingOn: nil, heatSent: false))
+        do {
+            // Switching off a ready kettle: still ready (the brew may start); a heating one stays blocked.
+            let waiting = KettleText.heatWaiting(switching: true, switchingOn: false, heatSent: false)
+            precondition(act(ready, waiting: waiting) == .start && act(heating, waiting: waiting) == .nothing)
+        }
+
         // The ready cue: once, when the block ends because it got there.
         precondition(KettleText.becameReady(wasHeating: true, heats: false, state: "ready"), "old heating, then ready")
         precondition(KettleText.becameReady(wasHeating: true, heats: false, state: "heating"), "topping up")

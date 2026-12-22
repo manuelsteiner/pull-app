@@ -17,6 +17,8 @@ final class BrewKettle {
     private(set) var kettleID: String?
     /// A Heat or Switch off on its way.
     private(set) var switching = false
+    /// Which: true for Heat, false for Switch off (nil: none yet).
+    private(set) var switchingOn: Bool?
     /// A target on its way (sent, or waiting out the debounce).
     private(set) var settingTarget = false
     /// The server's refusal of the last command, for the settings page.
@@ -123,6 +125,7 @@ final class BrewKettle {
         guard !switching else { return false }
         follow(id)
         switching = true
+        switchingOn = on
         defer { switching = false }
         do {
             let reading = try await PullWebAPI.setKettlePower(credential, id: id, on: on)
