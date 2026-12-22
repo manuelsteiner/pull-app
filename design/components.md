@@ -541,10 +541,32 @@ scale comes back reading about 0 g after at least 5 g, it restarted and
 tared itself: the last weight is carried over as an offset, and the done
 screen says so.
 
+## Figures
+
+The big numbers at the top of the bean, shot and filter brew pages share
+one layout (`PullFigureRow`, `PullFigure`), so moving between them the
+numbers don't jump:
+
+- Always three equal columns, 12 pt apart, set apart by space only (no
+  rules). A missing third value (no ratio) leaves its place empty, so the
+  first two stay put. On iPad the row keeps the phone's width (at most
+  480 pt) instead of spreading out.
+- Label footnote medium `Muted`, 3 pt over the value; value 34 pt,
+  tracking -0.7, monospaced digits; unit 15 pt `Muted`; a lead ("1:")
+  17 pt `Muted`. The three sizes grow with Dynamic Type (as the bean page
+  had them) so the numbers stay bigger than their labels; a value shrinks
+  (down to 40 %) instead of wrapping.
+- Shots and brews have a dim caption line under the value ("goal 36 g",
+  "drawdown 1:09", "92 °C", "15,0 g in"), reserved when empty. Beans have
+  none and no empty line; they keep their "Espresso" and "Filter ·
+  Origami, Sunday" headings.
+- The shot page's digits count up once when it opens (not with Reduce
+  Motion).
+
 ## Brew page
 
-From the Brews tab: time (m:ss), water and ratio as labelled columns (the
-shot page's pattern; drawdown, temperature and dose as their notes), the
+From the Brews tab: time (m:ss), water and ratio as the shared figures
+("Figures"; drawdown, temperature and dose as their notes), the
 date and quick rating, the bean card with the brewer, then "Brew curve":
 poured water and pour rate, each with the pours shaded and the taps
 marked, the axis in m:ss; bloom, pours, drawdown, pour and peak rate; then

@@ -186,13 +186,7 @@ struct WebBrewDetail: View {
             columns.append(AnyView(BrewTextStat(title: "Ratio", value: ratio.formatted(.number.precision(.fractionLength(1))),
                                                 lead: "1:", note: detail.doseDg.map { "\(brewGrams($0)) g in" })))
         }
-        return HStack(alignment: .top, spacing: 0) {
-            ForEach(columns.indices, id: \.self) { index in
-                if index > 0 { Palette.line.frame(width: 1).padding(.vertical, 2).padding(.trailing, 14) }
-                columns[index].frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        return PullFigureRow(columns: columns)
     }
 
     @ViewBuilder private func beanCard(_ detail: WebShot) -> some View {
@@ -395,7 +389,7 @@ struct WebBrewDetail: View {
     }
 }
 
-/// A labelled column like PullStat, for values that aren't one number (m:ss).
+/// A labelled column like PullStat (`PullFigure`), for values that aren't one number (m:ss).
 struct BrewTextStat: View {
     let title: String
     let value: String
@@ -404,18 +398,8 @@ struct BrewTextStat: View {
     var note: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                if let lead { Text(lead).font(.system(size: 17)).foregroundStyle(Palette.muted) }
-                Text(value).font(.system(size: 34).monospacedDigit()).tracking(-0.7)
-                if let unit { Text(unit).font(.system(size: 15)).foregroundStyle(Palette.muted) }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            Text(note ?? " ").font(.caption).foregroundStyle(Palette.dim).lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
+        PullFigure(label: title, lead: lead, unit: unit, note: .line(note)) { Text(value) }
+            .accessibilityElement(children: .combine)
     }
 }
 

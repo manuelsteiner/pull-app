@@ -938,15 +938,7 @@ struct WebShotDetail: View {
             stats.append(PullStat(title: "Ratio", value: ratio, lead: "1:",
                                   note: detail.doseDg.map { "\(tenths($0)) g in" }, spoken: "ratio 1 to"))
         }
-        return HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(stats.enumerated()), id: \.offset) { index, stat in
-                if index > 0 {
-                    Palette.line.frame(width: 1).padding(.vertical, 2).padding(.trailing, 14)
-                }
-                stat.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        return PullFigureRow(columns: stats.map { AnyView($0) })
     }
 
     @ViewBuilder private func beanCard(_ detail: WebShot) -> some View {

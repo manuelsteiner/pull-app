@@ -140,19 +140,9 @@ struct PullStat: View {
     @State private var shown = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                if let lead { Text(lead).font(.system(size: 17)).foregroundStyle(Palette.muted) }
-                Text(shotTime(shown || reduceMotion ? value : 0))
-                    .font(.system(size: 34).monospacedDigit())
-                    .tracking(-0.7)
-                    .contentTransition(.numericText(value: shown ? value : 0))
-                if let unit { Text(unit).font(.system(size: 15)).foregroundStyle(Palette.muted) }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            Text(note ?? " ").font(.caption).foregroundStyle(Palette.dim).lineLimit(1)
+        PullFigure(label: title, lead: lead, unit: unit, note: .line(note)) {
+            Text(shotTime(shown || reduceMotion ? value : 0))
+                .contentTransition(.numericText(value: shown ? value : 0))
         }
         .onAppear {
             guard !shown else { return }

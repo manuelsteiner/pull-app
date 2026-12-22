@@ -737,8 +737,8 @@ struct WebBeanDetail: View {
 }
 
 /// One group of the bean page's figures: "Espresso" or "Filter · Origami,
-/// Today", then three equal columns of a small label over a big number with
-/// its unit, in the shot page's hero style; a missing value reads "–".
+/// Today", then the shared three columns (`PullFigureRow`, `PullFigure`); a
+/// missing value reads "–".
 private struct BeanFigureGroup: View {
     struct Figure {
         let label: String
@@ -749,23 +749,12 @@ private struct BeanFigureGroup: View {
     let title: String
     let context: String?
     let figures: [Figure]
-    /// The shot page's 34 and 15 pt, growing with Dynamic Type so the
-    /// numbers stay bigger than their labels; the row shrinks to fit.
-    @ScaledMetric(relativeTo: .largeTitle) private var valueSize = 34
-    @ScaledMetric(relativeTo: .subheadline) private var unitSize = 15
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             heading
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(figures, id: \.label) { figure in
-                    column(figure).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            // On iPad the columns keep the phone's spacing instead of spreading out.
-            .frame(maxWidth: 480, alignment: .leading)
+            PullFigureRow(columns: figures.map { AnyView(column($0)) })
         }
     }
 
@@ -775,19 +764,11 @@ private struct BeanFigureGroup: View {
         return word + Text(" · \(context)").font(.footnote).foregroundStyle(Palette.dim)
     }
 
+    /// No line under the value: beans have none, and get no empty one.
     private func column(_ figure: Figure) -> some View {
         let value = figure.value.flatMap { $0.isEmpty ? nil : $0 }
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(figure.label).font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value ?? "–").font(.system(size: valueSize).monospacedDigit()).tracking(-0.7)
-                    .foregroundStyle(value == nil ? Palette.dim : Palette.text)
-                if value != nil, let unit = figure.unit {
-                    Text(unit).font(.system(size: unitSize)).foregroundStyle(Palette.muted)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.4)
+        return PullFigure(label: figure.label, unit: value == nil ? nil : figure.unit) {
+            Text(value ?? "–").foregroundStyle(value == nil ? Palette.dim : Palette.text)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.label)
