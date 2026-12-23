@@ -563,6 +563,41 @@ numbers don't jump:
 - The shot page's digits count up once when it opens (not with Reduce
   Motion).
 
+## Dial-in
+
+A card on the bean page, right above "Recent brews": grind against time
+from `GET /stats/beans/{id}` (`dial_in`), as Pull Web draws it. The server
+groups the brews into setups (grinder for espresso; brewer, recipe and
+grinder for filter), names and orders them and picks the one to open on;
+the app shows what it gets. No setups, an older server without `dial_in`
+or a failed request: no card, and no error on the page. It loads beside
+the bean and its brews and never holds them up.
+
+- An Espresso block and a Filter block, each only with setups. The
+  "Espresso" / "Filter" subheads (the figure groups' heading style) show
+  only when both are there.
+- More than one setup: a chip (capsule, `Line` hairline, footnote medium,
+  chevron.down) with the setup's label opens a native menu, a checkmark on
+  the current one and "1 brew" / "7 shots" under each. It sits right on
+  the heading's line when it fits, under it when it doesn't; its target is
+  44 pt tall. A pick survives a reload while that setup is still there.
+  One setup: no chip, its label goes in the caption.
+- Caption: "Grind and time" subheadline semibold, then in `Dim` "seconds by
+  grind setting" / "total time by grind setting" and " · " what the setups
+  share (or the only setup's label), when there is any.
+- Scatter, 160 pt: grind on x, time on y, gridlines `Divider` on y only,
+  labels `Muted`, x labels centred under their ticks. Axes as on the web:
+  the grind padded by a tenth of its spread (half a step at least), about
+  four ticks on a 0.1 / 0.2 / 0.5 / 1 / 2 / 5 / 10 step; espresso in whole
+  seconds, 2 s around the shots and 6 s wide at least; filter 5 s around
+  the brews, 45 s wide at least, lines on quarter, half or whole minutes
+  ("3:15"). One dot alone sits in the middle of a sane range.
+- Tap or drag picks the nearest dot (bigger, `Text`); the line under the
+  chart reads "Grind 12: 3:08, drawdown 0:41, Sunday" (espresso
+  "Grind 2.4: 27.8 s, Monday"), else "Tap or drag across the chart to
+  inspect". VoiceOver reads each dot ("Grind 12", "3:08, Sunday"); the chip
+  reads its setup and announces a new pick.
+
 ## Brew page
 
 From the Brews tab: time (m:ss), water and ratio as the shared figures

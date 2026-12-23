@@ -636,6 +636,13 @@ struct PullWebAPI {
 
     static let beanHistoryPage = 30
 
+    /// A bean's dial-in (`GET /stats/beans/{id}` → `dial_in`): nil from an
+    /// older server without it.
+    static func dialIn(_ credential: PullWebCredential, beanID: String) async throws -> WebDialIn? {
+        let reply: WebBeanStatsReply = try await read(credential, ["stats", "beans", try recordID(beanID)])
+        return reply.dialIn
+    }
+
     static func bean(_ credential: PullWebCredential, id: String) async throws -> WebBean? {
         do { return try await read(credential, ["beans", try recordID(id)]) }
         catch PullWebError.status(404) { return nil }

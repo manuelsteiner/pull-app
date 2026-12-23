@@ -22,6 +22,8 @@ struct WebBeanDetail: View {
     @State private var historyError: String?
     @State private var editing = false
     @State private var reload = 0
+    @State private var dialIn: WebDialIn?
+    @State private var dialInPicked: [Bool: String] = [:]
     @State private var photoItem: PhotosPickerItem?
     @State private var importingCutout = false
     @State private var confirming: Change?
@@ -103,6 +105,9 @@ struct WebBeanDetail: View {
                 if let origin = library.credential?.origin, detail != nil {
                     photos(bean, origin: origin)
                     cutout(bean, origin: origin)
+                }
+                if let dialIn, !dialIn.isEmpty {
+                    WebDialInCard(library: library, dialIn: dialIn, picked: $dialInPicked)
                 }
                 shotHistory
             }
@@ -194,6 +199,9 @@ struct WebBeanDetail: View {
         }
         .task(id: reload) {
             await load()
+        }
+        .task(id: reload) {
+            await loadDialIn()
         }
     }
 
@@ -696,6 +704,16 @@ struct WebBeanDetail: View {
         } catch {
             if !Task.isCancelled, session == library.sessionID { moreError = PullWebError.message(error) }
         }
+    }
+
+    /// The dial-in, on its own so it never holds up the rest; when it
+    /// fails or the server has none, there's no card and no error.
+    private func loadDialIn() async {
+        guard let credential = library.credential else { return }
+        let session = library.sessionID
+        let result = try? await PullWebAPI.dialIn(credential, beanID: summary.id)
+        guard !Task.isCancelled, session == library.sessionID else { return }
+        dialIn = result ?? nil
     }
 
     private func load() async {
