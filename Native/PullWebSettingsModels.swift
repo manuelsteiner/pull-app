@@ -31,6 +31,10 @@ struct WebMachine: Decodable, Identifiable {
     let archivedAt: TimeInterval?
     /// Espresso shots recorded on this machine; nil from older hubs.
     let shots: Int?
+    /// The chosen drawing's key, nil: automatic (GearPictures.swift).
+    let picture: String?
+    /// The drawing to show; nil from an older server: no drawing.
+    let pictureShown: String?
 
     var isArchived: Bool { archivedAt != nil }
 
@@ -175,6 +179,10 @@ struct WebSettingsRoster: Decodable {
         let note: String?
         /// A prep tool's mode: "espresso", "filter" or "both".
         let mode: String?
+        /// A prep tool's chosen drawing (nil: automatic) and the one to show
+        /// (nil from an older server, and for everything else here).
+        let picture: String?
+        let pictureShown: String?
         /// A grinder's or prep tool's records: espresso shots and filter brews
         /// together (the server keeps the key `shots`), shown as "brews".
         let shots: Int?

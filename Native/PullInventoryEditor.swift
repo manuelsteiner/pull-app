@@ -14,6 +14,15 @@ struct WebInventoryDraft: Identifiable {
             case .prep: "prep tool"
             }
         }
+
+        /// Grinders and prep tools have drawings; hubs don't.
+        var pictureKind: GearPictureKind? {
+            switch self {
+            case .hub: nil
+            case .grinder: .grinder
+            case .prep: .prep
+            }
+        }
     }
 
     let id = UUID()
@@ -35,6 +44,10 @@ struct WebInventoryEditor: View {
     @State private var isDefault: Bool
     /// A prep tool's mode: which forms offer it.
     @State private var mode: String
+    /// A grinder's or prep tool's drawing, picked in the form; nil: automatic.
+    @State private var picture: String?
+    /// The drawings to choose from; nil from an older server (no field).
+    @State private var pictures: GearPictureList?
 
     init(library: PullWebLibrary, session: UUID, draft: WebInventoryDraft, didSave: @escaping () -> Void) {
         self.library = library
@@ -47,13 +60,25 @@ struct WebInventoryEditor: View {
         _archived = State(initialValue: draft.entry?.archivedAt != nil)
         _isDefault = State(initialValue: draft.entry?.defaultForNew == true)
         _mode = State(initialValue: draft.entry?.mode ?? "espresso")
+        _picture = State(initialValue: GearPictureArt.chosen(draft.entry?.picture))
     }
 
     var body: some View {
         NavigationStack {
             PullForm {
                 WebSettingsFeedback(operation: operation)
+                if let kind = draft.resource.pictureKind, let entry = draft.entry {
+                    GearPictureHeader(shown: entry.pictureShown, kind: kind, title: entry.name,
+                                      subtitle: entry.setting, archived: entry.archivedAt != nil)
+                }
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
+                if let kind = draft.resource.pictureKind, let pictures,
+                   draft.entry == nil || draft.entry?.pictureShown != nil {
+                    GearPictureField(choice: GearPictureChoice(kind: kind, list: pictures,
+                                                               saved: GearPictureArt.chosen(draft.entry?.picture),
+                                                               shown: draft.entry?.pictureShown),
+                                     picked: $picture)
+                }
                 if draft.resource == .hub, let hub = draft.entry {
                     NavigationLink("Machine assignment") {
                         PullHubMachineAssignment(library: library, session: session, hubID: hub.id, hubName: hub.name)
@@ -100,6 +125,11 @@ struct WebInventoryEditor: View {
             }
         }
         .interactiveDismissDisabled(operation.busy)
+        .task {
+            if draft.resource.pictureKind != nil, let credential = library.credential {
+                pictures = await PullWebAPI.pictures(credential)
+            }
+        }
         .onChange(of: archived) { _, value in
             if value { isDefault = false }
         }
@@ -123,6 +153,10 @@ struct WebInventoryEditor: View {
         if draft.resource != .hub, note != (entry?.note ?? "") { fields["note"] = note }
         if draft.resource == .prep, setting != (entry?.setting ?? "") { fields["setting"] = setting }
         if draft.resource == .prep, mode != (entry?.mode ?? "espresso") { fields["mode"] = mode }
+        if draft.resource.pictureKind != nil,
+           let change = GearPictureArt.field(saved: entry?.picture, picked: picture, isNew: entry == nil) {
+            fields["picture"] = change
+        }
         if let entry, draft.resource != .hub {
             if archived != (entry.archivedAt != nil) { fields["archived"] = archived }
             if draft.resource == .grinder, !archived, isDefault != (entry.defaultForNew == true) {

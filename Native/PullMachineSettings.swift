@@ -66,11 +66,13 @@ struct PullMachinesSettings: View {
             // reloading now could take this row, and the page, away.
             PullMachineEditor(library: library, session: session, machine: machine) { _ in }
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(machine.name)
-                let detail = [machine.model.isEmpty ? nil : machine.model, machine.shots.map(shotCount)].compactMap { $0 }
-                if !detail.isEmpty {
-                    Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(Palette.muted)
+            GearPictureRow(shown: machine.pictureShown, kind: .machine, archived: machine.isArchived) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(machine.name)
+                    let detail = [machine.model.isEmpty ? nil : machine.model, machine.shots.map(shotCount)].compactMap { $0 }
+                    if !detail.isEmpty {
+                        Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(Palette.muted)
+                    }
                 }
             }
         }
@@ -103,6 +105,10 @@ struct PullMachineEditor: View {
     @State private var model: String
     @State private var serial: String
     @State private var note: String
+    /// The drawing picked in the form, nil: automatic.
+    @State private var picture: String?
+    /// The drawings to choose from; nil from an older server (no field).
+    @State private var pictures: GearPictureList?
     @State private var confirmingDelete = false
     /// The server refused the delete (shots use it): offer Archive.
     @State private var offeringArchive: String?
@@ -117,14 +123,25 @@ struct PullMachineEditor: View {
         _model = State(initialValue: machine?.model ?? "")
         _serial = State(initialValue: machine?.serial ?? "")
         _note = State(initialValue: machine?.note ?? "")
+        _picture = State(initialValue: GearPictureArt.chosen(machine?.picture))
     }
 
     var body: some View {
         PullForm {
             WebSettingsFeedback(operation: operation)
+            if let machine {
+                GearPictureHeader(shown: machine.pictureShown, kind: .machine, title: machine.name,
+                                  subtitle: machine.model, archived: machine.isArchived)
+            }
             Section {
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
                 PullFieldRow(title: "Model", text: $model, prompt: "Optional")
+                if let pictures, machine == nil || machine?.pictureShown != nil {
+                    GearPictureField(choice: GearPictureChoice(kind: .machine, list: pictures,
+                                                               saved: GearPictureArt.chosen(machine?.picture),
+                                                               shown: machine?.pictureShown),
+                                     picked: $picture)
+                }
                 PullFieldRow(title: "Serial number", text: $serial, prompt: "Optional")
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
@@ -165,6 +182,9 @@ struct PullMachineEditor: View {
             }
         }
         .disabled(operation.busy)
+        .task {
+            if let credential = library.credential { pictures = await PullWebAPI.pictures(credential) }
+        }
         .navigationTitle(original == nil ? "Add machine" : (machine?.name ?? "Machine"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -198,12 +218,19 @@ struct PullMachineEditor: View {
 
     /// Everything for a new machine; for a saved one, what changed.
     private var fields: [String: Any] {
-        guard let machine else { return ["name": name, "model": model, "serial": serial, "note": note] }
-        var fields: [String: Any] = [:]
-        if name != machine.name { fields["name"] = name }
-        if model != machine.model { fields["model"] = model }
-        if serial != (machine.serial ?? "") { fields["serial"] = serial }
-        if note != (machine.note ?? "") { fields["note"] = note }
+        var fields: [String: Any]
+        if let machine {
+            fields = [:]
+            if name != machine.name { fields["name"] = name }
+            if model != machine.model { fields["model"] = model }
+            if serial != (machine.serial ?? "") { fields["serial"] = serial }
+            if note != (machine.note ?? "") { fields["note"] = note }
+        } else {
+            fields = ["name": name, "model": model, "serial": serial, "note": note]
+        }
+        if let change = GearPictureArt.field(saved: machine?.picture, picked: picture, isNew: machine == nil) {
+            fields["picture"] = change
+        }
         return fields
     }
 
@@ -227,6 +254,7 @@ struct PullMachineEditor: View {
                 model = saved.model
                 serial = saved.serial ?? ""
                 note = saved.note ?? ""
+                picture = GearPictureArt.chosen(saved.picture)
                 changed(saved)
                 if id == nil { dismiss() }
             }

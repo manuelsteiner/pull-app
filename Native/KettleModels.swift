@@ -20,6 +20,10 @@ struct WebKettle: Codable, Identifiable, Equatable, Sendable {
     var `default`: Bool?
     var archivedAt: Int?
     var brews: Int?
+    /// The chosen drawing's key, nil: automatic (GearPictures.swift).
+    var picture: String?
+    /// The drawing to show; nil from an older server: no drawing.
+    var pictureShown: String?
 
     var isSmart: Bool { smart == true }
     var isDefault: Bool { self.default == true }

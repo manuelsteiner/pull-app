@@ -92,11 +92,13 @@ struct PullKettlesSettings: View {
             // The list reads again when it is back on screen (`.task`).
             PullKettlePage(library: library, session: session, kettle: kettle)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                PullDefaultName(name: kettle.name, isDefault: kettle.isDefault)
-                let detail = [kettle.typeLabel, kettle.brews.map(brewCount)]
-                    .compactMap { $0 }
-                Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(Palette.muted)
+            GearPictureRow(shown: kettle.pictureShown, kind: .kettle, archived: kettle.archivedAt != nil) {
+                VStack(alignment: .leading, spacing: 4) {
+                    PullDefaultName(name: kettle.name, isDefault: kettle.isDefault)
+                    let detail = [kettle.typeLabel, kettle.brews.map(brewCount)]
+                        .compactMap { $0 }
+                    Text(detail.joined(separator: " · ")).font(.footnote).foregroundStyle(Palette.muted)
+                }
             }
         }
         .accessibilityIdentifier("kettle-" + kettle.id)
@@ -150,6 +152,8 @@ struct PullKettlePage: View {
     var body: some View {
         PullForm {
             WebSettingsFeedback(operation: operation)
+            GearPictureHeader(shown: kettle.pictureShown, kind: .kettle, title: kettle.name,
+                              subtitle: kettle.typeLabel, archived: kettle.archivedAt != nil)
             if live {
                 liveStatus
                 temperature
@@ -513,6 +517,10 @@ struct PullKettleForm: View {
     @State private var kind: String
     @State private var address: String
     @State private var note: String
+    /// The drawing picked in the form, nil: automatic.
+    @State private var picture: String?
+    /// The drawings to choose from; nil from an older server (no field).
+    @State private var pictures: GearPictureList?
 
     init(library: PullWebLibrary, session: UUID, kettle: WebKettle?, changed: @escaping (WebKettle?) -> Void) {
         self.library = library
@@ -523,6 +531,7 @@ struct PullKettleForm: View {
         _kind = State(initialValue: kettle?.kind ?? "")
         _address = State(initialValue: kettle?.address ?? "")
         _note = State(initialValue: kettle?.note ?? "")
+        _picture = State(initialValue: GearPictureArt.chosen(kettle?.picture))
     }
 
     private var smartKind: Bool { !kind.isEmpty }
@@ -539,6 +548,12 @@ struct PullKettleForm: View {
                     if !kind.isEmpty, !WebKettle.kinds.contains(where: { $0.id == kind }) { Text(kind).tag(kind) }
                 }
                 .pickerStyle(.menu)
+                if let pictures, original == nil || original?.pictureShown != nil {
+                    GearPictureField(choice: GearPictureChoice(kind: .kettle, list: pictures,
+                                                               saved: GearPictureArt.chosen(original?.picture),
+                                                               shown: original?.pictureShown),
+                                     picked: $picture)
+                }
                 if smartKind {
                     PullFieldRow(title: "Address", text: $address, prompt: "fellow-ekg-pro.lan")
                         .textInputAutocapitalization(.never)
@@ -555,6 +570,9 @@ struct PullKettleForm: View {
             }
         }
         .disabled(operation.busy)
+        .task {
+            if let credential = library.credential { pictures = await PullWebAPI.pictures(credential) }
+        }
         .navigationTitle(original == nil ? "Add kettle" : "Edit kettle")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -581,12 +599,19 @@ struct PullKettleForm: View {
     /// Everything for a new kettle; for a saved one, what changed.
     private var fields: [String: Any] {
         let host = smartKind ? address.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        guard let kettle = original else { return ["name": name, "kind": kind, "address": host, "note": note] }
-        var fields: [String: Any] = [:]
-        if name != kettle.name { fields["name"] = name }
-        if kind != (kettle.kind ?? "") { fields["kind"] = kind.isEmpty ? NSNull() : kind }
-        if host != (kettle.address ?? "") { fields["address"] = host }
-        if note != (kettle.note ?? "") { fields["note"] = note }
+        var fields: [String: Any]
+        if let kettle = original {
+            fields = [:]
+            if name != kettle.name { fields["name"] = name }
+            if kind != (kettle.kind ?? "") { fields["kind"] = kind.isEmpty ? NSNull() : kind }
+            if host != (kettle.address ?? "") { fields["address"] = host }
+            if note != (kettle.note ?? "") { fields["note"] = note }
+        } else {
+            fields = ["name": name, "kind": kind, "address": host, "note": note]
+        }
+        if let change = GearPictureArt.field(saved: original?.picture, picked: picture, isNew: original == nil) {
+            fields["picture"] = change
+        }
         return fields
     }
 

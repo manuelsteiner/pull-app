@@ -643,6 +643,19 @@ struct PullWebAPI {
         return reply.dialIn
     }
 
+    @MainActor private static var pictureLists: [URL: GearPictureList] = [:]
+
+    /// The drawings to choose from (`GET /pictures`), read once per server
+    /// while the app runs. Nil from an older server or when it fails: the
+    /// forms then show no Picture field.
+    @MainActor static func pictures(_ credential: PullWebCredential) async -> GearPictureList? {
+        if let cached = pictureLists[credential.origin] { return cached }
+        guard let list: GearPictureList = try? await read(credential, ["pictures"]), !list.pictures.isEmpty
+        else { return nil }
+        pictureLists[credential.origin] = list
+        return list
+    }
+
     static func bean(_ credential: PullWebCredential, id: String) async throws -> WebBean? {
         do { return try await read(credential, ["beans", try recordID(id)]) }
         catch PullWebError.status(404) { return nil }

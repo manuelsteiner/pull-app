@@ -11,6 +11,10 @@ struct WebBrewer: Codable, Identifiable, Equatable, Sendable {
     var note: String?
     var archivedAt: Int?
     var brews: Int?
+    /// The chosen drawing's key, nil: automatic (GearPictures.swift).
+    var picture: String?
+    /// The drawing to show; nil from an older server: no drawing.
+    var pictureShown: String?
 
     var label: String { methodLabel ?? BrewMethod.label(method) ?? method }
 }
@@ -76,6 +80,8 @@ struct WebPrepTool: Codable, Identifiable, Equatable, Sendable {
     /// "espresso", "filter" or "both".
     var mode: String?
     var archivedAt: Int?
+    var picture: String?
+    var pictureShown: String?
 
     func offered(in mode: PullMode) -> Bool {
         switch self.mode ?? "espresso" {

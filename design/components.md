@@ -598,6 +598,34 @@ the bean and its brews and never holds them up.
   inspect". VoiceOver reads each dot ("Grind 12", "3:08, Sunday"); the chip
   reads its setup and announces a new pick.
 
+## Pictures
+
+Drawings of brewers, machines, prep tools, grinders and kettles, the same
+as Pull Web's (design/pictures/pictures.py; `scripts/import-pictures.sh`
+puts them in `Native/Pictures.xcassets` as `Pictures/KEY`, light and dark,
+vector data kept; the watch target leaves the catalogue out). The server
+matches names to drawings: `picture` is the chosen key (nil: automatic),
+`picture_shown` the one to draw. The app keeps no matching rules; a key
+it has no art for draws the kind's plain one (`dripper`, `machine`,
+`tools`, `grinder`, `kettle-stove`). An older server without the fields:
+no drawing and no Picture field.
+
+- Settings lists (brewers, machines, prep tools, grinders, kettles): the
+  drawing left of the row, 46 pt (a little more with Dynamic Type),
+  archived ones at 45 %. Hubs and devices have none.
+- Each one's page or edit sheet: the drawing, 88 pt, by the name, as the
+  bean page's header, on the page background.
+- Forms: a "Picture" row, "Automatic" with the matched name dimmer (or the
+  picked name) and the drawing at its right. It opens a page of tiles
+  (card, 14 pt corners, 64 pt drawing, caption name), Automatic first, the
+  picked one outlined 2 pt in `Crema`; a tap picks and goes back, and the
+  form saves it with the rest ("" sends automatic). Automatic shows the
+  server's current match; after changing a pick back, the kind's plain
+  drawing until saved.
+- Decorative for VoiceOver in rows and headers; the tiles are buttons
+  named after the drawing, the picked one with the selected trait.
+- The brew and Ready screens show no drawings.
+
 ## Brew page
 
 From the Brews tab: time (m:ss), water and ratio as the shared figures

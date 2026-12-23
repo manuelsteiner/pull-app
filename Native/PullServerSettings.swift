@@ -282,7 +282,12 @@ private struct PullSettingsInventory: View {
         ForEach(entries) { entry in
             Button {
                 editor = WebInventoryDraft(resource: resource, entry: entry)
-            } label: { row(entry, uses: resource == .grinder || resource == .prep ? resource : nil) }
+            } label: {
+                GearPictureRow(shown: resource.pictureKind == nil ? nil : entry.pictureShown,
+                               kind: resource.pictureKind ?? .prep, archived: entry.archivedAt != nil) {
+                    row(entry, uses: resource == .grinder || resource == .prep ? resource : nil)
+                }
+            }
         }
     }
 

@@ -65,9 +65,22 @@
 		100000000000000000000010 /* Native/BrewDripper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Native/BrewDripper.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		200000000000000000000001 /* Exceptions for "Native" folder in "Pull Watch" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Pictures.xcassets,
+			);
+			target = 000000000000000000000009 /* Pull Watch */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		000000000000000000000001 /* Native */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				200000000000000000000001 /* Exceptions for "Native" folder in "Pull Watch" target */,
+			);
 			path = Native;
 			sourceTree = "<group>";
 		};
