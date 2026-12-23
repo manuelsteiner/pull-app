@@ -105,10 +105,11 @@ struct PullMachineEditor: View {
     @State private var model: String
     @State private var serial: String
     @State private var note: String
-    /// The drawing picked in the form, nil: automatic.
-    @State private var picture: String?
+    /// The drawing at the top: picked by hand, or Automatic following the model and name.
+    @State private var drawing: GearPictureDraft
     /// The drawings to choose from; nil from an older server (no field).
     @State private var pictures: GearPictureList?
+    @State private var choosingPicture = false
     @State private var confirmingDelete = false
     /// The server refused the delete (shots use it): offer Archive.
     @State private var offeringArchive: String?
@@ -123,25 +124,25 @@ struct PullMachineEditor: View {
         _model = State(initialValue: machine?.model ?? "")
         _serial = State(initialValue: machine?.serial ?? "")
         _note = State(initialValue: machine?.note ?? "")
-        _picture = State(initialValue: GearPictureArt.chosen(machine?.picture))
+        _drawing = State(initialValue: GearPictureDraft(kind: .machine, saved: machine?.picture, shown: machine?.pictureShown))
     }
+
+    /// A drawing at the top: a saved machine from a server that has them, a
+    /// new one once the drawings are read.
+    private var hasDrawing: Bool { GearPictureArt.formHasDrawing(isNew: original == nil, list: pictures, savedShown: machine?.pictureShown) }
 
     var body: some View {
         PullForm {
             WebSettingsFeedback(operation: operation)
-            if let machine {
-                GearPictureHeader(shown: machine.pictureShown, kind: .machine, title: machine.name,
-                                  subtitle: machine.model, archived: machine.isArchived)
+            if hasDrawing {
+                GearPictureEditHeader(draft: drawing, list: pictures, title: machine?.name ?? "New machine",
+                                      subtitle: machine?.model, archived: machine?.isArchived == true) {
+                    choosingPicture = true
+                }
             }
             Section {
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
                 PullFieldRow(title: "Model", text: $model, prompt: "Optional")
-                if let pictures, machine == nil || machine?.pictureShown != nil {
-                    GearPictureField(choice: GearPictureChoice(kind: .machine, list: pictures,
-                                                               saved: GearPictureArt.chosen(machine?.picture),
-                                                               shown: machine?.pictureShown),
-                                     picked: $picture)
-                }
                 PullFieldRow(title: "Serial number", text: $serial, prompt: "Optional")
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
@@ -185,7 +186,11 @@ struct PullMachineEditor: View {
         .task {
             if let credential = library.credential { pictures = await PullWebAPI.pictures(credential) }
         }
-        .navigationTitle(original == nil ? "Add machine" : (machine?.name ?? "Machine"))
+        .gearPictureForm(draft: $drawing, list: pictures, choosing: $choosingPicture, credential: library.credential,
+                         query: hasDrawing ? GearPictureMatch.query(kind: .machine, name: name, note: note, model: model) : nil)
+        // With the drawing, its header names the machine (or says New machine).
+        .gearFormTitle(original == nil ? "Add machine" : (hasDrawing ? "Machine" : (machine?.name ?? "Machine")),
+                       hidden: original == nil && hasDrawing)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if original == nil {
@@ -228,7 +233,7 @@ struct PullMachineEditor: View {
         } else {
             fields = ["name": name, "model": model, "serial": serial, "note": note]
         }
-        if let change = GearPictureArt.field(saved: machine?.picture, picked: picture, isNew: machine == nil) {
+        if let change = GearPictureArt.field(saved: machine?.picture, picked: drawing.picked, isNew: machine == nil) {
             fields["picture"] = change
         }
         return fields
@@ -254,7 +259,7 @@ struct PullMachineEditor: View {
                 model = saved.model
                 serial = saved.serial ?? ""
                 note = saved.note ?? ""
-                picture = GearPictureArt.chosen(saved.picture)
+                drawing.saved(picture: saved.picture, shown: saved.pictureShown)
                 changed(saved)
                 if id == nil { dismiss() }
             }

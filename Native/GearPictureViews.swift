@@ -2,9 +2,10 @@
 import SwiftUI
 import UIKit
 
-// The drawings of brewers, machines and prep tools on the iPhone and iPad
-// (GearPictures.swift): in the settings lists, by the title of each one's
-// page, and the Picture field of its form with a page of tiles to pick from.
+// The drawings of brewers, machines, prep tools, grinders and kettles on the
+// iPhone and iPad (GearPictures.swift): in the settings lists, by the title
+// of each one's page, and at the top of its add and edit forms, where the
+// drawing opens a page of tiles to pick from.
 
 extension GearPictureArt {
     @MainActor private static var known: [String: Bool] = [:]
@@ -63,7 +64,7 @@ struct GearPictureRow<Content: View>: View {
     }
 }
 
-/// The top of a brewer's, machine's or prep tool's page: the drawing, 88 pt,
+/// The top of a page that only shows the thing (the kettle page): the drawing, 88 pt,
 /// by its name, as the bean page's header. Nothing without a drawing.
 struct GearPictureHeader: View {
     let shown: String?
@@ -93,68 +94,141 @@ struct GearPictureHeader: View {
     }
 }
 
-/// What a form's Picture field works with: the choices, what was saved, and
-/// what the server draws for it now.
-struct GearPictureChoice {
-    let kind: GearPictureKind
-    let list: GearPictureList
-    /// The saved choice (nil: automatic); nil for a new record too.
-    let saved: String?
-    /// The saved record's `picture_shown`; nil for a new record.
-    let shown: String?
-
-    /// While Automatic is picked: the server's match when the record is saved
-    /// as automatic, else the kind's plain drawing (the match comes with the save).
-    var automatic: String { saved == nil ? (shown ?? kind.plain) : kind.plain }
-    /// The matched drawing's name, when the server's match is known.
-    var automaticLabel: String? { saved == nil ? list.label(shown, kind: kind) : nil }
-
-    func label(_ key: String) -> String { list.label(key, kind: kind) ?? key }
-}
-
-/// The form's Picture row: the drawing and "Automatic" (the match dimmer) or
-/// the picked drawing's name. It opens the tiles.
-struct GearPictureField: View {
-    let choice: GearPictureChoice
-    @Binding var picked: String?
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 36
+/// The top of an add or edit form: the drawing, 88 pt, by the name ("New
+/// grinder" on Add). The drawing is a button with a pencil that opens the
+/// tiles; without the list of drawings it is only shown. A page that only
+/// shows the thing uses GearPictureHeader (no pencil).
+struct GearPictureEditHeader: View {
+    let draft: GearPictureDraft
+    /// Nil until the drawings are read (or when that fails): no pencil.
+    let list: GearPictureList?
+    let title: String
+    var subtitle: String?
+    var archived = false
+    let choose: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        NavigationLink {
-            GearPicturePicker(choice: choice, picked: $picked)
-        } label: {
-            LabeledContent {
-                HStack(spacing: 10) {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(picked.map(choice.label) ?? "Automatic").foregroundStyle(Palette.text)
-                        if picked == nil, let match = choice.automaticLabel {
-                            Text(match).font(.footnote).foregroundStyle(Palette.dim)
-                        }
+        Section {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                drawing
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle).foregroundStyle(Palette.muted)
                     }
-                    .multilineTextAlignment(.trailing)
-                    GearPictureImage(shown: picked ?? choice.automatic, kind: choice.kind, size: min(size, 52))
                 }
-            } label: {
-                Text("Picture")
+                .accessibilityElement(children: .combine)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
         }
-        .accessibilityValue(picked.map(choice.label) ?? ["Automatic", choice.automaticLabel].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    @ViewBuilder private var drawing: some View {
+        let image = GearPictureImage(shown: draft.shown, kind: draft.kind, size: 88, dimmed: archived)
+        if list != nil {
+            Button(action: choose) {
+                image
+                    .padding(4)
+                    .overlay(alignment: .bottomTrailing) { GearPicturePencil().accessibilityHidden(true) }
+                    .contentShape(.rect(cornerRadius: 16, style: .continuous))
+                    .accessibilityElement(children: .ignore)
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityLabel("Picture")
+            .accessibilityValue(draft.spoken(list))
+            .accessibilityHint("Changes the picture.")
+            .accessibilityIdentifier("gear-picture")
+        } else {
+            image.padding(4)
+        }
+    }
+}
+
+/// The small round pencil at the drawing's bottom right.
+private struct GearPicturePencil: View {
+    var body: some View {
+        Image(systemName: "pencil")
+            .accessibilityHidden(true)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.muted)
+            .frame(width: 28, height: 28)
+            .background(Palette.card, in: .circle)
+            .overlay { Circle().strokeBorder(Palette.cardBorder, lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// An add form's title: with the drawing at the top, its header says
+    /// "New grinder", so the bar shows no title (it is still the screen's
+    /// name for VoiceOver and the window).
+    @ViewBuilder func gearFormTitle(_ title: String, hidden: Bool) -> some View {
+        if hidden {
+            navigationTitle(title).toolbar(removing: .title)
+        } else {
+            navigationTitle(title)
+        }
+    }
+
+    /// An add or edit form's drawing: follows what's typed while Automatic
+    /// (GET /pictures/match, 300 ms after the last change; a newer change
+    /// cancels the older request, and a failure keeps the last drawing), and
+    /// opens the tiles. `query`: GearPictureMatch.query for the form's fields;
+    /// nil asks nothing (an older server).
+    func gearPictureForm(draft: Binding<GearPictureDraft>, list: GearPictureList?, choosing: Binding<Bool>,
+                         credential: PullWebCredential?, query: String?) -> some View {
+        modifier(GearPictureFormModifier(draft: draft, list: list, choosing: choosing,
+                                         credential: credential, query: query))
+    }
+}
+
+private struct GearPictureFormModifier: ViewModifier {
+    @Binding var draft: GearPictureDraft
+    let list: GearPictureList?
+    @Binding var choosing: Bool
+    let credential: PullWebCredential?
+    let query: String?
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: query) {
+                guard let query, let credential else { return }
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                let answer = try? await PullWebAPI.pictureMatch(credential, query: query)
+                // A late answer for older text is dropped: its task was cancelled.
+                guard !Task.isCancelled else { return }
+                draft.apply(answer)
+            }
+            .navigationDestination(isPresented: $choosing) {
+                if let list { GearPicturePicker(draft: $draft, list: list) }
+            }
     }
 }
 
 /// A page of tiles, Automatic first, the picked one outlined in crema. A tap
 /// picks and goes back; the form saves it with the rest.
 struct GearPicturePicker: View {
-    let choice: GearPictureChoice
-    @Binding var picked: String?
+    @Binding var draft: GearPictureDraft
+    let list: GearPictureList
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .caption) private var tileWidth: CGFloat = 104
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 10)], spacing: 10) {
-                tile(nil, title: "Automatic", drawing: choice.automatic, detail: choice.automaticLabel)
-                ForEach(choice.list.of(choice.kind)) { picture in
+                tile(nil, title: "Automatic", drawing: draft.automatic, detail: draft.automaticLabel(list))
+                ForEach(list.of(draft.kind)) { picture in
                     tile(picture.key, title: picture.label, drawing: picture.key, detail: nil)
                 }
             }
@@ -168,13 +242,13 @@ struct GearPicturePicker: View {
     }
 
     private func tile(_ key: String?, title: String, drawing: String, detail: String?) -> some View {
-        let on = picked == key
+        let on = draft.picked == key
         return Button {
-            picked = key
+            draft.picked = key
             dismiss()
         } label: {
             VStack(spacing: 6) {
-                GearPictureImage(shown: drawing, kind: choice.kind, size: 64)
+                GearPictureImage(shown: drawing, kind: draft.kind, size: 64)
                 Text(title)
                     .font(.caption)
                     .foregroundStyle(Palette.text)

@@ -607,23 +607,45 @@ vector data kept; the watch target leaves the catalogue out). The server
 matches names to drawings: `picture` is the chosen key (nil: automatic),
 `picture_shown` the one to draw. The app keeps no matching rules; a key
 it has no art for draws the kind's plain one (`dripper`, `machine`,
-`tools`, `grinder`, `kettle-stove`). An older server without the fields:
-no drawing and no Picture field.
+`tools`, `grinder`, `kettle-stove`). An older server without the fields
+or `GET /pictures`: no drawing and no pencil.
 
 - Settings lists (brewers, machines, prep tools, grinders, kettles): the
   drawing left of the row, 46 pt (a little more with Dynamic Type),
   archived ones at 45 %. Hubs and devices have none.
-- Each one's page or edit sheet: the drawing, 88 pt, by the name, as the
-  bean page's header, on the page background.
-- Forms: a "Picture" row, "Automatic" with the matched name dimmer (or the
-  picked name) and the drawing at its right. It opens a page of tiles
-  (card, 14 pt corners, 64 pt drawing, caption name), Automatic first, the
-  picked one outlined 2 pt in `Crema`; a tap picks and goes back, and the
-  form saves it with the rest ("" sends automatic). Automatic shows the
-  server's current match; after changing a pick back, the kind's plain
-  drawing until saved.
-- Decorative for VoiceOver in rows and headers; the tiles are buttons
-  named after the drawing, the picked one with the selected trait.
+- A page that only shows the thing (the kettle page): the drawing, 88 pt,
+  by the name, as the bean page's header, on the page background; no
+  pencil.
+- Add and edit forms: the same header, and the drawing is the picture
+  picker. A small round pencil sits at its bottom right (28 pt, `Card`
+  fill, `CardBorder` line, `Muted` pencil); the whole drawing is the tap
+  target, with the pointer's highlight on iPad. It opens a page of tiles
+  (card, 14 pt corners, 64 pt drawing, caption name, the same hover),
+  Automatic first with the matched name under it, the picked one
+  outlined 2 pt in `Crema`; a tap picks and goes back, the pick shows at
+  the top at once, and the form saves it with the rest ("" sends
+  automatic). There is no Picture row.
+- Titles: an add form's header says "New grinder", "New brewer" and so on,
+  so the bar shows no title (it stays the screen's name for VoiceOver).
+  An edit form's header names the thing: the bar says what it is
+  ("Brewer", "Machine") or keeps its "Edit grinder" / "Edit kettle", as
+  the bean page's "Bean" over the bean's name. Kettles: the pencil is on
+  Add kettle and the kettle's Edit form.
+- While Automatic, the drawing follows what's typed:
+  `GET /pictures/match?kind&name&note&model&method&type` (a machine's
+  model, a brewer's method, a kettle's type), 300 ms after the last change;
+  a newer change cancels the older request and a late answer is dropped.
+  The query is percent-encoded by hand (`&`, `+`, `=`, accents). A failure
+  or an older server's 404 keeps the last drawing (a new record: the
+  kind's plain one); it never holds up typing or saving. A pick by hand
+  stays while typing; the Automatic tile still follows. No matching rules
+  in the app (`GearPictureDraft`, `GearPictureMatch`).
+- Larger accessibility text sizes put the name under the drawing.
+- VoiceOver: drawings in rows and headers are decorative. On a form the
+  drawing is a button, "Picture", valued "Automatic, Niche Zero" or the
+  picked name, hint "Changes the picture."; the header's name is a
+  heading. The tiles are buttons named after the drawing, the picked one
+  with the selected trait.
 - The brew and Ready screens show no drawings.
 
 ## Brew page

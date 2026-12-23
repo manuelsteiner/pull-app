@@ -517,10 +517,11 @@ struct PullKettleForm: View {
     @State private var kind: String
     @State private var address: String
     @State private var note: String
-    /// The drawing picked in the form, nil: automatic.
-    @State private var picture: String?
+    /// The drawing at the top: picked by hand, or Automatic following the type, name and note.
+    @State private var drawing: GearPictureDraft
     /// The drawings to choose from; nil from an older server (no field).
     @State private var pictures: GearPictureList?
+    @State private var choosingPicture = false
 
     init(library: PullWebLibrary, session: UUID, kettle: WebKettle?, changed: @escaping (WebKettle?) -> Void) {
         self.library = library
@@ -531,14 +532,24 @@ struct PullKettleForm: View {
         _kind = State(initialValue: kettle?.kind ?? "")
         _address = State(initialValue: kettle?.address ?? "")
         _note = State(initialValue: kettle?.note ?? "")
-        _picture = State(initialValue: GearPictureArt.chosen(kettle?.picture))
+        _drawing = State(initialValue: GearPictureDraft(kind: .kettle, saved: kettle?.picture, shown: kettle?.pictureShown))
     }
+
+    /// A drawing at the top: a saved kettle from a server that has them, a
+    /// new one once the drawings are read.
+    private var hasDrawing: Bool { GearPictureArt.formHasDrawing(isNew: original == nil, list: pictures, savedShown: original?.pictureShown) }
 
     private var smartKind: Bool { !kind.isEmpty }
 
     var body: some View {
         PullForm {
             WebSettingsFeedback(operation: operation)
+            if hasDrawing {
+                GearPictureEditHeader(draft: drawing, list: pictures, title: original?.name ?? "New kettle",
+                                      subtitle: original?.typeLabel, archived: original?.archivedAt != nil) {
+                    choosingPicture = true
+                }
+            }
             Section {
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
                 Picker("Type", selection: $kind) {
@@ -548,12 +559,6 @@ struct PullKettleForm: View {
                     if !kind.isEmpty, !WebKettle.kinds.contains(where: { $0.id == kind }) { Text(kind).tag(kind) }
                 }
                 .pickerStyle(.menu)
-                if let pictures, original == nil || original?.pictureShown != nil {
-                    GearPictureField(choice: GearPictureChoice(kind: .kettle, list: pictures,
-                                                               saved: GearPictureArt.chosen(original?.picture),
-                                                               shown: original?.pictureShown),
-                                     picked: $picture)
-                }
                 if smartKind {
                     PullFieldRow(title: "Address", text: $address, prompt: "fellow-ekg-pro.lan")
                         .textInputAutocapitalization(.never)
@@ -573,7 +578,10 @@ struct PullKettleForm: View {
         .task {
             if let credential = library.credential { pictures = await PullWebAPI.pictures(credential) }
         }
-        .navigationTitle(original == nil ? "Add kettle" : "Edit kettle")
+        .gearPictureForm(draft: $drawing, list: pictures, choosing: $choosingPicture, credential: library.credential,
+                         query: hasDrawing ? GearPictureMatch.query(kind: .kettle, name: name, note: note, type: kind) : nil)
+        // A new one's header says New kettle: no title over it.
+        .gearFormTitle(original == nil ? "Add kettle" : "Edit kettle", hidden: original == nil && hasDrawing)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Add is a sheet (Cancel); Edit a pushed page (back).
@@ -609,7 +617,7 @@ struct PullKettleForm: View {
         } else {
             fields = ["name": name, "kind": kind, "address": host, "note": note]
         }
-        if let change = GearPictureArt.field(saved: original?.picture, picked: picture, isNew: original == nil) {
+        if let change = GearPictureArt.field(saved: original?.picture, picked: drawing.picked, isNew: original == nil) {
             fields["picture"] = change
         }
         return fields

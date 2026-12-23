@@ -44,10 +44,12 @@ struct WebInventoryEditor: View {
     @State private var isDefault: Bool
     /// A prep tool's mode: which forms offer it.
     @State private var mode: String
-    /// A grinder's or prep tool's drawing, picked in the form; nil: automatic.
-    @State private var picture: String?
+    /// A grinder's or prep tool's drawing at the top: picked by hand, or
+    /// Automatic following the name and note.
+    @State private var drawing: GearPictureDraft?
     /// The drawings to choose from; nil from an older server (no field).
     @State private var pictures: GearPictureList?
+    @State private var choosingPicture = false
 
     init(library: PullWebLibrary, session: UUID, draft: WebInventoryDraft, didSave: @escaping () -> Void) {
         self.library = library
@@ -60,25 +62,40 @@ struct WebInventoryEditor: View {
         _archived = State(initialValue: draft.entry?.archivedAt != nil)
         _isDefault = State(initialValue: draft.entry?.defaultForNew == true)
         _mode = State(initialValue: draft.entry?.mode ?? "espresso")
-        _picture = State(initialValue: GearPictureArt.chosen(draft.entry?.picture))
+        _drawing = State(initialValue: draft.resource.pictureKind.map {
+            GearPictureDraft(kind: $0, saved: draft.entry?.picture, shown: draft.entry?.pictureShown)
+        })
+    }
+
+    /// A drawing at the top: a saved grinder or prep tool from a server that
+    /// has them, a new one once the drawings are read; never a hub.
+    private var hasDrawing: Bool {
+        guard drawing != nil else { return false }
+        return GearPictureArt.formHasDrawing(isNew: draft.entry == nil, list: pictures, savedShown: draft.entry?.pictureShown)
+    }
+
+    private var drawingBinding: Binding<GearPictureDraft> {
+        Binding(get: { drawing ?? GearPictureDraft(kind: .grinder, saved: nil, shown: nil) },
+                set: { drawing = $0 })
+    }
+
+    private var matchQuery: String? {
+        guard hasDrawing, let kind = drawing?.kind else { return nil }
+        return GearPictureMatch.query(kind: kind, name: name, note: note)
     }
 
     var body: some View {
         NavigationStack {
             PullForm {
                 WebSettingsFeedback(operation: operation)
-                if let kind = draft.resource.pictureKind, let entry = draft.entry {
-                    GearPictureHeader(shown: entry.pictureShown, kind: kind, title: entry.name,
-                                      subtitle: entry.setting, archived: entry.archivedAt != nil)
+                if hasDrawing, let drawing {
+                    GearPictureEditHeader(draft: drawing, list: pictures,
+                                          title: draft.entry?.name ?? "New " + draft.resource.label,
+                                          subtitle: draft.entry?.setting, archived: draft.entry?.archivedAt != nil) {
+                        choosingPicture = true
+                    }
                 }
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
-                if let kind = draft.resource.pictureKind, let pictures,
-                   draft.entry == nil || draft.entry?.pictureShown != nil {
-                    GearPictureField(choice: GearPictureChoice(kind: kind, list: pictures,
-                                                               saved: GearPictureArt.chosen(draft.entry?.picture),
-                                                               shown: draft.entry?.pictureShown),
-                                     picked: $picture)
-                }
                 if draft.resource == .hub, let hub = draft.entry {
                     NavigationLink("Machine assignment") {
                         PullHubMachineAssignment(library: library, session: session, hubID: hub.id, hubName: hub.name)
@@ -113,7 +130,11 @@ struct WebInventoryEditor: View {
                 }
             }
             .disabled(operation.busy)
-            .navigationTitle((draft.entry == nil ? "Add " : "Edit ") + draft.resource.label)
+            .gearPictureForm(draft: drawingBinding, list: pictures, choosing: $choosingPicture,
+                             credential: library.credential, query: matchQuery)
+            // A new one's header says New grinder: no title over it.
+            .gearFormTitle((draft.entry == nil ? "Add " : "Edit ") + draft.resource.label,
+                           hidden: draft.entry == nil && hasDrawing)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -153,8 +174,8 @@ struct WebInventoryEditor: View {
         if draft.resource != .hub, note != (entry?.note ?? "") { fields["note"] = note }
         if draft.resource == .prep, setting != (entry?.setting ?? "") { fields["setting"] = setting }
         if draft.resource == .prep, mode != (entry?.mode ?? "espresso") { fields["mode"] = mode }
-        if draft.resource.pictureKind != nil,
-           let change = GearPictureArt.field(saved: entry?.picture, picked: picture, isNew: entry == nil) {
+        if let drawing,
+           let change = GearPictureArt.field(saved: entry?.picture, picked: drawing.picked, isNew: entry == nil) {
             fields["picture"] = change
         }
         if let entry, draft.resource != .hub {

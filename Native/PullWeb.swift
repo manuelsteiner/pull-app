@@ -656,6 +656,12 @@ struct PullWebAPI {
         return list
     }
 
+    /// What Automatic draws for unsaved fields (`GET /pictures/match`;
+    /// GearPictureMatch.query). Throws when it fails, 404 from an older server.
+    static func pictureMatch(_ credential: PullWebCredential, query: String) async throws -> GearPictureMatch {
+        try await request(origin: credential.origin, path: ["pictures", "match"], encodedQuery: query, token: credential.token)
+    }
+
     static func bean(_ credential: PullWebCredential, id: String) async throws -> WebBean? {
         do { return try await read(credential, ["beans", try recordID(id)]) }
         catch PullWebError.status(404) { return nil }
@@ -1077,7 +1083,7 @@ struct PullWebAPI {
     }
 
     private static func request<Value: Decodable>(
-        origin: URL, path: [String], query: [URLQueryItem] = [], token: String? = nil,
+        origin: URL, path: [String], query: [URLQueryItem] = [], encodedQuery: String? = nil, token: String? = nil,
         body: Data? = nil, method: String? = nil, contentType: String = "application/json", settingsErrors: Bool = false, noContent: Value? = nil,
         serverMessages: Bool = false
     ) async throws -> Value {
@@ -1085,6 +1091,7 @@ struct PullWebAPI {
         var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
         parts.path = "/api/v1/" + path.joined(separator: "/")
         parts.queryItems = query.isEmpty ? nil : query
+        if let encodedQuery { parts.percentEncodedQuery = encodedQuery }
         guard let url = parts.url else { throw PullWebError.origin }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("application/json", forHTTPHeaderField: "Accept")

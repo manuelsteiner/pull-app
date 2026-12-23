@@ -125,10 +125,11 @@ struct PullBrewerEditor: View {
     @State private var name: String
     @State private var method: String
     @State private var note: String
-    /// The drawing picked in the form, nil: automatic.
-    @State private var picture: String?
+    /// The drawing at the top: picked by hand, or Automatic following the name.
+    @State private var drawing: GearPictureDraft
     /// The drawings to choose from; nil from an older server (no field).
     @State private var pictures: GearPictureList?
+    @State private var choosingPicture = false
     @State private var confirmingDelete = false
     /// The server refused the delete (a brew uses it): offer Archive.
     @State private var offeringArchive: String?
@@ -142,25 +143,25 @@ struct PullBrewerEditor: View {
         _name = State(initialValue: brewer?.name ?? "")
         _method = State(initialValue: brewer?.method ?? BrewMethod.pourover.rawValue)
         _note = State(initialValue: brewer?.note ?? "")
-        _picture = State(initialValue: GearPictureArt.chosen(brewer?.picture))
+        _drawing = State(initialValue: GearPictureDraft(kind: .brewer, saved: brewer?.picture, shown: brewer?.pictureShown))
     }
+
+    /// A drawing at the top: a saved brewer from a server that has them, a
+    /// new one once the drawings are read.
+    private var hasDrawing: Bool { GearPictureArt.formHasDrawing(isNew: original == nil, list: pictures, savedShown: brewer?.pictureShown) }
 
     var body: some View {
         PullForm {
             WebSettingsFeedback(operation: operation)
-            if let brewer {
-                GearPictureHeader(shown: brewer.pictureShown, kind: .brewer, title: brewer.name,
-                                  subtitle: brewer.label, archived: brewer.archivedAt != nil)
+            if hasDrawing {
+                GearPictureEditHeader(draft: drawing, list: pictures, title: brewer?.name ?? "New brewer",
+                                      subtitle: brewer?.label, archived: brewer?.archivedAt != nil) {
+                    choosingPicture = true
+                }
             }
             Section {
                 PullFieldRow(title: "Name", text: $name, prompt: "Required")
                 PullMethodPicker(method: $method)
-                if let pictures, brewer == nil || brewer?.pictureShown != nil {
-                    GearPictureField(choice: GearPictureChoice(kind: .brewer, list: pictures,
-                                                               saved: GearPictureArt.chosen(brewer?.picture),
-                                                               shown: brewer?.pictureShown),
-                                     picked: $picture)
-                }
                 PullFieldRow(title: "Note", text: $note, prompt: "Optional")
             }
             if let brewer {
@@ -191,7 +192,11 @@ struct PullBrewerEditor: View {
         .task {
             if let credential = library.credential { pictures = await PullWebAPI.pictures(credential) }
         }
-        .navigationTitle(original == nil ? "Add brewer" : (brewer?.name ?? "Brewer"))
+        .gearPictureForm(draft: $drawing, list: pictures, choosing: $choosingPicture, credential: library.credential,
+                         query: hasDrawing ? GearPictureMatch.query(kind: .brewer, name: name, note: note, method: method) : nil)
+        // With the drawing, its header names the brewer (or says New brewer).
+        .gearFormTitle(original == nil ? "Add brewer" : (hasDrawing ? "Brewer" : (brewer?.name ?? "Brewer")),
+                       hidden: original == nil && hasDrawing)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if original == nil {
@@ -231,7 +236,7 @@ struct PullBrewerEditor: View {
         } else {
             fields = ["name": name, "method": method, "note": note]
         }
-        if let change = GearPictureArt.field(saved: brewer?.picture, picked: picture, isNew: brewer == nil) {
+        if let change = GearPictureArt.field(saved: brewer?.picture, picked: drawing.picked, isNew: brewer == nil) {
             fields["picture"] = change
         }
         return fields
@@ -256,7 +261,7 @@ struct PullBrewerEditor: View {
                 name = saved.name
                 method = saved.method
                 note = saved.note ?? ""
-                picture = GearPictureArt.chosen(saved.picture)
+                drawing.saved(picture: saved.picture, shown: saved.pictureShown)
                 changed(saved)
                 gearChanged()
                 if id == nil { dismiss() }
