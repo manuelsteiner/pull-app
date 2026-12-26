@@ -673,8 +673,8 @@ struct PullWebAPI {
 
     /// A filter brew's times and what it was made with, for the done
     /// screen's comparison (BrewComparable), on the watch too.
-    struct BrewTime: Decodable {
-        struct Ref: Decodable { let id: String? }
+    struct BrewTime: Decodable, Sendable {
+        struct Ref: Decodable, Sendable { let id: String? }
         let id: String
         let bean: Ref?
         let brewer: Ref?
@@ -682,12 +682,16 @@ struct PullWebAPI {
         let startedAt: TimeInterval?
         let createdAt: TimeInterval?
         let durationDs: Int?
+        /// For the next brew's temperature (BrewBag): what it recorded, and its method.
+        var waterTempC: Double?
+        var method: String?
     }
 
     private struct BrewTimes: Decodable { let brews: [BrewTime] }
 
     /// The last filter brews with this bag (and brewer, when set), newest
-    /// first (`GET /brews?mode=brew&bean_id&brewer_id&limit`).
+    /// first (`GET /brews?mode=brew&bean_id&brewer_id&limit`). Brew mode
+    /// asks for every brewer: one list serves the time and the temperature.
     static func brewTimes(_ credential: PullWebCredential, beanID: String, brewerID: String?,
                           limit: Int) async throws -> [BrewTime] {
         var query = [URLQueryItem(name: "mode", value: "brew"), URLQueryItem(name: "limit", value: String(limit)),

@@ -93,12 +93,18 @@ func brewWater(_ dg: Int) -> String {
 
 // MARK: - The next brew
 
-/// The next brew's targets: coffee, water and temperature. They come from
-/// the recipe when there is one, else from this brewer's own last targets
-/// (what was set in Next brew for a brew without a recipe), else 15 g and
-/// 250 g. A brew's measured water, its time or anything else it measured
-/// never becomes a target; the server's carry-over gives only the brewer,
-/// the grind, the prep and the recipe.
+/// The next brew's targets: coffee, water and temperature. Coffee and water
+/// come from the recipe when there is one, else from this brewer's own last
+/// targets (what was set in Next brew for a brew without a recipe), else
+/// 15 g and 250 g. The temperature follows the bag when there is one
+/// (`BrewBag`, changed 26 Dec 2026): the temperature set for the newest brew
+/// of the bag with this recipe, else the recipe's, else the newest brew of
+/// the bag with this method (no recipe, or one without a temperature), else
+/// the brewer's own; without a bag, the recipe's, else the brewer's own. A
+/// brew's measured water, its time or anything else it measured never
+/// becomes a target, and a kettle's reading comes back as what was set for
+/// it (`BrewSetTemperatures`); the server's carry-over gives only the
+/// brewer, the grind, the prep and the recipe.
 struct BrewTargets: Codable, Equatable, Sendable {
     var doseDg: Int?
     var waterDg: Int?
@@ -107,11 +113,27 @@ struct BrewTargets: Codable, Equatable, Sendable {
     static let defaultDoseDg = 150
     static let defaultWaterDg = 2500
 
-    /// Each part from the recipe, else the brewer's own target, else the default.
-    static func next(recipe: BrewTargets?, own: BrewTargets?) -> BrewTargets {
+    /// Each part from the recipe, else the brewer's own target, else the
+    /// default; with a bag, the temperature as `BrewBag.temperature` says.
+    static func next(recipe: BrewTargets?, own: BrewTargets?, recipeID: String? = nil, method: String? = nil,
+                     bag: BrewBag? = nil) -> BrewTargets {
         BrewTargets(doseDg: recipe?.doseDg ?? own?.doseDg ?? defaultDoseDg,
                     waterDg: recipe?.waterDg ?? own?.waterDg ?? defaultWaterDg,
-                    waterTempC: recipe?.waterTempC ?? own?.waterTempC)
+                    waterTempC: bag.map { $0.temperature(recipeID: recipeID, recipeTempC: recipe?.waterTempC,
+                                                         method: method, own: own?.waterTempC) }
+                        ?? recipe?.waterTempC ?? own?.waterTempC)
+    }
+
+    /// Targets worked out again later (a list arrived): they replace the
+    /// ones on screen only while those are what was last set (nobody changed
+    /// them by hand) and nothing is armed or running; once heating the
+    /// smart kettle was started from the screen, the temperature stays.
+    static func refreshed(current: BrewTargets, applied: BrewTargets?, next: BrewTargets, busy: Bool,
+                          heatStarted: Bool) -> BrewTargets? {
+        guard !busy, current == applied else { return nil }
+        var next = next
+        if heatStarted, current.waterTempC != nil { next.waterTempC = current.waterTempC }
+        return next
     }
 
     /// What a brew leaves as the brewer's own targets: what was set for a
@@ -119,6 +141,126 @@ struct BrewTargets: Codable, Equatable, Sendable {
     /// person's, so they leave the targets as they were.
     static func own(after brewed: BrewTargets, withRecipe: Bool, before: BrewTargets?) -> BrewTargets? {
         withRecipe ? before : brewed
+    }
+}
+
+// MARK: - The temperature from the bag
+
+/// A past brew of a bag, as the next brew's temperature needs it: from the
+/// server's list (`GET /brews?mode=brew&bean_id`), this device's outbox, or
+/// the brew just finished. Deleted and discarded brews aren't among them.
+struct BrewTempSource: Codable, Equatable, Sendable {
+    let id: String
+    let beanID: String?
+    let recipeID: String?
+    let method: String?
+    /// Unix seconds; the newest wins.
+    let at: Double
+    /// What the brew recorded: the kettle's reading, or what was set.
+    let waterTempC: Double?
+}
+
+/// What this device set for its brews that recorded the smart kettle's
+/// reading instead (92 set, 91.6 recorded), by brew id; the newest 100.
+struct BrewSetTemperatures: Codable, Equatable, Sendable {
+    struct Entry: Codable, Equatable, Sendable {
+        let id: String
+        let recorded: Double
+        let set: Double
+    }
+
+    static let limit = 100
+    private(set) var entries: [Entry] = []
+
+    init(entries: [Entry] = []) { self.entries = entries }
+
+    /// Kept only when the brew recorded something else than was set.
+    mutating func remember(id: String, recorded: Double?, set: Double?) {
+        guard let recorded, let set, !Self.same(recorded, set) else { return }
+        entries.removeAll { $0.id == id }
+        entries.append(Entry(id: id, recorded: recorded, set: set))
+        if entries.count > Self.limit { entries.removeFirst(entries.count - Self.limit) }
+    }
+
+    /// The set temperature, while the brew still says what it recorded: a
+    /// temperature corrected later on Pull Web wins.
+    func set(for id: String, recorded: Double) -> Double? {
+        entries.last { $0.id == id && Self.same($0.recorded, recorded) }?.set
+    }
+
+    static func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
+}
+
+/// A bag's past brews, for the next brew's temperature.
+struct BrewBag: Equatable, Sendable {
+    let beanID: String
+    var brews: [BrewTempSource]
+    var known = BrewSetTemperatures()
+    /// The one reading-and-set pair kept before 26 Dec 2026
+    /// (`BrewWater.remembered`), for brews this device recorded then.
+    var legacy: (measured: Double, set: Double)?
+
+    static func == (a: BrewBag, b: BrewBag) -> Bool {
+        a.beanID == b.beanID && a.brews == b.brews && a.known == b.known
+            && a.legacy?.measured == b.legacy?.measured && a.legacy?.set == b.legacy?.set
+    }
+
+    /// The temperature that was set for a past brew: this device's own set
+    /// value while the record still says what it recorded, else the record
+    /// rounded to half a degree (a reading never drifts into a target).
+    func setTemperature(_ brew: BrewTempSource) -> Double? {
+        guard let recorded = brew.waterTempC else { return nil }
+        if let set = known.set(for: brew.id, recorded: recorded) { return set }
+        if let legacy, BrewSetTemperatures.same(legacy.measured, recorded) { return legacy.set }
+        return (recorded * 2).rounded() / 2
+    }
+
+    /// The newest brew of this bag that has a temperature and fits.
+    private func newest(_ fits: (BrewTempSource) -> Bool) -> BrewTempSource? {
+        brews.filter { $0.beanID == beanID && $0.waterTempC != nil && fits($0) }
+            .max { $0.at != $1.at ? $0.at < $1.at : $0.id < $1.id }
+    }
+
+    /// 1. The newest brew of the bag with this recipe (any brewer): what was
+    ///    set for it. 2. The recipe's temperature, so another recipe on the
+    ///    bag starts from its own. 3. No recipe, or one without a
+    ///    temperature: the newest brew of the bag with this method.
+    ///    4. The brewer's own target.
+    func temperature(recipeID: String?, recipeTempC: Double?, method: String?, own: Double?) -> Double? {
+        if let recipeID, let brew = newest({ $0.recipeID == recipeID }) { return setTemperature(brew) }
+        if recipeID != nil, let recipeTempC { return recipeTempC }
+        if let method, let brew = newest({ $0.method == method }) { return setTemperature(brew) }
+        return own
+    }
+
+    /// What's worth keeping on the device for the next time the bag is
+    /// picked before the server answers: the newest brew with a temperature
+    /// per recipe and per method (all the rules ever read).
+    static func kept(_ brews: [BrewTempSource]) -> [BrewTempSource] {
+        let dated = brews.filter { $0.waterTempC != nil }.sorted { $0.at != $1.at ? $0.at > $1.at : $0.id > $1.id }
+        var recipes = Set<String>(), methods = Set<String>(), kept: [BrewTempSource] = []
+        for brew in dated {
+            let newRecipe = brew.recipeID.map { recipes.insert($0).inserted } ?? false
+            let newMethod = brew.method.map { methods.insert($0).inserted } ?? false
+            if newRecipe || newMethod { kept.append(brew) }
+        }
+        return kept
+    }
+
+    /// The bag's brews from every source: the server's list wins over the
+    /// outbox for the same id (it may have been corrected), and the brew just
+    /// finished counts while it waits in the outbox or the list couldn't be
+    /// read, never once the server's list leaves it out (deleted there).
+    static func merged(server: [BrewTempSource]?, cached: [BrewTempSource], outbox: [BrewTempSource],
+                       finished: BrewTempSource?) -> [BrewTempSource] {
+        var all = server ?? cached
+        var ids = Set(all.map(\.id))
+        for brew in outbox where ids.insert(brew.id).inserted { all.append(brew) }
+        if let finished, server == nil || outbox.contains(where: { $0.id == finished.id }),
+           ids.insert(finished.id).inserted {
+            all.append(finished)
+        }
+        return all
     }
 }
 

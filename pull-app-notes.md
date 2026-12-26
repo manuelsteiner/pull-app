@@ -506,13 +506,43 @@ is built:
   on every bag change, brewer change and after each brew; the brewer picked
   on the chip is remembered and sent. Only its brewer, method, grinder,
   grind, prep and recipe are used: its dose, water and temperature are the
-  last brew's and drifted with every hand pour. Coffee, water and
-  temperature come from the recipe (`dose_dg`, `water_dg`, `water_temp_c`)
-  each time, else this brewer's own targets on this device
-  (`brewDoseTarget.<brewer>`, `brewWaterTarget.<brewer>`,
-  `brewTempTarget.<brewer>`, saved when a brew without a recipe starts),
-  else 15 g and 250 g (`BrewTargets`, checked in `check-brew-core`). The
-  measured-water fallback from 48f7223 is gone. No API change.
+  last brew's and drifted with every hand pour. Coffee and water come from
+  the recipe (`dose_dg`, `water_dg`) each time, else this brewer's own
+  targets on this device (`brewDoseTarget.<brewer>`,
+  `brewWaterTarget.<brewer>`, `brewTempTarget.<brewer>`, saved when a brew
+  without a recipe starts), else 15 g and 250 g (`BrewTargets`, checked in
+  `check-brew-core`). The measured-water fallback from 48f7223 is gone. No
+  API change. The temperature changed on 26 Dec (next item).
+- **The temperature follows the bag (26 Dec 2026, iPhone, iPad, watch).**
+  The owner sets it per bag (92, 91, 93) and kept lowering the recipe's 93
+  by hand. With a bag (`BrewBag`): 1. the newest brew of the bag with this
+  recipe, any brewer: what was set for it; 2. the recipe's
+  `water_temp_c`, so another recipe on the bag starts from its own (a pour
+  over's 92 never reaches a 99 °C AeroPress recipe); 3. no recipe, or one
+  without a temperature: the newest brew of the bag with this method;
+  4. the brewer's own target. Without a bag, as before.
+  - The brews: one `GET /brews?mode=brew&bean_id&limit=50` (every brewer)
+    now serves this and the time comparison (the brewer is matched in the
+    app), read again after a brew, another bag or a minute; plus this
+    device's outbox and the brew just finished (not once uploaded and
+    missing from the list, i.e. deleted; a discarded one never). Each
+    bag's newest brew per recipe and per method is kept on the device
+    (`brewBagTemperatures`, 16 bags), so the right number shows before the
+    server answers, and offline. For a bag the device hasn't listed yet,
+    the list is asked for with the carry-over and waited for up to 1.5 s,
+    so the temperature doesn't show the recipe's first and then jump.
+  - Set versus measured: a brew with the smart kettle records its reading
+    (91.6 for 92). The set value is kept per brew id
+    (`brewWaterSetByBrew`, the newest 100) and used while the record still
+    says 91.6, so a correction on Pull Web wins; other devices' readings
+    round to half a degree; the old single pair (`brewWaterMeasured`,
+    `brewWaterSet`) still serves brews from before.
+  - A list that arrives later changes the targets only while nobody
+    changed them by hand and nothing is armed or running; once Heat was
+    started from the screen the temperature stays until the brew is done
+    (a recipe picked by hand still sets its own). Changing the bag, recipe
+    or brewer works it out again. Adding a brew by hand (WebBrewViews) is
+    unchanged.
 - **The last comparable brew.** `/brews/defaults` has no time, so the
   ready screen reads `GET /brews?mode=brew&bean_id&brewer_id&limit=50`
   (`PullWebAPI.brewTimes`, on the watch too) whenever the bag, brewer or

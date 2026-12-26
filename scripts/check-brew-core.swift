@@ -1,6 +1,7 @@
 import Foundation
 
-// Scale packets, recipe cues and the armed start of a brew.
+// Scale packets, recipe cues, the armed start of a brew, the next brew's
+// targets and its temperature from the bag (BrewBag).
 // swiftc -parse-as-library Native/ScaleProtocol.swift Native/BrewCore.swift scripts/check-brew-core.swift -o /tmp/check-brew-core
 @main
 struct CheckBrewCore {
@@ -314,6 +315,128 @@ struct CheckBrewCore {
         nextBrew()
         comparable()
         settledWater()
-        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples, next brew, comparable brew, settled water)")
+        bagTemperature()
+        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples, next brew, comparable brew, settled water, bag temperature)")
+    }
+
+    static func src(_ id: String, bean: String? = "A", recipe: String? = "r1", method: String? = "pourover",
+                    at: Double, temp: Double?) -> BrewTempSource {
+        BrewTempSource(id: id, beanID: bean, recipeID: recipe, method: method, at: at, waterTempC: temp)
+    }
+
+    static func bagTemperature() {
+        let recipe = BrewTargets(doseDg: 150, waterDg: 2500, waterTempC: 93)
+        let own = BrewTargets(doseDg: 160, waterDg: 2600, waterTempC: 96)
+        func next(_ brews: [BrewTempSource], bean: String = "A", recipeID: String? = "r1",
+                  recipe r: BrewTargets? = recipe, method: String? = "pourover",
+                  known: BrewSetTemperatures = .init()) -> Double? {
+            BrewTargets.next(recipe: r, own: own, recipeID: recipeID, method: method,
+                             bag: BrewBag(beanID: bean, brews: brews, known: known)).waterTempC
+        }
+
+        // Rule 1: the newest brew of this bag with this recipe, any brewer.
+        let history = [src("a1", at: 100, temp: 92), src("b1", bean: "B", at: 200, temp: 93),
+                       src("a0", at: 50, temp: 90)]
+        check(next(history) == 92, "bag A, same recipe: its last brew's 92")
+        check(next(history, bean: "B") == 93, "bag B, same recipe: 93")
+        check(next([src("a2", at: 300, temp: nil)] + history) == 92, "a brew without a temperature is skipped")
+        check(next(history, bean: "C") == 93, "a new bag starts at the recipe's temperature")
+        // Dose and water stay the recipe's.
+        let full = BrewTargets.next(recipe: recipe, own: own, recipeID: "r1", method: "pourover",
+                                    bag: BrewBag(beanID: "A", brews: history))
+        check(full.doseDg == 150 && full.waterDg == 2500 && full.waterTempC == 92, "only the temperature follows the bag")
+
+        // Rule 2: another recipe on the same bag starts from its own number.
+        let aero = BrewTargets(doseDg: 150, waterDg: 2200, waterTempC: 99)
+        check(next(history, recipeID: "aero", recipe: aero, method: "aeropress") == 99,
+              "92 from a pour over never goes into a 99 °C AeroPress recipe")
+        check(next(history + [src("x", recipe: "aero", method: "aeropress", at: 400, temp: 98)],
+                   recipeID: "aero", recipe: aero, method: "aeropress") == 98, "the AeroPress recipe's own last brew")
+
+        // Rule 3: no recipe, or one without a temperature: the same method.
+        check(next(history, recipeID: nil, recipe: nil) == 92, "no recipe: the newest pour over on the bag")
+        check(next(history, recipeID: "r2", recipe: BrewTargets(doseDg: 150, waterDg: 2500)) == 92,
+              "a recipe without a temperature: the newest pour over on the bag")
+        check(next(history, recipeID: nil, recipe: nil, method: "immersion") == 96,
+              "no brew with this method: rule 4")
+        let mixed = [src("p", recipe: nil, method: "pourover", at: 10, temp: 91),
+                     src("i", recipe: nil, method: "immersion", at: 20, temp: 95)]
+        check(next(mixed, recipeID: nil, recipe: nil) == 91, "only the same method counts")
+
+        // Rule 4: the brewer's own target.
+        check(next([], recipeID: nil, recipe: nil) == 96, "nothing on the bag: the brewer's own")
+        check(next([], recipeID: "r2", recipe: BrewTargets(doseDg: 150)) == 96, "recipe without one, no brews: own")
+
+        // No bag: as before.
+        check(BrewTargets.next(recipe: recipe, own: own, recipeID: "r1", method: "pourover", bag: nil).waterTempC == 93,
+              "no bag: the recipe's")
+        check(BrewTargets.next(recipe: nil, own: own, recipeID: nil, method: "pourover", bag: nil).waterTempC == 96,
+              "no bag, no recipe: own")
+        check(BrewTargets.next(recipe: recipe, own: own) == recipe, "the old call is unchanged")
+
+        // Set versus measured: this device's set value while the record is what it recorded.
+        var known = BrewSetTemperatures()
+        known.remember(id: "k1", recorded: 91.6, set: 92)
+        known.remember(id: "same", recorded: 93, set: 93)
+        check(known.entries.count == 1, "kept only when the reading differs from the set value")
+        let kettle = [src("k1", at: 500, temp: 91.6)]
+        check(next(kettle, known: known) == 92, "the kettle read 91.6: what was set, 92")
+        check(next(kettle) == 91.5, "another device's 91.6: rounded to half a degree")
+        check(next([src("k1", at: 500, temp: 90)], known: known) == 90, "corrected on Pull Web to 90: that wins")
+        check(next([src("k1", at: 500, temp: 90.3)], known: known) == 90.5, "a correction to 90.3: rounded")
+        // The old single pair still serves brews recorded before.
+        let legacy = BrewBag(beanID: "A", brews: [src("old", at: 1, temp: 92.7)], legacy: (92.7, 93))
+        check(legacy.temperature(recipeID: "r1", recipeTempC: 90, method: nil, own: nil) == 93,
+              "the remembered pair from before")
+        // Bounded.
+        var many = BrewSetTemperatures()
+        for i in 0..<150 { many.remember(id: "b\(i)", recorded: 91.6, set: 92) }
+        check(many.entries.count == BrewSetTemperatures.limit && many.set(for: "b149", recorded: 91.6) == 92
+              && many.set(for: "b0", recorded: 91.6) == nil, "the newest 100 kept")
+        let round = try! JSONDecoder().decode(BrewSetTemperatures.self, from: JSONEncoder().encode(known))
+        check(round == known, "stored and read back")
+
+        // The sources: the server's list, the outbox, the brew just finished.
+        let server = [src("s1", at: 100, temp: 92)]
+        let queued = [src("q1", at: 200, temp: 91), src("s1", at: 100, temp: 95)]
+        let merged = BrewBag.merged(server: server, cached: [], outbox: queued, finished: nil)
+        check(merged.count == 2 && merged.first { $0.id == "s1" }?.waterTempC == 92,
+              "the server's copy wins over the outbox's")
+        check(next(merged) == 91, "an outbox brew counts (the newest)")
+        let finished = src("f1", at: 300, temp: 90)
+        check(BrewBag.merged(server: nil, cached: server, outbox: [], finished: finished).contains(finished),
+              "offline: the brew just finished counts, with what was kept")
+        check(BrewBag.merged(server: server, cached: [], outbox: [finished], finished: finished).filter { $0.id == "f1" }.count == 1,
+              "in the outbox: counted once")
+        check(!BrewBag.merged(server: server, cached: [], outbox: [], finished: finished).contains(finished),
+              "gone up and not in the server's list (deleted there): doesn't count")
+        check(BrewBag.merged(server: nil, cached: server, outbox: [], finished: nil) == server,
+              "offline: what this device kept of the bag")
+        // What's kept on the device: the newest per recipe and per method.
+        let long = (0..<30).map { src("l\($0)", at: Double($0), temp: 90 + Double($0 % 3)) }
+            + [src("m", recipe: nil, method: "immersion", at: 5, temp: 94)]
+        let kept = BrewBag.kept(long)
+        check(kept.map(\.id) == ["l29", "m"], "only what the rules read: \(kept.map(\.id))")
+        for (recipeID, method) in [("r1", "pourover"), ("zz", "immersion")] {
+            check(BrewBag(beanID: "A", brews: kept).temperature(recipeID: recipeID == "zz" ? nil : recipeID, recipeTempC: nil,
+                                                                 method: method, own: nil)
+                  == BrewBag(beanID: "A", brews: long).temperature(recipeID: recipeID == "zz" ? nil : recipeID,
+                                                                    recipeTempC: nil, method: method, own: nil),
+                  "the kept brews give the same answer (\(method))")
+        }
+
+        // Hand changes: a list that arrives later never overwrites them.
+        let applied = BrewTargets(doseDg: 150, waterDg: 2500, waterTempC: 93)
+        let fromBag = BrewTargets(doseDg: 150, waterDg: 2500, waterTempC: 92)
+        check(BrewTargets.refreshed(current: applied, applied: applied, next: fromBag, busy: false, heatStarted: false)
+              == fromBag, "nobody changed it: the bag's 92")
+        var byHand = applied
+        byHand.waterTempC = 94
+        check(BrewTargets.refreshed(current: byHand, applied: applied, next: fromBag, busy: false, heatStarted: false)
+              == nil, "changed by hand: kept")
+        check(BrewTargets.refreshed(current: applied, applied: applied, next: fromBag, busy: true, heatStarted: false)
+              == nil, "armed or running: never")
+        check(BrewTargets.refreshed(current: applied, applied: applied, next: fromBag, busy: false, heatStarted: true)?
+              .waterTempC == 93, "heating started here: the temperature stays")
     }
 }

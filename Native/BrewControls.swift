@@ -660,6 +660,7 @@ struct BrewControls: View {
         guard let credential, let kettle = brew.smartKettle, heatSentAt == nil else { return }
         let sent = Date.now
         heatSentAt = sent
+        brew.heatStarted()
         Task {
             let went = await brew.kettle.power(credential, id: kettle.id, on: true)
             if !went, heatSentAt == sent { heatSentAt = nil }

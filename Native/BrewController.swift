@@ -78,9 +78,9 @@ final class OwnedBrewOutbox {
 }
 
 /// What the next brew starts from: the brewer, grind, prep and recipe from
-/// `/brews/defaults`, the coffee, water and temperature from the recipe or
-/// this brewer's own targets (BrewTargets), then whatever was changed on
-/// the ready screen.
+/// `/brews/defaults`, the coffee and water from the recipe or this brewer's
+/// own targets, the temperature from the bag's brews (BrewTargets,
+/// BrewBag), then whatever was changed on the ready screen.
 struct BrewSetup: Equatable {
     var brewerID: String?
     var method: String?
@@ -172,6 +172,22 @@ final class BrewController {
     private var runPreviousDs: Int?
     /// The brew just finished, until the server lists it.
     private var lastFinished: (credential: PullWebCredential, comparable: BrewComparable)?
+    /// The same brew, for the next brew's temperature (BrewBag).
+    private var lastFinishedTemp: BrewTempSource?
+    /// The bag on screen, for the temperature (set as its carry-over loads).
+    private var bagKey: (credential: PullWebCredential, beanID: String?)?
+    /// The bag's brews from the server's last list, and this device's brews
+    /// that were still in the outbox when it was asked for.
+    private var bagServer: (credential: PullWebCredential, beanID: String, brews: [BrewTempSource],
+                            outbox: [BrewTempSource])?
+    /// The last `GET /brews?mode=brew&bean_id` list: one list serves the time
+    /// comparison and the temperature, read again after a minute, a brew or
+    /// another bag.
+    private var bagFetch: (credential: PullWebCredential, beanID: String, generation: Int, at: Date,
+                           list: [PullWebAPI.BrewTime])?
+    /// Heating the smart kettle was started from this screen: the
+    /// temperature stays as it is until the next brew is done.
+    private var heatStartedHere = false
 
     /// The bean and the credential of the brew being run.
     private var runBean: (id: String, name: String)?
@@ -353,6 +369,7 @@ final class BrewController {
     /// Heat or Switch off: only ever from a person's tap (and a confirmation).
     func powerKettle(on: Bool, credential: PullWebCredential?) {
         guard let credential, let kettle = smartKettle, screen == .ready else { return }
+        if on { heatStarted() }
         Task { await self.kettle.power(credential, id: kettle.id, on: on) }
     }
 
@@ -384,24 +401,169 @@ final class BrewController {
         if r != nil || dropped, !busy, defaultsFor != nil, setup.targets == appliedTargets { applyTargets() }
     }
 
-    /// Coffee, water and temperature from the recipe, else the brewer's own targets.
-    private func applyTargets() {
-        let recipe = recipes.first { $0.id == setup.recipeID }
-            .map { BrewTargets(doseDg: $0.doseDg, waterDg: $0.waterDg, waterTempC: $0.waterTempC) }
-        let next = BrewTargets.next(recipe: recipe, own: Self.ownTargets(brewerID: setup.brewerID))
+    /// Coffee and water from the recipe, else the brewer's own targets; the
+    /// temperature from the bag's brews as BrewTargets says. Once heating
+    /// was started from this screen the temperature stays, unless the person
+    /// picked a recipe (`byHand`).
+    private func applyTargets(byHand: Bool = false) {
+        var next = targetsNow()
+        if heatStartedHere, !byHand, setup.waterTempC != nil { next.waterTempC = setup.waterTempC }
         setup.targets = next
         appliedTargets = next
+    }
+
+    private func targetsNow() -> BrewTargets {
+        let recipe = recipes.first { $0.id == setup.recipeID }
+            .map { BrewTargets(doseDg: $0.doseDg, waterDg: $0.waterDg, waterTempC: $0.waterTempC) }
+        return BrewTargets.next(recipe: recipe, own: Self.ownTargets(brewerID: setup.brewerID),
+                                recipeID: setup.recipeID, method: setup.method, bag: bag())
+    }
+
+    /// The bag on screen and its brews: the server's last list (else what
+    /// this device kept from an earlier one), the outbox, the brew just
+    /// finished. Nil without a bag.
+    private func bag() -> BrewBag? {
+        guard let bagKey, let beanID = bagKey.beanID else { return nil }
+        let credential = bagKey.credential
+        let fetched = bagServer.flatMap { $0.credential == credential && $0.beanID == beanID ? $0 : nil }
+        let queued = outbox.queued(credential).filter { $0.beanId == beanID }.map(Self.tempSource)
+        let outbox = queued + (fetched?.outbox ?? []).filter { brew in !queued.contains { $0.id == brew.id } }
+        let finished = lastFinished?.credential == credential ? lastFinishedTemp : nil
+        let brews = BrewBag.merged(server: fetched?.brews, cached: Self.keptBag(credential, beanID: beanID),
+                                   outbox: outbox, finished: finished)
+        return BrewBag(beanID: beanID, brews: brews, known: Self.setTemperatures,
+                       legacy: BrewWater.remembered.map { ($0.measured, $0.set) })
+    }
+
+    /// The bag's list arrived: kept on the device, and the temperature set
+    /// again when nobody changed the targets since they were set, nothing
+    /// runs, and it's still the bag on screen.
+    private func bagListed(_ list: [PullWebAPI.BrewTime], credential: PullWebCredential, beanID: String,
+                           outboxThen: [OwnedBrew]) {
+        storeBag(list, credential: credential, beanID: beanID, outboxThen: outboxThen)
+        guard bagKey?.credential == credential, bagKey?.beanID == beanID, defaultsFor != nil,
+              let next = BrewTargets.refreshed(current: setup.targets, applied: appliedTargets, next: targetsNow(),
+                                               busy: busy, heatStarted: heatStartedHere) else { return }
+        setup.targets = next
+        appliedTargets = next
+    }
+
+    private func storeBag(_ list: [PullWebAPI.BrewTime], credential: PullWebCredential, beanID: String,
+                          outboxThen: [OwnedBrew]) {
+        let brews = list.map(Self.tempSource)
+        bagServer = (credential, beanID, brews, outboxThen.filter { $0.beanId == beanID }.map(Self.tempSource))
+        Self.keepBag(BrewBag.kept(brews), credential: credential, beanID: beanID)
+    }
+
+    /// The bag's brews (`GET /brews?mode=brew&bean_id`, every brewer), read
+    /// once for the temperature and the time comparison: again after a
+    /// minute, a finished brew or another bag. Nil when it fails.
+    private func bagList(_ credential: PullWebCredential, beanID: String) async -> [PullWebAPI.BrewTime]? {
+        if let bagFetch, bagFetch.credential == credential, bagFetch.beanID == beanID,
+           bagFetch.generation == comparisonGeneration, bagFetch.at.timeIntervalSinceNow > -60 {
+            return bagFetch.list
+        }
+        let generation = comparisonGeneration
+        guard let fresh = try? await PullWebAPI.brewTimes(credential, beanID: beanID, brewerID: nil, limit: 50)
+        else { return nil }
+        bagFetch = (credential, beanID, generation, .now, fresh)
+        return fresh
+    }
+
+    /// A task's value, or nil when it takes longer than `limit`.
+    private static func within<Value: Sendable>(_ limit: Duration, _ task: Task<Value?, Never>) async -> Value? {
+        await withTaskGroup(of: Value?.self) { group in
+            group.addTask { await task.value }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Heat was started from this screen (the hold, or Heat to …).
+    func heatStarted() { heatStartedHere = true }
+
+    private static func tempSource(_ brew: PullWebAPI.BrewTime) -> BrewTempSource {
+        BrewTempSource(id: brew.id, beanID: brew.bean?.id, recipeID: brew.recipe?.id, method: brew.method,
+                       at: brew.startedAt ?? brew.createdAt ?? 0, waterTempC: brew.waterTempC)
+    }
+
+    private static func tempSource(_ brew: OwnedBrew) -> BrewTempSource {
+        BrewTempSource(id: brew.id, beanID: brew.beanId, recipeID: brew.recipeId, method: brew.method,
+                       at: Double(brew.startedAt), waterTempC: brew.waterTempC)
+    }
+
+    private static let setTemperaturesKey = "brewWaterSetByBrew"
+    private static let keptBagsKey = "brewBagTemperatures"
+
+    /// What this device set for its brews that recorded the kettle's reading.
+    static var setTemperatures: BrewSetTemperatures {
+        get {
+            UserDefaults.standard.data(forKey: setTemperaturesKey)
+                .flatMap { try? JSONDecoder().decode(BrewSetTemperatures.self, from: $0) } ?? BrewSetTemperatures()
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: setTemperaturesKey) }
+    }
+
+    private struct KeptBag: Codable {
+        let at: Double
+        let brews: [BrewTempSource]
+    }
+
+    private static func keptBagKey(_ credential: PullWebCredential, beanID: String) -> String {
+        "\(credential.origin.absoluteString)|\(beanID)"
+    }
+
+    private static func keptBags() -> [String: KeptBag] {
+        UserDefaults.standard.data(forKey: keptBagsKey)
+            .flatMap { try? JSONDecoder().decode([String: KeptBag].self, from: $0) } ?? [:]
+    }
+
+    /// What an earlier list said about this bag, until the server answers.
+    private static func keptBag(_ credential: PullWebCredential, beanID: String) -> [BrewTempSource] {
+        keptBags()[keptBagKey(credential, beanID: beanID)]?.brews ?? []
+    }
+
+    /// The 16 bags last listed, each with only what the rules read.
+    private static func keepBag(_ brews: [BrewTempSource], credential: PullWebCredential, beanID: String) {
+        var bags = keptBags()
+        bags[keptBagKey(credential, beanID: beanID)] = KeptBag(at: Date.now.timeIntervalSince1970, brews: brews)
+        if bags.count > 16 {
+            for key in bags.sorted(by: { $0.value.at < $1.value.at }).prefix(bags.count - 16).map(\.key) {
+                bags[key] = nil
+            }
+        }
+        UserDefaults.standard.set(try? JSONEncoder().encode(bags), forKey: keptBagsKey)
     }
 
     /// The carry-over for the bag on screen (and the pinned brewer).
     func loadDefaults(_ credential: PullWebCredential, beanID: String?) async {
         let key = DefaultsKey(credential: credential, beanID: beanID, brewerID: pinnedBrewerID)
         guard key != defaultsFor, !busy else { return }
+        // The temperature follows this bag from now on (what's known of it at once).
+        bagKey = (credential, beanID)
+        // A bag this device knows nothing of yet: its list is asked for with
+        // the carry-over, so the temperature doesn't show the recipe's first
+        // and then jump (waited for at most 1.5 s).
+        let queuedThen = outbox.queued(credential)
+        let listing: Task<[PullWebAPI.BrewTime]?, Never>? = beanID.flatMap { id in
+            bagServer?.credential == credential && bagServer?.beanID == id ? nil
+                : Task { await self.bagList(credential, beanID: id) }
+        }
         // The targets never come from the server: show them now, not after
         // its reply (or its 15 s timeout while the hub can't be reached).
         if setup.waterDg == nil || setup.doseDg == nil { applyTargets() }
         do {
             let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
+            guard !busy, !Task.isCancelled else { return }
+            if let listing, let beanID, let list = await Self.within(.milliseconds(1500), listing),
+               !busy, !Task.isCancelled {
+                storeBag(list, credential: credential, beanID: beanID, outboxThen: queuedThen)
+            }
             guard !busy, !Task.isCancelled else { return }
             setup = BrewSetup(defaults)
             applyKettlePick(server: defaults.kettleId)
@@ -446,28 +608,27 @@ final class BrewController {
     }
 
     /// The last brew with this bag, brewer and recipe (`GET /brews?mode=brew&
-    /// bean_id&brewer_id`, the recipe matched here), with this device's
+    /// bean_id`, the brewer and recipe matched here), with this device's
     /// brews still waiting to go up: loaded before the brew, as a shot's
-    /// last time on the bag is, so the done screen has it at once.
+    /// last time on the bag is, so the done screen has it at once. The same
+    /// list (every brewer) gives the next brew's temperature (BrewBag).
     func loadPrevious(_ key: ComparisonKey) async {
         guard previous?.key != key else { return }
         guard let beanID = key.beanID else {
             previous = (key, nil)
             return
         }
-        var candidates: [BrewComparable] = []
-        do {
-            let list = try await PullWebAPI.brewTimes(key.credential, beanID: beanID, brewerID: key.brewerID, limit: 50)
-            candidates = list.compactMap { brew in
-                guard let duration = brew.durationDs else { return nil }
-                return BrewComparable(id: brew.id, beanID: brew.bean?.id, brewerID: brew.brewer?.id,
-                                      recipeID: brew.recipe?.id, at: brew.startedAt ?? brew.createdAt ?? 0,
-                                      durationDs: duration)
-            }
-        } catch {
-            if Task.isCancelled { return }
-        }
+        // Brews that go up while the list is read are in it, or still here.
+        let queuedThen = outbox.queued(key.credential)
+        let list = await bagList(key.credential, beanID: beanID)
         guard !Task.isCancelled else { return }
+        var candidates: [BrewComparable] = (list ?? []).compactMap { brew in
+            guard let duration = brew.durationDs else { return nil }
+            return BrewComparable(id: brew.id, beanID: brew.bean?.id, brewerID: brew.brewer?.id,
+                                  recipeID: brew.recipe?.id, at: brew.startedAt ?? brew.createdAt ?? 0,
+                                  durationDs: duration)
+        }
+        if let list { bagListed(list, credential: key.credential, beanID: beanID, outboxThen: queuedThen) }
         candidates += outbox.queued(key.credential).map(Self.comparable)
         if let lastFinished, lastFinished.credential == key.credential { candidates.append(lastFinished.comparable) }
         let found = BrewComparable.previous(candidates, beanID: beanID, brewerID: key.brewerID, recipeID: key.recipeID)
@@ -494,9 +655,9 @@ final class BrewController {
         guard !busy else { return }
         setup.recipeID = recipe?.id
         setup.recipeText = recipe?.text
-        // A recipe's own dose, water and temperature, as written; no recipe:
-        // the brewer's own targets.
-        applyTargets()
+        // A recipe's own dose and water, as written, and its temperature as
+        // the bag says; no recipe: the brewer's own targets.
+        applyTargets(byHand: true)
         // The recipe's temperature becomes the smart kettle's target.
         if let credential { sendKettleTarget(credential, after: .zero) }
     }
@@ -732,6 +893,7 @@ final class BrewController {
         finishedPreviousDs = runPreviousDs
         if let credential = runCredential {
             lastFinished = (credential, Self.comparable(brew))
+            lastFinishedTemp = Self.tempSource(brew)
         }
         comparisonGeneration += 1
         finishedScaleRestarted = run.scaleRestarted
@@ -751,7 +913,10 @@ final class BrewController {
     /// Throw away a brew the scale saw no pour for, back to ready.
     func discardUnpoured() {
         guard finishedUnpoured else { return }
-        if lastFinished?.comparable.id == finished?.id { lastFinished = nil }
+        if lastFinished?.comparable.id == finished?.id {
+            lastFinished = nil
+            lastFinishedTemp = nil
+        }
         finished = nil
         acknowledge()
     }
@@ -767,6 +932,8 @@ final class BrewController {
             storageFailed = false
             // A reading comes back in the carry-over: as what was set for it.
             BrewWater.remember(recorded: brew.waterTempC, set: runWaterSet)
+            // And in the bag's next brew, by this brew's id (BrewSetTemperatures).
+            Self.setTemperatures.remember(id: brew.id, recorded: brew.waterTempC, set: runWaterSet)
             Task { await outbox.flush(credential) }
         } catch {
             storageFailed = true
@@ -784,6 +951,7 @@ final class BrewController {
     func acknowledge() {
         guard screen == .done else { return }
         run = nil
+        heatStartedHere = false
         finished = nil
         finishedUnpoured = false
         finishedScaleRestarted = false
