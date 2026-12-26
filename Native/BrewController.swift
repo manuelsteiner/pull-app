@@ -185,9 +185,12 @@ final class BrewController {
     /// another bag.
     private var bagFetch: (credential: PullWebCredential, beanID: String, generation: Int, at: Date,
                            list: [PullWebAPI.BrewTime])?
-    /// Heating the smart kettle was started from this screen: the
-    /// temperature stays as it is until the next brew is done.
-    private var heatStartedHere = false
+    /// Heating the smart kettle was started from this screen: a late list
+    /// or a refresh for the same setup leaves the temperature as it is
+    /// (BrewHeatHold says until when).
+    private var heatHold = BrewHeatHold()
+    private var heatTimeout: Task<Void, Never>?
+    private var heatStartedHere: Bool { heatHold.holds(kettleID: smartKettle?.id) }
 
     /// The bean and the credential of the brew being run.
     private var runBean: (id: String, name: String)?
@@ -328,6 +331,8 @@ final class BrewController {
         defaults.set(kettle?.id ?? Self.noKettle, forKey: Self.kettlePickKey)
         defaults.set(serverKettleID ?? Self.noKettle, forKey: Self.kettleBaseKey)
         setup.kettleID = kettle?.id
+        // Another kettle: the one heated for the screen holds nothing now.
+        endHeat()
         // The temperature goes with it: a smart kettle takes what's set.
         if let credential { sendKettleTarget(credential, after: .zero) }
     }
@@ -369,8 +374,11 @@ final class BrewController {
     /// Heat or Switch off: only ever from a person's tap (and a confirmation).
     func powerKettle(on: Bool, credential: PullWebCredential?) {
         guard let credential, let kettle = smartKettle, screen == .ready else { return }
-        if on { heatStarted() }
-        Task { await self.kettle.power(credential, id: kettle.id, on: on) }
+        if on { heatStarted() } else { endHeat() }
+        Task {
+            let went = await self.kettle.power(credential, id: kettle.id, on: on)
+            if on, !went { heatFailed(kettleID: kettle.id) }
+        }
     }
 
     /// The person changed the temperature (or picked a recipe or kettle):
@@ -431,8 +439,7 @@ final class BrewController {
         let finished = lastFinished?.credential == credential ? lastFinishedTemp : nil
         let brews = BrewBag.merged(server: fetched?.brews, cached: Self.keptBag(credential, beanID: beanID),
                                    outbox: outbox, finished: finished)
-        return BrewBag(beanID: beanID, brews: brews, known: Self.setTemperatures,
-                       legacy: BrewWater.remembered.map { ($0.measured, $0.set) })
+        return BrewBag(beanID: beanID, brews: brews, known: Self.setTemperatures)
     }
 
     /// The bag's list arrived: kept on the device, and the temperature set
@@ -470,22 +477,40 @@ final class BrewController {
         return fresh
     }
 
-    /// A task's value, or nil when it takes longer than `limit`.
-    private static func within<Value: Sendable>(_ limit: Duration, _ task: Task<Value?, Never>) async -> Value? {
-        await withTaskGroup(of: Value?.self) { group in
-            group.addTask { await task.value }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+    /// Heat was started from this screen (the hold, or Heat to …). Still
+    /// off 15 s later: it didn't go.
+    func heatStarted() {
+        guard let id = smartKettle?.id else { return }
+        heatHold.started(kettleID: id)
+        heatTimeout?.cancel()
+        heatTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard let self, self.kettle.status(for: id)?.isOn != true else { return }
+            self.heatHold.timedOut(kettleID: id)
         }
     }
 
-    /// Heat was started from this screen (the hold, or Heat to …).
-    func heatStarted() { heatStartedHere = true }
+    /// The heat for this kettle was refused or couldn't be sent.
+    func heatFailed(kettleID: String) { heatHold.failed(kettleID: kettleID) }
+
+    /// A reading of the kettle on screen changed on or off: off after it was
+    /// on (switched off elsewhere, or its hold ran out) ends the heat.
+    func kettleReported(on: Bool?) { heatHold.reported(on: on, kettleID: smartKettle?.id) }
+
+    private func endHeat() {
+        heatTimeout?.cancel()
+        heatHold.end()
+    }
+
+    /// After a new bag or brewer while the kettle heated for the screen: the
+    /// temperature now on screen becomes the kettle's target (the person's
+    /// change, as a recipe pick), unless it already is, and holds again.
+    private func settleHeat(_ credential: PullWebCredential) {
+        guard heatHold.settle(kettleID: smartKettle?.id), let kettle = smartKettle,
+              let celsius = setup.waterTempC else { return }
+        if let target = self.kettle.status(for: kettle.id)?.shownTargetC, abs(target - celsius) < 0.05 { return }
+        sendKettleTarget(credential)
+    }
 
     private static func tempSource(_ brew: PullWebAPI.BrewTime) -> BrewTempSource {
         BrewTempSource(id: brew.id, beanID: brew.bean?.id, recipeID: brew.recipe?.id, method: brew.method,
@@ -543,9 +568,20 @@ final class BrewController {
     /// The carry-over for the bag on screen (and the pinned brewer).
     func loadDefaults(_ credential: PullWebCredential, beanID: String?) async {
         let key = DefaultsKey(credential: credential, beanID: beanID, brewerID: pinnedBrewerID)
-        guard key != defaultsFor, !busy else { return }
-        // The temperature follows this bag from now on (what's known of it at once).
-        bagKey = (credential, beanID)
+        guard !busy else { return }
+        // The temperature follows this bag from now on (what's known of it at
+        // once); another bag is the person's change, as another brewer is.
+        if bagKey?.credential != credential || bagKey?.beanID != beanID {
+            if bagKey != nil { heatHold.setupChanged() }
+            bagKey = (credential, beanID)
+            // Back to the bag whose carry-over is on screen (the other one's
+            // never came): its temperature again, unless changed by hand.
+            if key == defaultsFor, setup.targets == appliedTargets { applyTargets() }
+        }
+        guard key != defaultsFor else {
+            settleHeat(credential)
+            return
+        }
         // A bag this device knows nothing of yet: its list is asked for with
         // the carry-over, so the temperature doesn't show the recipe's first
         // and then jump (waited for at most 1.5 s).
@@ -560,9 +596,15 @@ final class BrewController {
         do {
             let defaults = try await PullWebAPI.brewDefaults(credential, beanID: beanID, brewerID: pinnedBrewerID)
             guard !busy, !Task.isCancelled else { return }
-            if let listing, let beanID, let list = await Self.within(.milliseconds(1500), listing),
-               !busy, !Task.isCancelled {
-                storeBag(list, credential: credential, beanID: beanID, outboxThen: queuedThen)
+            var late: Task<[PullWebAPI.BrewTime]?, Never>?
+            if let listing, let beanID {
+                if let list = await value(of: listing, within: .milliseconds(1500)) {
+                    if !busy, !Task.isCancelled {
+                        storeBag(list, credential: credential, beanID: beanID, outboxThen: queuedThen)
+                    }
+                } else {
+                    late = listing
+                }
             }
             guard !busy, !Task.isCancelled else { return }
             setup = BrewSetup(defaults)
@@ -571,9 +613,25 @@ final class BrewController {
             applyTargets()
             defaultsFor = key
             serverFailed = false
+            // Later than 1.5 s: the list still counts when it comes, as any
+            // list does (bagListed: not over a hand change, a brew or a heat),
+            // and a kettle heating for the screen takes the temperature then.
+            if let late, let beanID {
+                Task {
+                    if let list = await late.value {
+                        self.bagListed(list, credential: credential, beanID: beanID, outboxThen: queuedThen)
+                    }
+                    if self.bagKey?.credential == credential, self.bagKey?.beanID == beanID {
+                        self.settleHeat(credential)
+                    }
+                }
+            } else {
+                settleHeat(credential)
+            }
         } catch {
             if !Task.isCancelled { serverFailed = true }
             if setup.waterDg == nil || setup.doseDg == nil { applyTargets() }
+            if !Task.isCancelled { settleHeat(credential) }
         }
     }
 
@@ -642,6 +700,8 @@ final class BrewController {
 
     func pinBrewer(_ brewer: WebBrewer, credential: PullWebCredential?, beanID: String?) {
         guard !busy else { return }
+        // Another brewer is the person's change: the temperature is worked out again.
+        if brewer.id != setup.brewerID { heatHold.setupChanged() }
         pinnedBrewerID = brewer.id
         UserDefaults.standard.set(brewer.id, forKey: "brewPinnedBrewer")
         setup.brewerID = brewer.id
@@ -951,7 +1011,7 @@ final class BrewController {
     func acknowledge() {
         guard screen == .done else { return }
         run = nil
-        heatStartedHere = false
+        endHeat()
         finished = nil
         finishedUnpoured = false
         finishedScaleRestarted = false

@@ -239,6 +239,7 @@ struct BrewControls: View {
             // never longer than 10 s (still off: "hold to heat" again).
             .onChange(of: brew.kettle.status(for: brew.smartKettle?.id)?.isOn) { _, on in
                 if on == true { heatSentAt = nil }
+                brew.kettleReported(on: on)
             }
             .onChange(of: brew.smartKettle?.id) { _, _ in heatSentAt = nil }
             .task(id: heatSentAt) {
@@ -663,6 +664,7 @@ struct BrewControls: View {
         brew.heatStarted()
         Task {
             let went = await brew.kettle.power(credential, id: kettle.id, on: true)
+            if !went { brew.heatFailed(kettleID: kettle.id) }
             if !went, heatSentAt == sent { heatSentAt = nil }
         }
     }

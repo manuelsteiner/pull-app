@@ -306,7 +306,118 @@ struct CheckBrewCore {
         check(run.waterDg == 2519, "run: swirl water \(String(describing: run.waterDg))")
     }
 
-    static func main() {
+    static func heatHold() {
+        var hold = BrewHeatHold()
+        check(!hold.holds(kettleID: "k"), "hold: nothing before a heat")
+        hold.started(kettleID: "k")
+        check(hold.holds(kettleID: "k") && !hold.holds(kettleID: "other") && !hold.holds(kettleID: nil),
+              "hold: for the kettle heated, not another")
+        hold.reported(on: false, kettleID: "k")
+        check(hold.holds(kettleID: "k"), "hold: still off before it came on (the heat on its way)")
+        hold.reported(on: true, kettleID: "k")
+        hold.reported(on: false, kettleID: "other")
+        check(hold.holds(kettleID: "k"), "hold: another kettle's reading changes nothing")
+        hold.timedOut(kettleID: "k")
+        check(hold.holds(kettleID: "k"), "hold: no time-out once it came on")
+        hold.reported(on: false, kettleID: "k")
+        check(!hold.holds(kettleID: "k"), "hold: ends when it reads off after on (off elsewhere, hold ran out)")
+
+        hold.started(kettleID: "k")
+        hold.end()
+        check(!hold.holds(kettleID: "k"), "hold: ends when switched off here, another kettle, done")
+        hold.started(kettleID: "k")
+        hold.failed(kettleID: "other")
+        check(hold.holds(kettleID: "k"), "hold: another kettle's failure changes nothing")
+        hold.failed(kettleID: "k")
+        check(!hold.holds(kettleID: "k"), "hold: ends when the heat was refused")
+        hold.started(kettleID: "k")
+        hold.timedOut(kettleID: "k")
+        check(!hold.holds(kettleID: "k"), "hold: ends when it never came on")
+
+        // A new bag or brewer while it heats.
+        hold.started(kettleID: "k")
+        hold.reported(on: true, kettleID: "k")
+        hold.setupChanged()
+        check(!hold.holds(kettleID: "k"), "hold: a new bag or brewer: the temperature is worked out again")
+        hold.setupChanged()
+        check(hold.settle(kettleID: "k") && hold.holds(kettleID: "k"),
+              "hold: a second change before the first settled: the new temperature still goes to the kettle")
+        check(!hold.settle(kettleID: "k"), "hold: settles once")
+        hold.reported(on: false, kettleID: "k")
+        check(!hold.holds(kettleID: "k"), "hold: seen on before the change: off after it ends it")
+        hold.started(kettleID: "k")
+        hold.setupChanged()
+        check(!hold.settle(kettleID: "other") && !hold.holds(kettleID: "other") && !hold.holds(kettleID: "k"),
+              "hold: another kettle by then: nothing goes to it")
+        hold.started(kettleID: "k")
+        hold.setupChanged()
+        hold.reported(on: true, kettleID: "k")
+        hold.reported(on: false, kettleID: "k")
+        check(!hold.settle(kettleID: "k"), "hold: off while the change waits: nothing goes to the kettle")
+        hold.started(kettleID: "k")
+        hold.setupChanged()
+        hold.failed(kettleID: "k")
+        check(!hold.settle(kettleID: "k"), "hold: the heat refused while the change waits: nothing sent")
+        var idle = BrewHeatHold()
+        idle.setupChanged()
+        check(!idle.settle(kettleID: "k"), "hold: a change without a heat sends nothing")
+    }
+
+    /// `value(of:within:)`: the limit holds however long the task takes,
+    /// and the task goes on.
+    static func deadline() async {
+        let slow = Task<Int?, Never> {
+            try? await Task.sleep(for: .seconds(30))
+            return 1
+        }
+        var clock = ContinuousClock.now
+        let none = await value(of: slow, within: .milliseconds(200))
+        var took = ContinuousClock.now - clock
+        check(none == nil && took < .seconds(1), "limit: a 30 s task gives nil at 0.2 s (took \(took))")
+        check(!slow.isCancelled, "limit: the task goes on past it")
+        slow.cancel()
+
+        let later = Task<Int?, Never> {
+            try? await Task.sleep(for: .milliseconds(500))
+            return 7
+        }
+        let early = await value(of: later, within: .milliseconds(100))
+        check(early == nil, "limit: nil at the limit")
+        check(await later.value == 7, "limit: its value still comes afterwards")
+
+        let fast = Task<Int?, Never> {
+            try? await Task.sleep(for: .milliseconds(20))
+            return 3
+        }
+        clock = ContinuousClock.now
+        let quick = await value(of: fast, within: .seconds(10))
+        took = ContinuousClock.now - clock
+        check(quick == 3 && took < .seconds(2), "limit: a quick task's value at once (took \(took))")
+        check(await value(of: Task<Int?, Never> { nil }, within: .seconds(10)) == nil, "limit: a task's own nil")
+
+        let slow2 = Task<Int?, Never> {
+            try? await Task.sleep(for: .seconds(30))
+            return 1
+        }
+        clock = ContinuousClock.now
+        let waiter = Task { await value(of: slow2, within: .seconds(30)) }
+        try? await Task.sleep(for: .milliseconds(100))
+        waiter.cancel()
+        let cancelled = await waiter.value
+        took = ContinuousClock.now - clock
+        check(cancelled == nil && took < .seconds(2) && !slow2.isCancelled,
+              "limit: the caller cancelled: nil at once, the task goes on (took \(took))")
+        slow2.cancel()
+        // Many at once: each resumes once.
+        var results: [Int?] = []
+        for i in 0..<200 {
+            let t = Task<Int?, Never> { i % 2 == 0 ? i : nil }
+            results.append(await value(of: t, within: .milliseconds(i % 3 == 0 ? 0 : 50)))
+        }
+        check(results.count == 200, "limit: 200 quick waits, each resumed once")
+    }
+
+    static func main() async {
         scale()
         cues()
         formats()
@@ -316,7 +427,9 @@ struct CheckBrewCore {
         comparable()
         settledWater()
         bagTemperature()
-        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples, next brew, comparable brew, settled water, bag temperature)")
+        heatHold()
+        await deadline()
+        print("brew core: \(passed) checks pass (scale packets, timer, cues, scaling, armed start, samples, next brew, comparable brew, settled water, bag temperature, heat hold, limit)")
     }
 
     static func src(_ id: String, bean: String? = "A", recipe: String? = "r1", method: String? = "pourover",
@@ -384,10 +497,15 @@ struct CheckBrewCore {
         check(next(kettle) == 91.5, "another device's 91.6: rounded to half a degree")
         check(next([src("k1", at: 500, temp: 90)], known: known) == 90, "corrected on Pull Web to 90: that wins")
         check(next([src("k1", at: 500, temp: 90.3)], known: known) == 90.5, "a correction to 90.3: rounded")
-        // The old single pair still serves brews recorded before.
-        let legacy = BrewBag(beanID: "A", brews: [src("old", at: 1, temp: 92.7)], legacy: (92.7, 93))
-        check(legacy.temperature(recipeID: "r1", recipeTempC: 90, method: nil, own: nil) == 93,
-              "the remembered pair from before")
+        // Brews from before 26 Dec 2026 have no entry: the record, rounded.
+        // (The single pair kept then, say 92 read for 93 set, says nothing
+        // of which brew it was: a brew set to 92 that recorded 92 stays 92.)
+        let before = BrewBag(beanID: "A", brews: [src("old", at: 1, temp: 92)])
+        check(before.temperature(recipeID: "r1", recipeTempC: 90, method: nil, own: nil) == 92,
+              "a record from before without an entry: 92 stays 92")
+        check(BrewBag(beanID: "A", brews: [src("old", at: 1, temp: 92.7)])
+                .temperature(recipeID: "r1", recipeTempC: 90, method: nil, own: nil) == 92.5,
+              "a record from before without an entry: 92.7 rounded to 92.5")
         // Bounded.
         var many = BrewSetTemperatures()
         for i in 0..<150 { many.remember(id: "b\(i)", recorded: 91.6, set: 92) }

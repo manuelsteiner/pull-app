@@ -530,19 +530,30 @@ is built:
     (`brewBagTemperatures`, 16 bags), so the right number shows before the
     server answers, and offline. For a bag the device hasn't listed yet,
     the list is asked for with the carry-over and waited for up to 1.5 s,
-    so the temperature doesn't show the recipe's first and then jump.
+    so the temperature doesn't show the recipe's first and then jump; a
+    list that takes longer still counts when it comes (`value(of:within:)`
+    stops waiting at the limit, the request goes on).
   - Set versus measured: a brew with the smart kettle records its reading
     (91.6 for 92). The set value is kept per brew id
     (`brewWaterSetByBrew`, the newest 100) and used while the record still
     says 91.6, so a correction on Pull Web wins; other devices' readings
-    round to half a degree; the old single pair (`brewWaterMeasured`,
-    `brewWaterSet`) still serves brews from before.
+    round to half a degree, and so do this device's brews from before
+    (the old single pair, `brewWaterMeasured`/`brewWaterSet`, says nothing
+    of which brew it was; it still serves WebBrewViews). Pull Web keeps
+    the kettle's reading to 0.1 °C (the kettle reports 88.157149 C), so a
+    whole 92.0 on a smart-kettle brew is most likely the set value (no
+    reading in the last two minutes, or one outside 60–100).
   - A list that arrives later changes the targets only while nobody
-    changed them by hand and nothing is armed or running; once Heat was
-    started from the screen the temperature stays until the brew is done
-    (a recipe picked by hand still sets its own). Changing the bag, recipe
-    or brewer works it out again. Adding a brew by hand (WebBrewViews) is
-    unchanged.
+    changed them by hand and nothing is armed or running. Heat from the
+    screen holds the temperature against a late list or a refresh for the
+    same setup (`BrewHeatHold`) until the kettle is switched off here,
+    reads off after it was on, the heat didn't go (refused, or still off
+    after 15 s), another kettle is picked, or the brew is done. Another
+    bag or brewer while it heats works the temperature out again and sends
+    it to the kettle as its target (only if it differs), as a recipe pick
+    does. A kettle switched on elsewhere is never sent anything; "Heat to"
+    always names the kettle's own target. Adding a brew by hand
+    (WebBrewViews) is unchanged.
 - **The last comparable brew.** `/brews/defaults` has no time, so the
   ready screen reads `GET /brews?mode=brew&bean_id&brewer_id&limit=50`
   (`PullWebAPI.brewTimes`, on the watch too) whenever the bag, brewer or

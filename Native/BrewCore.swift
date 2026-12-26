@@ -144,6 +144,82 @@ struct BrewTargets: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Heating from the Brew screen
+
+/// Heating the smart kettle from the Brew screen holds the temperature
+/// there: a late list or a refresh for the same setup doesn't move it while
+/// the kettle heats to it. It ends when the kettle is switched off from the
+/// screen, reads off after it was seen on, the heat didn't go (refused, or
+/// still off after a while), another kettle is picked, or the brew is done.
+/// A new bag or brewer while it heats is the person's change: the targets
+/// are worked out again, the new temperature goes to the kettle as its
+/// target, and the hold is back (`settle`).
+struct BrewHeatHold: Equatable, Sendable {
+    struct Heat: Equatable, Sendable {
+        var kettleID: String
+        var seenOn = false
+    }
+
+    /// The kettle heating for the screen.
+    private(set) var heat: Heat?
+    /// The bag or brewer changed while it heated: waiting for the new targets.
+    private(set) var changed: Heat?
+
+    /// The temperature stays for this kettle.
+    func holds(kettleID: String?) -> Bool { heat != nil && heat?.kettleID == kettleID }
+
+    mutating func started(kettleID: String) {
+        heat = Heat(kettleID: kettleID)
+        changed = nil
+    }
+
+    /// Switched off here, the heat didn't go, another kettle, the brew done.
+    mutating func end() { self = BrewHeatHold() }
+
+    /// The heat for this kettle didn't go.
+    mutating func failed(kettleID: String) {
+        if heat?.kettleID == kettleID || changed?.kettleID == kettleID { end() }
+    }
+
+    /// Still off a while after Heat (it never came on).
+    mutating func timedOut(kettleID: String) {
+        if let heat, heat.kettleID == kettleID, !heat.seenOn { end() }
+        if let changed, changed.kettleID == kettleID, !changed.seenOn { end() }
+    }
+
+    /// A reading of the kettle on screen: on is noted, off after on ends it.
+    mutating func reported(on: Bool?, kettleID: String?) {
+        guard let on, let kettleID else { return }
+        for path in [\BrewHeatHold.heat, \BrewHeatHold.changed] {
+            guard var held = self[keyPath: path], held.kettleID == kettleID else { continue }
+            if on {
+                held.seenOn = true
+                self[keyPath: path] = held
+            } else if held.seenOn {
+                end()
+                return
+            }
+        }
+    }
+
+    /// A new bag or brewer: the targets are worked out again.
+    mutating func setupChanged() {
+        if let heat { changed = heat }
+        heat = nil
+    }
+
+    /// The new setup's targets are on screen (or its carry-over failed and
+    /// the screen keeps what it shows): true when that temperature goes to
+    /// the kettle, which heats for the screen again.
+    mutating func settle(kettleID: String?) -> Bool {
+        guard let changed else { return false }
+        self.changed = nil
+        guard changed.kettleID == kettleID else { return false }
+        heat = changed
+        return true
+    }
+}
+
 // MARK: - The temperature from the bag
 
 /// A past brew of a bag, as the next brew's temperature needs it: from the
@@ -196,22 +272,16 @@ struct BrewBag: Equatable, Sendable {
     let beanID: String
     var brews: [BrewTempSource]
     var known = BrewSetTemperatures()
-    /// The one reading-and-set pair kept before 26 Dec 2026
-    /// (`BrewWater.remembered`), for brews this device recorded then.
-    var legacy: (measured: Double, set: Double)?
-
-    static func == (a: BrewBag, b: BrewBag) -> Bool {
-        a.beanID == b.beanID && a.brews == b.brews && a.known == b.known
-            && a.legacy?.measured == b.legacy?.measured && a.legacy?.set == b.legacy?.set
-    }
 
     /// The temperature that was set for a past brew: this device's own set
     /// value while the record still says what it recorded, else the record
     /// rounded to half a degree (a reading never drifts into a target).
+    /// Brews from before 26 Dec 2026 have no entry and count as recorded:
+    /// the one pair kept then (`BrewWater.remembered`) says nothing about
+    /// which brew it was.
     func setTemperature(_ brew: BrewTempSource) -> Double? {
         guard let recorded = brew.waterTempC else { return nil }
         if let set = known.set(for: brew.id, recorded: recorded) { return set }
-        if let legacy, BrewSetTemperatures.same(legacy.measured, recorded) { return legacy.set }
         return (recorded * 2).rounded() / 2
     }
 
@@ -859,4 +929,63 @@ func newRecordID() -> String {
     let alphabet = Array("abcdefghijklmnopqrstuvwxyz0123456789")
     var generator = SystemRandomNumberGenerator()
     return String((0..<15).map { _ in alphabet[Int(generator.next(upperBound: UInt64(alphabet.count)))] })
+}
+
+// MARK: A limit on a wait
+
+/// A task's value when it comes within `limit`, else nil at the limit; the
+/// task itself carries on (its value can still be awaited). Nil at once when
+/// the caller is cancelled.
+func value<Value: Sendable>(of task: Task<Value?, Never>, within limit: Duration) async -> Value? {
+    let first = FirstValue<Value?>()
+    return await withTaskCancellationHandler {
+        await withCheckedContinuation { continuation in
+            first.wait(continuation)
+            let timer = Task {
+                try? await Task.sleep(for: limit)
+                first.give(nil)
+            }
+            Task {
+                let value = await task.value
+                timer.cancel()
+                first.give(value)
+            }
+        }
+    } onCancel: {
+        first.give(nil)
+    }
+}
+
+/// Resumes its continuation once, with whichever value comes first (one
+/// that comes before the continuation waits is kept for it).
+private final class FirstValue<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+    private var early: [Value] = []
+    private var given = false
+
+    func wait(_ continuation: CheckedContinuation<Value, Never>) {
+        lock.lock()
+        if let value = early.first {
+            lock.unlock()
+            continuation.resume(returning: value)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+    }
+
+    func give(_ value: Value) {
+        lock.lock()
+        guard !given else { lock.unlock(); return }
+        given = true
+        guard let continuation else {
+            early = [value]
+            lock.unlock()
+            return
+        }
+        self.continuation = nil
+        lock.unlock()
+        continuation.resume(returning: value)
+    }
 }
