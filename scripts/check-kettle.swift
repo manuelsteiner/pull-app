@@ -121,6 +121,29 @@ struct CheckKettle {
         precondition(k.isSmart && k.isDefault && k.typeLabel == "Fellow Stagg EKG Pro" && k.brews == 3)
         let plain = try decoder.decode(WebKettle.self, from: Data(#"{"id":"ppppppppppppppp","name":"Hario","kind":null,"kind_label":null,"smart":false,"address":"","note":"","default":false,"archived_at":null,"brews":0,"created_at":1}"#.utf8))
         precondition(!plain.isSmart && plain.typeLabel == "Plain kettle")
+        // Heat from the Brew screen heats to the screen's temperature.
+        do {
+            let off93 = try status(#"{"state":"off","temp_c":41,"target_c":93}"#)
+            func plan(_ screen: Double?, _ kettle: WebKettleStatus?) -> (Double?, Double?) {
+                let p = KettleText.heatTarget(screen: screen, kettle: kettle)
+                return (p.celsius, p.send)
+            }
+            precondition(plan(92, off93) == (92, 92), "kettle at 93, screen 92: heat to 92, sent first")
+            precondition(plan(92.5, off93) == (92.5, 92.5), "a half degree: 92.5 sent")
+            precondition(plan(93, off93) == (93, nil), "the kettle's already: nothing sent, Heat to 93")
+            let pending = try status(#"{"state":"off","temp_c":41,"target_c":92.2,"pending_target_c":92.5}"#)
+            precondition(plan(92.5, pending) == (92.5, nil), "92.5 already pending: nothing sent")
+            precondition(plan(92, pending) == (92, 92), "another pending: the screen's sent")
+            precondition(plan(nil, off93) == (93, nil), "no temperature on screen: the kettle's own")
+            precondition(plan(30, off93) == (93, nil) && plan(101, off93) == (93, nil),
+                         "outside 40–100: the kettle's own, nothing sent")
+            precondition(plan(.nan, off93) == (93, nil), "not a number: the kettle's own")
+            precondition(plan(92.3, off93) == (92.5, 92.5), "a temperature between half degrees: as a target")
+            precondition(plan(92, nil) == (92, 92), "no reading yet: the screen's, sent")
+            precondition(plan(nil, nil) == (nil, nil), "nothing known: plain Heat")
+            let blind = try status(#"{"state":"off"}"#)
+            precondition(plan(92, blind) == (92, 92), "a kettle without a target: the screen's, sent")
+        }
         print("check-kettle: ok")
     }
 }

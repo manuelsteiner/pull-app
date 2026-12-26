@@ -551,9 +551,19 @@ is built:
     after 15 s), another kettle is picked, or the brew is done. Another
     bag or brewer while it heats works the temperature out again and sends
     it to the kettle as its target (only if it differs), as a recipe pick
-    does. A kettle switched on elsewhere is never sent anything; "Heat to"
-    always names the kettle's own target. Adding a brew by hand
-    (WebBrewViews) is unchanged.
+    does. A kettle switched on elsewhere is never sent anything. Adding a
+    brew by hand (WebBrewViews) is unchanged.
+  - Heat from the Brew screen (the hold, the double tap, Heat to …) heats
+    to the temperature on screen (`KettleText.heatTarget`): sent as the
+    target first when the kettle has another (current or pending; Pull Web
+    keeps it pending while the kettle is off and steps the half degree in
+    once it heats), then on (`BrewKettle.heat`). A debounced target still
+    waiting is dropped, one on its way is waited for. A refused target
+    leaves the kettle off, as a refused heat does. A heat while another
+    bag's or brewer's carry-over is still loading sends that one's
+    temperature once it's on screen. "Heat to N°", its confirmation and
+    VoiceOver name the screen's temperature; without one, or outside
+    40–100, the kettle's own. The kettle page in Settings is unchanged.
 - **The last comparable brew.** `/brews/defaults` has no time, so the
   ready screen reads `GET /brews?mode=brew&bean_id&brewer_id&limit=50`
   (`PullWebAPI.brewTimes`, on the watch too) whenever the bag, brewer or

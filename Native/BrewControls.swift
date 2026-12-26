@@ -658,13 +658,11 @@ struct BrewControls: View {
     /// confirmation (a hold is deliberate), once, and never a brew after it:
     /// the start stays blocked until a reading takes over.
     private func heatNow() {
-        guard let credential, let kettle = brew.smartKettle, heatSentAt == nil else { return }
+        guard let credential, brew.smartKettle != nil, heatSentAt == nil else { return }
         let sent = Date.now
         heatSentAt = sent
-        brew.heatStarted()
         Task {
-            let went = await brew.kettle.power(credential, id: kettle.id, on: true)
-            if !went { brew.heatFailed(kettleID: kettle.id) }
+            let went = await brew.heatKettle(credential)
             if !went, heatSentAt == sent { heatSentAt = nil }
         }
     }

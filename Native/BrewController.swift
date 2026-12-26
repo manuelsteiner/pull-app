@@ -356,7 +356,13 @@ final class BrewController {
         }
     }
 
-    /// What a tap on the kettle offers: Heat to the target when it's off,
+    /// What Heat heats to: the temperature on screen (KettleText.heatTarget).
+    var heatTarget: Double? {
+        KettleText.heatTarget(screen: setup.waterTempC, kettle: kettle.status(for: smartKettle?.id)).celsius
+    }
+
+    /// What a tap on the kettle offers: Heat to the screen's temperature
+    /// (else the kettle's own target) when it's off,
     /// Switch off while it heats or holds; nothing offline, off the base,
     /// before a reading, or while a switch is on its way.
     var kettleAction: (title: String, on: Bool)? {
@@ -366,19 +372,35 @@ final class BrewController {
         case "offline", "lifted": return nil
         case "heating", "ready": return ("Switch off", false)
         default:
-            let target = status.shownTargetC ?? setup.waterTempC
-            return (target.map { "Heat to \(KettleText.degrees($0))" } ?? "Heat", true)
+            return (heatTarget.map { "Heat to \(KettleText.degrees($0))" } ?? "Heat", true)
         }
     }
 
     /// Heat or Switch off: only ever from a person's tap (and a confirmation).
     func powerKettle(on: Bool, credential: PullWebCredential?) {
         guard let credential, let kettle = smartKettle, screen == .ready else { return }
-        if on { heatStarted() } else { endHeat() }
-        Task {
-            let went = await self.kettle.power(credential, id: kettle.id, on: on)
-            if on, !went { heatFailed(kettleID: kettle.id) }
+        if on {
+            Task { await heatKettle(credential) }
+            return
         }
+        endHeat()
+        Task { await self.kettle.power(credential, id: kettle.id, on: false) }
+    }
+
+    /// Heat from this screen (the hold, the double tap, Heat to …): to the
+    /// temperature on screen, sent first when the kettle has another target.
+    /// False when it didn't go (the kettle's error says why).
+    @discardableResult
+    func heatKettle(_ credential: PullWebCredential) async -> Bool {
+        guard let kettle = smartKettle, screen == .ready, !busy else { return false }
+        let plan = KettleText.heatTarget(screen: setup.waterTempC, kettle: self.kettle.status(for: kettle.id))
+        heatStarted()
+        // Another bag's or brewer's carry-over still on its way: the
+        // temperature it brings goes to the kettle once it's on screen.
+        if setupLoading { heatHold.setupChanged() }
+        let went = await self.kettle.heat(credential, id: kettle.id, target: plan.send)
+        if !went { heatFailed(kettleID: kettle.id) }
+        return went
     }
 
     /// The person changed the temperature (or picked a recipe or kettle):
@@ -475,6 +497,12 @@ final class BrewController {
         else { return nil }
         bagFetch = (credential, beanID, generation, .now, fresh)
         return fresh
+    }
+
+    /// The bag or brewer on screen changed and its carry-over isn't applied yet.
+    private var setupLoading: Bool {
+        guard let bagKey else { return false }
+        return defaultsFor != DefaultsKey(credential: bagKey.credential, beanID: bagKey.beanID, brewerID: pinnedBrewerID)
     }
 
     /// Heat was started from this screen (the hold, or Heat to …). Still

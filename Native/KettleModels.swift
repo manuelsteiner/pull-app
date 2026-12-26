@@ -96,6 +96,18 @@ enum KettleText {
         (min(max(celsius, targetRange.lowerBound), targetRange.upperBound) * 2).rounded() / 2
     }
 
+    /// What Heat from the Brew screen heats to: the screen's temperature, as
+    /// a target (half degrees), when it's within `targetRange`; else the
+    /// kettle's own (pending, else current). `send` when the kettle has
+    /// another target, current or pending: it goes before the heat.
+    static func heatTarget(screen: Double?, kettle: WebKettleStatus?) -> (celsius: Double?, send: Double?) {
+        let own = kettle?.shownTargetC
+        guard let screen, screen.isFinite, targetRange.contains(screen) else { return (own, nil) }
+        let want = target(screen)
+        if let own, abs(own - want) < 0.05 { return (want, nil) }
+        return (want, want)
+    }
+
     /// "93°", "92.5°" (a target); the water in whole degrees.
     static func degrees(_ celsius: Double, half: Bool = true) -> String {
         let value = half ? (celsius * 2).rounded() / 2 : celsius.rounded()

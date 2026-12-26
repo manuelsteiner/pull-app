@@ -32,6 +32,8 @@ final class BrewKettle {
     /// The water last read on the base: the brew records it.
     private var measured: (id: String, celsius: Double, at: Date)?
     private var targetTask: Task<Void, Never>?
+    /// The debounced target is past its wait and on its way to the server.
+    private var targetSending = false
     private var expiry: Task<Void, Never>?
 
     /// The status for this kettle, nil before its first reading.
@@ -70,6 +72,7 @@ final class BrewKettle {
         error = nil
         targetTask?.cancel()
         targetTask = nil
+        targetSending = false
         settingTarget = false
     }
 
@@ -101,11 +104,18 @@ final class BrewKettle {
         guard id == kettleID || kettleID == nil else { return }
         follow(id)
         targetTask?.cancel()
+        targetSending = false
         settingTarget = true
         targetTask = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
-            guard let self else { return }
-            defer { if !Task.isCancelled { self.settingTarget = false } }
+            guard let self, !Task.isCancelled else { return }
+            self.targetSending = true
+            defer {
+                if !Task.isCancelled {
+                    self.settingTarget = false
+                    self.targetSending = false
+                }
+            }
             do {
                 let reading = try await PullWebAPI.setKettleTarget(credential, id: id, celsius: celsius)
                 guard !Task.isCancelled else { return }
@@ -115,6 +125,42 @@ final class BrewKettle {
                 guard !Task.isCancelled else { return }
                 self.error = PullWebError.message(error)
             }
+        }
+    }
+
+    /// Heat from the Brew screen, to `target` when it's another than the
+    /// kettle's: the target first (Pull Web keeps it pending while the
+    /// kettle is off and steps it in once it heats), then on; only ever from
+    /// a person's hold, double tap or tap. A target still waiting out its
+    /// debounce is dropped (this one is newer); one already on its way is
+    /// waited for, so it never lands after this one. False, and the kettle
+    /// left off, when the target or the heat is refused or can't be sent.
+    func heat(_ credential: PullWebCredential, id: String, target: Double?) async -> Bool {
+        guard !switching else { return false }
+        follow(id)
+        switching = true
+        switchingOn = true
+        defer { switching = false }
+        if let pending = targetTask {
+            if targetSending { await pending.value } else { pending.cancel() }
+            if targetTask == pending {
+                targetTask = nil
+                targetSending = false
+                settingTarget = false
+            }
+        }
+        do {
+            if let target {
+                let reading = try await PullWebAPI.setKettleTarget(credential, id: id, celsius: target)
+                apply(reading, id: id)
+            }
+            let reading = try await PullWebAPI.setKettlePower(credential, id: id, on: true)
+            error = nil
+            apply(reading, id: id)
+            return true
+        } catch {
+            self.error = PullWebError.message(error)
+            return false
         }
     }
 
