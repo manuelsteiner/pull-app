@@ -8,6 +8,14 @@ final class PullLiveActivity {
     private var lastUpdate = ContinuousClock.now
     private var update: Task<Void, Never>?
     private var checkedForOrphans = false
+    /// A brew's updates: one in flight, a step's alert never lost.
+    private var brewQueue = BrewActivityQueue<ActivityContent<PullActivityAttributes.ContentState>>()
+    /// Whether the watch app buzzes the step itself (it's running and gets
+    /// the mirror): then the step goes without the alert, so it buzzes once.
+    var watchBuzzesSteps: () -> Bool = { WatchPairingLink.shared.watchAppReachable }
+    /// The alert's sound: a short silent file. The phone's step sound stays
+    /// with Settings ("Sound for brew steps", BrewCueHaptic).
+    static let silentSound = "BrewStepSilence.caf"
 
     #if DEBUG
     var debugDescription: String {
@@ -47,6 +55,7 @@ final class PullLiveActivity {
     func end() {
         guard let activity else { return }
         self.activity = nil
+        brewQueue.reset()
         let update = self.update
         Task {
             await update?.value
@@ -62,20 +71,44 @@ final class PullLiveActivity {
               ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let attributes = PullActivityAttributes(startedAt: startedAt, targetGrams: waterTargetGrams ?? 0,
                                                 mode: "brew", brewer: brewer)
+        brewQueue.reset()
         activity = try? Activity.request(attributes: attributes,
                                          content: brewContent(weight: nil, step: step), pushType: nil)
         lastUpdate = .now
     }
 
-    /// At most every 2 s, or at once when the step changes (`force`).
-    func brewSample(weightDecigrams: Int?, step: String?, force: Bool = false) {
-        guard let activity, update == nil, force || lastUpdate.duration(to: .now) >= .seconds(2),
-              activity.activityState == .active || activity.activityState == .stale else { return }
-        lastUpdate = .now
+    /// At most every 2 s, or at once when the step changes or the scale is
+    /// lost (`force`). A forced update or a step's `alert` never drops: it
+    /// waits for the one in flight (BrewActivityQueue).
+    func brewSample(weightDecigrams: Int?, step: String?, force: Bool = false, alert: BrewStepAlert? = nil) {
+        guard let activity, activity.activityState == .active || activity.activityState == .stale else { return }
         let content = brewContent(weight: weightDecigrams, step: step)
+        guard let send = brewQueue.offer(content, alert: alert, force: force,
+                                         due: lastUpdate.duration(to: .now) >= .seconds(2)) else { return }
+        sendBrew(send, to: activity)
+    }
+
+    private func sendBrew(_ send: BrewActivityQueue<ActivityContent<PullActivityAttributes.ContentState>>.Send,
+                          to activity: Activity<PullActivityAttributes>) {
+        lastUpdate = .now
+        // Decided as it goes out: the watch app in front buzzes by itself.
+        let alert = send.alert.flatMap { watchBuzzesSteps() ? nil : $0 }.map {
+            AlertConfiguration(title: LocalizedStringResource(stringLiteral: $0.title),
+                               body: LocalizedStringResource(stringLiteral: $0.body),
+                               sound: .named(Self.silentSound))
+        }
+        let content = send.content
         update = Task { [weak self] in
-            await activity.update(content)
-            self?.update = nil
+            if let alert {
+                await activity.update(content, alertConfiguration: alert)
+            } else {
+                await activity.update(content)
+            }
+            guard let self else { return }
+            self.update = nil
+            // The brew may have ended meanwhile (end resets the queue).
+            guard self.activity?.id == activity.id, let next = self.brewQueue.finished() else { return }
+            self.sendBrew(next, to: activity)
         }
     }
 

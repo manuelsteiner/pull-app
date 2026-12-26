@@ -52,6 +52,21 @@ func pillFilled() { fillTap.impactOccurred() }
 | An armed brew gave up (no pour in two minutes, the scale went away) | Warning | `.failure` | Nothing was recorded |
 | The smart kettle stops heating and is ready (ready screen showing, wrist up) | The hub's `success.wav` (`PullCue.success`) | `.success` | The hold is back: as Pull's cue when the Micra is ready |
 
+**A step on the watch while a brew runs on the iPhone.** The watch app in
+front buzzes `.notification` itself through the mirror (BrewMirrorScreen).
+Otherwise the step's Live Activity update carries an alert
+(`Activity.update(_:alertConfiguration:)`, title the brew's method, "Pour
+over", body the step line, "Pour to 150 g"; Apple uses both on the watch
+only), so the watch buzzes with the Smart Stack card even when Pull isn't
+open there. Only for a step that buzzes on the phone (not 0:00), never for
+weight updates, the scale lost or back, the end, or shots. One alert per
+step: a step's update waits for the one in flight instead of being dropped
+(BrewActivityQueue, `check-brew-step-alerts`). When `WCSession.isReachable`
+says the watch app is running, the step goes without the alert so it buzzes
+once. The alert's sound is a 0.2 s silent file (`BrewStepSilence.caf`), so
+the iPhone's step sound stays with "Sound for brew steps"; the phone's
+haptic is unchanged. iPad: no Live Activity, no watch, nothing changes.
+
 The brew and shot done sounds on the iPhone and iPad are the hub's
 `success.wav`, played ambient so they follow the silent switch. This is
 the one exception to "no sound" for Brew, as it already was for shots

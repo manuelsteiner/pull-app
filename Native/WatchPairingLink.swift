@@ -48,6 +48,15 @@ final class WatchPairingLink: NSObject {
         context["pullTankReading"] = reading.flatMap { try? JSONEncoder().encode($0) }
         try? WCSession.default.updateApplicationContext(context)
     }
+    /// The watch app gets the brew mirror now, so it buzzes a step itself
+    /// (BrewMirrorScreen). `isReachable` on the iPhone: the watch's
+    /// extension is running and reachable, which is in front, or kept
+    /// running at a high priority in the background (Apple: "for example,
+    /// during a workout session"), not only in front and awake.
+    var watchAppReachable: Bool {
+        activated && hasWatchApp && WCSession.default.isReachable
+    }
+
     /// A brew running on this phone, for the watch (BrewMirror). A message
     /// while the watch app is reachable; the context too when `durable`
     /// (start, step, end), so a watch app opened later finds it.

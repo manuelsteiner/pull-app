@@ -69,6 +69,7 @@
 		200000000000000000000001 /* Exceptions for "Native" folder in "Pull Watch" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				BrewStepSilence.caf,
 				Pictures.xcassets,
 			);
 			target = 000000000000000000000009 /* Pull Watch */;

@@ -530,6 +530,15 @@ is built:
 - **Steps on the phone:** a Core Haptics pattern (three strong taps and a
   buzz); "Sound for brew steps" in Settings (off by default) adds
   `resolved.wav`.
+- **Steps on the watch without the app (26 Dec 2026).** Each step that
+  buzzes on the phone also sends its Live Activity update with an alert
+  (title the method, body the step), so the watch buzzes even when Pull
+  isn't open there; not while the watch app is reachable (it buzzes
+  itself), and with a silent sound file. A step's update now waits for the
+  one in flight instead of being dropped. See `design/haptics.md`. Still to
+  check on a wrist: the alert with the iPhone unlocked and Pull in front
+  (Apple's documentation doesn't say), and that the silent file stays
+  silent.
 - **The watch mirrors a phone brew** (`BrewMirror` over WatchConnectivity:
   `sendMessage` once a second while reachable, the application context at
   start, each step, scale loss and the end). The watch shows "ON IPHONE",

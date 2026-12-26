@@ -797,6 +797,12 @@ final class BrewController {
 
     var saveStatus: OwnedBrewOutbox.Status? { finished.flatMap { outbox.status(for: $0.id) } }
 
+    /// The running brew's name for a step's alert on the watch: its method
+    /// ("Pour over"), else "Brew" as the Live Activity's title.
+    private var brewTitle: String {
+        BrewMethod.label(runSetup.method ?? brewers.first { $0.id == runSetup.brewerID }?.method) ?? "Brew"
+    }
+
     /// "Bloom to 50 g" while a brew runs, for the Live Activity.
     private var stepLine: String? {
         currentCue.map(cueText)
@@ -820,10 +826,16 @@ final class BrewController {
         let cue = currentCue
         if cue != lastCue {
             // The first cue at 0:00 starts with the brew; the start already buzzed.
-            if let cue, lastCue != nil || cues[cue].atS > 0 { BrewHaptics.play(.cue) }
+            let buzzes = cue.map { lastCue != nil || cues[$0].atS > 0 } ?? false
+            if buzzes { BrewHaptics.play(.cue) }
             lastCue = cue
             #if os(iOS)
-            liveActivity?.brewSample(weightDecigrams: run.weightDg, step: stepLine, force: true)
+            // The same step buzzes on the watch through the Live Activity, even
+            // when Pull isn't open there; the 0:00 step came with the start.
+            let alert = buzzes ? cue.flatMap { cue in
+                stepLine.map { BrewStepAlert(step: cue, title: brewTitle, body: $0) }
+            } : nil
+            liveActivity?.brewSample(weightDecigrams: run.weightDg, step: stepLine, force: true, alert: alert)
             publishMirror(durable: true)
             #endif
         }
