@@ -615,15 +615,16 @@ struct WebShotList: View {
                     Section {
                         ForEach(day.shots) { shot in
                             shotLink(shot)
-                                // Swipe right: compare (shots). Swipe left: delete, edit.
-                                .swipeActions(edge: .leading) { if !shot.isBrew { compareAction(shot, swipe: true) } }
+                                // Swipe right: compare (a shot with shots, a brew with brews).
+                                // Swipe left: delete, edit.
+                                .swipeActions(edge: .leading) { compareAction(shot, swipe: true) }
                                 .swipeActions(edge: .trailing) {
                                     deleteAction(shot, swipe: true)
                                     editAction(shot, swipe: true)
                                 }
                                 // Long press: the same actions with plain icons.
                                 .contextMenu {
-                                    if !shot.isBrew { compareAction(shot) }
+                                    compareAction(shot)
                                     editAction(shot)
                                     deleteAction(shot)
                                 }
@@ -674,7 +675,13 @@ struct WebShotList: View {
             }
         }
         .navigationDestination(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
-            if let comparing { WebComparePage(library: library, original: comparing) }
+            if let comparing {
+                if comparing.isBrew {
+                    WebBrewComparePage(library: library, original: comparing)
+                } else {
+                    WebComparePage(library: library, original: comparing)
+                }
+            }
         }
     }
 
@@ -694,7 +701,7 @@ struct WebShotList: View {
 
     private func compareAction(_ shot: WebShot, swipe: Bool = false) -> some View {
         Button { comparing = shot } label: { Label("Compare", systemImage: "chart.xyaxis.line") }
-            .tint(swipe ? Palette.crema : nil)
+            .tint(swipe ? (shot.isBrew ? Palette.straw : Palette.crema) : nil)
     }
 
     /// All · Espresso · Filter: one list, read again from `/brews?mode=`.

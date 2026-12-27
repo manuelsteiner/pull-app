@@ -237,7 +237,7 @@ private struct AlignedShot: Identifiable {
     }
 }
 
-private struct LineSwatch: View {
+struct LineSwatch: View {
     let other: Bool
     var body: some View {
         Path { path in
@@ -256,97 +256,11 @@ private struct ComparisonMetrics: View {
     let first: ComparedShot
     let second: ComparedShot
 
-    private struct Row: Identifiable {
-        let label: String
-        let this: String
-        let other: String
-        let change: String
-        var id: String { label }
-    }
-
-    private struct Setup: Identifiable {
-        let label: String
-        let this: [String]
-        let other: [String]
-        var id: String { label }
-    }
+    private typealias Row = CompareRow
+    private typealias Setup = CompareSetup
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            GroupBox("Shot numbers") {
-                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
-                    GridRow {
-                        Text("").gridColumnAlignment(.leading)
-                        header("This", other: false)
-                        header("Other", other: true)
-                        Text("Change")
-                    }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Palette.muted)
-                    .padding(.bottom, 8)
-                    ForEach(rows) { row in
-                        Divider().overlay(Palette.divider).gridCellUnsizedAxes(.horizontal)
-                        GridRow {
-                            Text(row.label).foregroundStyle(Palette.muted).gridColumnAlignment(.leading)
-                            Text(row.this)
-                            Text(row.other)
-                            Text(row.change).foregroundStyle(Palette.muted)
-                        }
-                        .padding(.vertical, 9)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(row.label)
-                        .accessibilityValue("This shot \(row.this), other shot \(row.other)\(row.change.isEmpty ? "" : ", change \(row.change)")")
-                    }
-                }
-                .font(.subheadline.monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.top, 6)
-            }
-            .groupBoxStyle(PullCardStyle())
-            if !setup.isEmpty {
-                PullSection("Setup") {
-                    ForEach(setup) { item in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(item.label).foregroundStyle(Palette.muted)
-                            if item.this == item.other {
-                                HStack(alignment: .firstTextBaseline) {
-                                    steps(item.this)
-                                    Spacer()
-                                    Text("same").font(.footnote).foregroundStyle(Palette.muted)
-                                }
-                            } else {
-                                side(item.this, other: false)
-                                side(item.other, other: true)
-                            }
-                        }
-                        .padding(.vertical, 10)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
-        }
-    }
-
-    private func header(_ title: String, other: Bool) -> some View {
-        HStack(spacing: 6) {
-            LineSwatch(other: other)
-            Text(title)
-        }
-    }
-
-    private func side(_ values: [String], other: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            LineSwatch(other: other)
-            steps(values)
-        }
-    }
-
-    private func steps(_ values: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            if values.isEmpty { Text("–") }
-            ForEach(Array(values.enumerated()), id: \.offset) { _, value in Text(value) }
-        }
+        CompareTable(title: "Shot numbers", noun: "shot", rows: rows, setup: setup)
     }
 
     private var rows: [Row] {
@@ -415,6 +329,94 @@ private struct ComparisonMetrics: View {
 
     private func preBrew(_ shot: WebShot) -> String? {
         shot.preBrew.map { "\(shotTime($0.in)) + \(shotTime($0.out)) s" }
+    }
+}
+
+/// The compare table (shots and brews): the numbers with the change from
+/// this one to the other, then the setup in words ("same" when equal).
+struct CompareTable: View {
+    let title: String
+    /// "shot" or "brew", for VoiceOver.
+    let noun: String
+    let rows: [CompareRow]
+    let setup: [CompareSetup]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            GroupBox(title) {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
+                    GridRow {
+                        Text("").gridColumnAlignment(.leading)
+                        header("This", other: false)
+                        header("Other", other: true)
+                        Text("Change")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.bottom, 8)
+                    ForEach(rows) { row in
+                        Divider().overlay(Palette.divider).gridCellUnsizedAxes(.horizontal)
+                        GridRow {
+                            Text(row.label).foregroundStyle(Palette.muted).gridColumnAlignment(.leading)
+                            Text(row.this)
+                            Text(row.other)
+                            Text(row.change).foregroundStyle(Palette.muted)
+                        }
+                        .padding(.vertical, 9)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(row.label)
+                        .accessibilityValue("This \(noun) \(row.this), other \(noun) \(row.other)\(row.change.isEmpty ? "" : ", change \(row.change)")")
+                    }
+                }
+                .font(.subheadline.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 6)
+            }
+            .groupBoxStyle(PullCardStyle())
+            if !setup.isEmpty {
+                PullSection("Setup") {
+                    ForEach(setup) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.label).foregroundStyle(Palette.muted)
+                            if item.this == item.other {
+                                HStack(alignment: .firstTextBaseline) {
+                                    steps(item.this)
+                                    Spacer()
+                                    Text("same").font(.footnote).foregroundStyle(Palette.muted)
+                                }
+                            } else {
+                                side(item.this, other: false)
+                                side(item.other, other: true)
+                            }
+                        }
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private func header(_ title: String, other: Bool) -> some View {
+        HStack(spacing: 6) {
+            LineSwatch(other: other)
+            Text(title)
+        }
+    }
+
+    private func side(_ values: [String], other: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            LineSwatch(other: other)
+            steps(values)
+        }
+    }
+
+    private func steps(_ values: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if values.isEmpty { Text("–") }
+            ForEach(Array(values.enumerated()), id: \.offset) { _, value in Text(value) }
+        }
     }
 }
 

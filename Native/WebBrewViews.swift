@@ -125,6 +125,15 @@ struct WebBrewDetail: View {
         .toolbar {
             if let brew, library.credential != nil {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    NavigationLink {
+                        WebBrewComparePage(library: library, original: brew)
+                    } label: {
+                        Label("Compare", systemImage: "chart.xyaxis.line")
+                            .labelStyle(.iconOnly)
+                    }
+                    .help("Compare brews")
+                    .accessibilityIdentifier("brew-compare")
+                    .disabled(library.changingShot)
                     Button("Edit", systemImage: "pencil") {
                         editing = EditPresentation(brew: brew, session: library.sessionID)
                     }

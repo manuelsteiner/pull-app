@@ -613,6 +613,22 @@ is built:
   that test. Still to check by hand: the reset before tare on the real
   scale, the power-cycle offset, the Live Activity on the Lock Screen and
   in Always On, and the watch mirror.
+- **Compare for filter brews (27 Dec 2026, iPhone and iPad; the watch has
+  no Compare).** As Pull Web's, built at the same time: the Compare button
+  on a brew's page and swipe right / long press on filter rows in Brews.
+  A brew compares only with filter brews: the one before it of the same
+  bean, else of any bean (`GET /brews?mode=brew&before=<when>:<id>`), else
+  the picker (same bean first, the brewer and m:ss on each row; its search
+  finds brewers too). Water poured and Pour rate from the start, no pour
+  zones (two sets overlap), the Stop and the taps in straw. The pour rate
+  leaves the lifts out as gaps (`BrewCompare.withoutLifts`: runs by
+  direction, a run with a value above the brew's own peak pour rate or
+  below −1 g/s dropped; the line breaks over 1 s; the readout shows no
+  rate in a gap); the water poured keeps them. The numbers (`BrewCompare
+  .rows`, `scripts/check-brew-compare.swift`) are rounded as shown before
+  the difference (times to whole seconds, so a list row's 3:15 for 195.5 s
+  is 3:16 here). A brew without a curve (404) still shows its numbers.
+  Shots: the table is shared (`CompareTable`), otherwise unchanged.
 
 ## Settings and controls (16 Dec 2026)
 

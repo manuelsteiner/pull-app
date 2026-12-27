@@ -37,6 +37,8 @@ struct PullCurvePlot: View {
     var bands: [ClosedRange<Double>] = []
     /// The time axis labels: seconds for shots, m:ss for brews.
     var timeLabel: ((Double) -> String)? = nil
+    /// "shot" or "brew", for VoiceOver.
+    var subject = "shot"
     @Environment(\.pullAccent) private var accent
 
     private static let rowHeight: CGFloat = 15
@@ -165,7 +167,7 @@ struct PullCurvePlot: View {
             }
             .frame(height: height)
             .accessibilityElement()
-            .accessibilityLabel("\(title) over the shot, in \(unit)")
+            .accessibilityLabel("\(title) over the \(subject), in \(unit)")
             .accessibilityValue(summary)
         }
     }
