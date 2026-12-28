@@ -680,6 +680,121 @@ is built:
 - **Brew tab.** Outline dripper when not selected, filled
   (`BrewTabMarkFill`) when selected, like the drop.
 
+## DiFluid refractometers and the Omni (researched 21 Dec 2026)
+
+No device bought yet. If one comes: the RS Extract first (newer, reads hot
+samples), else the R2 Extract; the Omni only as a separate grind and roast
+feature. Pull has no TDS anywhere today, so step zero is TDS on shots and
+brews in pull-web with manual entry, EY derived (TDS × yield ÷ dose).
+
+- **The radio.** Same pattern as the scale and the Micra: the refractometer
+  takes the single slot (`PullBluetoothVisit`), connects after a shot or
+  brew, reads, lets go. No pairing or bonding on any of the three.
+- **R2 Extract (documented).** DiFluid's `protocolR2.md` (firmware ≥ V212):
+  service `00FF`, characteristic `AA01`, write with response, frames
+  `DF DF func cmd len data… sum` (sum = low byte of everything before it).
+  `DF DF 03 00 00 C1` is a single test: status 11, about 3 s, status 0,
+  package 1 (prism and sample temperature ×10), package 2 (TDS ×100
+  signed, refractive index ×100000), big-endian. An average test takes a
+  count 1–10. Auto Test (setting `01 01`) measures when a sample goes in and
+  pushes the result to whoever is connected; the button does too, so a
+  reading can arrive without touching the phone. No server step needed
+  any more. Checked on a real V230 unit by difluid-korea's guide:
+  - one notification can carry two frames (needs a splitter);
+  - the R2 stops advertising while connected, so the DiFluid app and Pull
+    can't both hold it;
+  - results already sent are not re-sent after a reconnect.
+  - **Do not subscribe to `FF01`** (the encrypted channel beside `AA01`):
+    Decenza found that once its notifications are on, the R2 reports only
+    there and nothing on `AA01`.
+  Beanconqueror has had an R2 driver for a while (GPL-3.0,
+  `src/classes/devices/difluidR2Refractometer.ts`).
+- **RS Extract (reverse engineered, nothing official).** Decenza merged a
+  working driver on 29 Nov 2026 (PR #2267, GPL-3.0); its design doc
+  (`openspec/changes/archive/2026-11-29-add-difluid-rs-refractometer/design.md`)
+  has the protocol, recovered from DiFluid's CoffeeOS Android app and
+  checked against a capture:
+  - service `00FA`, characteristic `FF01` (write with response + notify);
+  - AES-128-CBC with one fixed key and IV from the app, the same for every
+    RS; no key exchange, no account, no network;
+  - plaintext `addr func reg(LE16) len(LE16) payload CRC16-MODBUS(LE)`,
+    zero-padded to 16 bytes (always at least one byte); wire
+    `DA DA esc(ciphertext ‖ level) sum 0A 0A`, `FA` before every
+    `FA`/`DA`/`0A` inside, the checksum usually sent unescaped (app quirk);
+  - commands: device info 5/2 (ready only once this reply decrypts and
+    verifies), single measure 3/18 (30-byte LE result: `brix` f32 is the
+    TDS the screen shows, plus temperature and error flags), battery 3/15,
+    auto-off 3/24 (the RS has no power-off command; 1 = 3 min);
+  - the device's button reading arrives the same way.
+  Verified on one RS, firmware V003-018; TDS matched the screen only on
+  water so far; the error-flag bits are a guess. Risk: a CoffeeOS
+  firmware update could change the key (the device-info check then fails
+  cleanly). Write our own Swift from the description, don't copy GPL
+  code; AES-CBC is in CommonCrypto. Before relying on it, ask DiFluid for
+  RS docs (SDK README: ethan.zhou@digitizefluid.com, their Discord).
+- **Omni (documented, firmware ≥ V016).** `protocolOmni.md`: service
+  `00E0`, characteristic `AA01`, the same `DF DF` frames. Results are packed
+  C structs of floats: roast colour (bean or ground, Agtron average, 7-bin
+  histogram, variance) and particle size (D50, 9-bin distribution with its
+  10 edges, variance, particle count). Raw particle data is on DiFluid's
+  "update plan". The SDK still lists the Omni as work in progress; no
+  third-party implementation found.
+- **Data model sketch (pull-web).** Shots and brews: `tds_cpct` (hundredths
+  of a percent, integer like the other measured values, null = not
+  measured), optional sample temperature, and a source (typed, R2, RS). EY
+  is derived, never stored. Omni: a measurement table (grinder, grind
+  text, bag, D50 µm, the distribution as JSON, particle count) and roast
+  colour on the bag (whole and ground Agtron).
+
+### What the data would unlock
+
+Refractometer:
+- **EY on every shot and brew**, exact because yield already comes from
+  the scale. Shown on the done screen, shot page and compare page.
+- **Brew control chart** per bag and method: TDS against EY, ratio lines,
+  a target box, dots coloured by rating. The dial-in picture of a bag.
+- **Your own sweet spot**: ratings against EY across all bags, by method
+  and roast. "Your 4–5 drop shots sit at 19.5–21 %."
+- **Resting with numbers**: EY by days off roast within a bag and across a
+  roaster's bags; feeds the resting windows with measured extraction.
+- **Repeatability**: the spread of EY across shots with the same settings.
+  A new basket, WDT tool or prep change shows up as a tighter spread.
+- **Curve against extraction**: shot time, flow and curve shape at a given
+  EY; a low EY at a normal time hints at channeling.
+- **Recipes**: one filter recipe across bags, water temperature against
+  EY; strength targets for pour-over (about 1.30–1.45 % TDS).
+- **Grinders and machines**: the same bag on two grinders at the same
+  ratio; Micra boiler temperature against EY.
+- **MCP**: TDS and EY in the shot data an assistant reads.
+
+Omni:
+- **µm per click or turn**: measure D50 at a few settings on each grinder
+  and fit a curve, so every grind text gets a particle size. Settings
+  compare across grinders ("14 on one ≈ 2.5 on the other"), and switching
+  grinders can start from the same µm.
+- **Drift and wear**: the same setting measured over months shows burr
+  seasoning, wear and a zero that moved after cleaning.
+- **Distribution shape**: fines and bimodality per grinder and burr set.
+- **Roast colour on the bag**: Agtron of whole beans and grounds, against
+  the roaster's stated roast; the gap between them hints at development.
+  Roaster consistency across bags of the same coffee.
+
+Both:
+- **EY per click**: with µm per click and EY per shot, the extraction change
+  one click makes on this bag. Dial-in in one step instead of three.
+- **Starting point for a new bag**: roast colour, days off roast and the
+  grinder's µm curve predict a first grind for a target EY or time.
+- **Grinders at the same D50**: different EY at the same median size shows
+  what the distribution does.
+- **Roast colour against extraction** across every bag: darker roasts
+  extract more easily; where your preferences sit by roast colour.
+
+Sources: DiFluid `difluid-sdk-demo` (`docs/protocolR2.md`,
+`docs/protocolOmni.md`, README); Kulitorum/Decenza PR #2267 and its design
+doc; difluid-korea/difluid-ble-guide `r2/protocol.md`;
+graphefruit/Beanconqueror; Daily Coffee News, 26 Oct 2026 (RS Extract,
+$639); Sprudge on the Omni (about $899 at launch).
+
 ## Left out on purpose
 
 - **Timing without the ShotStopper and scale.** The phone has no reed switch;
