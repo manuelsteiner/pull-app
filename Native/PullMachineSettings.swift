@@ -25,7 +25,7 @@ struct PullMachinesSettings: View {
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: !loaded)
             if loaded {
                 Section {
                     if active.isEmpty { Text("No machines yet.").foregroundStyle(Palette.muted) }
@@ -111,6 +111,8 @@ struct PullMachineEditor: View {
     @State private var pictures: GearPictureList?
     @State private var choosingPicture = false
     @State private var confirmingDelete = false
+    /// The button whose request runs ("save", "archive", "delete").
+    @State private var running: String?
     /// The server refused the delete (shots use it): offer Archive.
     @State private var offeringArchive: String?
 
@@ -154,7 +156,10 @@ struct PullMachineEditor: View {
                     if machine.isArchived { LabeledContent("Status", value: "Archived") }
                 }
                 Section {
-                    Button("Save", systemImage: "checkmark", action: save).disabled(!valid || fields.isEmpty)
+                    Button(action: save) {
+                        PullBusyLabel(busy: running == "save") { Label("Save", systemImage: "checkmark") }
+                    }
+                    .disabled(!valid || fields.isEmpty)
                 }
                 Section {
                     NavigationLink {
@@ -167,12 +172,18 @@ struct PullMachineEditor: View {
                     Text("La Marzocco cloud controls, local Bluetooth, care history and cleaning.")
                 }
                 Section {
-                    Button(machine.isArchived ? "Unarchive" : "Archive",
-                           systemImage: machine.isArchived ? "arrow.up.bin" : "archivebox") {
+                    Button {
                         setArchived(!machine.isArchived)
+                    } label: {
+                        PullBusyLabel(busy: running == "archive") {
+                            Label(machine.isArchived ? "Unarchive" : "Archive",
+                                  systemImage: machine.isArchived ? "arrow.up.bin" : "archivebox")
+                        }
                     }
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
-                        .disabled((machine.shots ?? 0) > 0)
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        PullBusyLabel(busy: running == "delete") { Label("Delete", systemImage: "trash") }
+                    }
+                    .disabled((machine.shots ?? 0) > 0)
                 } footer: {
                     if let shots = machine.shots, shots > 0 {
                         Text("Used in \(shotCount(shots)), so it can’t be deleted. Archive it to stop offering it for new shots; its shots keep it.")
@@ -196,7 +207,11 @@ struct PullMachineEditor: View {
             if original == nil {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(operation.busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: save).disabled(!valid || operation.busy)
+                    if operation.busy {
+                        ProgressView()
+                    } else {
+                        Button("Add", action: save).disabled(!valid)
+                    }
                 }
             }
         }
@@ -239,16 +254,18 @@ struct PullMachineEditor: View {
         return fields
     }
 
-    private func save() { send(fields, notice: "Machine saved.") }
+    private func save() { send(fields, notice: "Machine saved.", action: "save") }
 
     private func setArchived(_ archived: Bool) {
-        send(["archived": archived], notice: archived ? "Machine archived." : "Machine unarchived.")
+        send(["archived": archived], notice: archived ? "Machine archived." : "Machine unarchived.", action: "archive")
     }
 
-    private func send(_ fields: [String: Any], notice: String) {
-        guard !fields.isEmpty else { return }
+    private func send(_ fields: [String: Any], notice: String, action: String) {
+        guard !fields.isEmpty, !operation.busy else { return }
         let id = machine?.id
         Task {
+            running = action
+            defer { running = nil }
             await operation.run(library, session: session, notice: id == nil ? nil : notice) { credential in
                 let saved: WebMachine = try await PullWebAPI.saveGear(credential, resource: "machines", id: id, fields: fields)
                 if let id, saved.id != id { throw PullWebError.invalidResponse }
@@ -267,8 +284,10 @@ struct PullMachineEditor: View {
     }
 
     private func delete() {
-        guard let machine else { return }
+        guard let machine, !operation.busy else { return }
         Task {
+            running = "delete"
+            defer { running = nil }
             var refused: String?
             await operation.run(library, session: session) { credential in
                 do {
@@ -293,6 +312,7 @@ struct PullMachineEditor: View {
 
 struct PullMachineSettings: View {
     @Environment(ShotStopperObserver.self) private var observer
+    @Environment(\.scenePhase) private var scenePhase
     let library: PullWebLibrary
     let session: UUID
     @State var machine: WebMachine
@@ -302,10 +322,37 @@ struct PullMachineSettings: View {
     @State private var now = Date.now
     @State private var operation = WebSettingsOperation()
     @State private var confirmation: Command?
-    @State private var numberEdit: NumberEdit?
     @State private var scheduling = false
-    /// The control whose command is on its way (Command.key).
-    @State private var sending: String?
+    /// Changes on their way to the machine, one at a time, in order.
+    @State private var edits = MachineEdits<Change>()
+    /// Ripens the number being tapped, 0.8 s after the last tap.
+    @State private var timer: Task<Void, Never>?
+    /// Sends what is due, one job after the other.
+    @State private var pump: Task<Void, Never>?
+    /// Read again (initial read, button, pull to refresh) is on its way.
+    @State private var reading = false
+    /// What the status rows said when a read or command started: they keep
+    /// it until the result is in.
+    @State private var held: Shown?
+
+    private struct Shown {
+        let connection: String
+        let live: Bool
+    }
+
+    /// A change other than a number row: a switch, picker, confirmed
+    /// command, or the pre-extraction mode.
+    fileprivate enum Change {
+        case command(Command)
+        case pre([String: Any], key: String)
+
+        var key: String {
+            switch self {
+            case let .command(command): command.key
+            case let .pre(_, key): key
+            }
+        }
+    }
 
     fileprivate struct Command {
         let title: String
@@ -316,16 +363,6 @@ struct PullMachineSettings: View {
         var notice = "Machine confirmed the change."
         /// Which control waits for this command, for its progress line.
         var key = ""
-    }
-
-    private struct NumberEdit: Identifiable {
-        let title: String
-        let value: Double
-        let range: ClosedRange<Double>
-        let step: Double
-        let unit: String
-        let commit: (Double) -> Void
-        var id: String { title }
     }
 
     /// The confirmation for one control, attached to that control so where
@@ -351,6 +388,10 @@ struct PullMachineSettings: View {
     private var canChange: Bool {
         !observer.controlExecution && canUseReadback && cloud?.isCurrent(at: now) == true && !operation.busy
     }
+
+    /// For the status rows only: while a read or command runs they say
+    /// what they said before (controls stay disabled through `canChange`).
+    private var shownLive: Bool { held?.live ?? canChange }
 
     var body: some View {
         PullForm {
@@ -394,13 +435,15 @@ struct PullMachineSettings: View {
             }
         }
         .refreshable { await read() }
-        .sheet(item: $numberEdit) { edit in
-            MachineNumberForm(title: edit.title, value: edit.value, range: edit.range,
-                              step: edit.step, unit: edit.unit, save: edit.commit)
+        // A number still waiting goes out at once.
+        .onDisappear { sendNow() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { sendNow() }
         }
         .sheet(isPresented: $scheduling) {
             MachineScheduleForm(steamAvailable: cloud?.wakeUps?.steamSupported == true) { fields in
-                issue(Command(title: "Add schedule", detail: "", method: "POST", path: ["wake-ups"], fields: fields))
+                issue(Command(title: "Add schedule", detail: "", method: "POST", path: ["wake-ups"], fields: fields,
+                              key: "add-schedule"))
             }
         }
     }
@@ -411,14 +454,17 @@ struct PullMachineSettings: View {
             if machine.lmUsername == nil {
                 Text("Connect a La Marzocco account in Pull Web to use cloud controls.").foregroundStyle(Palette.muted)
             } else {
-                LabeledContent("Connection", value: connection)
+                LabeledContent("Connection", value: held?.connection ?? connection)
                 if let cloud, cloud.connected, let status = cloud.status?.status {
-                    LabeledContent(canChange ? "Machine status" : "Last reported status", value: machineText(status))
+                    LabeledContent(shownLive ? "Machine status" : "Last reported status", value: machineText(status))
                 }
                 if let at = cloud?.at {
                     LabeledContent("Last read") { Text(Date(timeIntervalSince1970: at), style: .relative) }
                 }
-                Button("Read again") { Task { await read() } }.disabled(operation.busy)
+                Button { Task { await read() } } label: {
+                    PullBusyLabel(busy: reading, trailing: true) { Text("Read again") }
+                }
+                .disabled(operation.busy)
             }
         }
     }
@@ -450,13 +496,13 @@ struct PullMachineSettings: View {
                 }
             }
             if let coffee = cloud.coffeeBoiler, let target = coffee.target {
-                numberRow("Coffee target", value: target, lower: coffee.min, upper: coffee.max,
-                          step: coffee.step, unit: "°C") { set(["coffee_target": $0], key: "coffee_target") }
+                numberRow("Coffee target", key: "coffee_target", value: target, lower: coffee.min, upper: coffee.max,
+                          step: coffee.step, unit: "°C")
             }
             if let steam = cloud.steamBoiler {
                 if let enabled = steam.enabled {
                     machineToggle("Steam boiler", key: "steam", isOn: enabled,
-                                  detail: enabled && canChange ? steam.status.map(machineText) : nil,
+                                  detail: enabled && shownLive ? steam.status.map(machineText) : nil,
                                   pending: enabled ? "Switching off…" : "Switching on…",
                                   enabled: steam.canSwitch == true) { set(["steam": $0], key: "steam") }
                 }
@@ -478,12 +524,14 @@ struct PullMachineSettings: View {
                 LabeledContent("Backflush program", value: machineText(status))
                 if cloud.status?.mode == "BrewingMode" {
                     confirms("backflush", atSwitch: false) {
-                        Button("Request cloud backflush") {
+                        Button {
                             confirmation = Command(title: "Request cloud backflush",
                                                    detail: "At \(machine.name), fit the blind basket, add detergent, and keep the machine clear.",
                                                    method: "POST", path: ["backflush"], fields: nil,
                                                    notice: "La Marzocco accepted the cloud request. Check the machine for progress.",
                                                    key: "backflush")
+                        } label: {
+                            PullBusyLabel(busy: waiting("backflush")) { Text("Request cloud backflush") }
                         }
                         .disabled(!canChange || !canStartBackflush(cloud))
                     }
@@ -519,7 +567,7 @@ struct PullMachineSettings: View {
         } else {
             text = "On"
         }
-        return canChange ? text : "Last reported: " + text
+        return shownLive ? text : "Last reported: " + text
     }
 
     /// A setting on the machine as a switch. It shows what the machine last
@@ -532,7 +580,7 @@ struct PullMachineSettings: View {
         Toggle(isOn: Binding(get: { isOn }, set: { if $0 != isOn { change($0) } })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                if sending == key {
+                if waiting(key) {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
                         Text(pending)
@@ -559,7 +607,7 @@ struct PullMachineSettings: View {
             PullSegmentedRow {
                 HStack(spacing: 6) {
                     Text("Steam level")
-                    if sending == "steam_level" {
+                    if waiting("steam_level") {
                         ProgressView().controlSize(.mini)
                     }
                 }
@@ -597,10 +645,9 @@ struct PullMachineSettings: View {
                                       enabled: true) { set(["smart_standby": ["enabled": $0]], key: "smart_standby") }
                     }
                     if let minutes = standby.minutes {
-                        numberRow("Standby after", value: Double(minutes), lower: standby.min.map(Double.init),
-                                  upper: standby.max.map(Double.init), step: 1, unit: "min") {
-                            set(["smart_standby": ["minutes": Int($0)]], key: "smart_standby_minutes")
-                        }
+                        numberRow("Standby after", key: "smart_standby_minutes", value: Double(minutes),
+                                  lower: standby.min.map(Double.init), upper: standby.max.map(Double.init),
+                                  step: 1, unit: "min")
                     }
                     if let after = standby.after {
                         countFrom(after, options: standby.afters ?? [])
@@ -621,17 +668,23 @@ struct PullMachineSettings: View {
                             if schedule.steam == true { Text("Steam on").font(.footnote).foregroundStyle(Palette.muted) }
                             if validScheduleID(schedule.id) {
                                 confirms("remove-" + schedule.id, atSwitch: false) {
-                                    Button("Remove schedule", role: .destructive) {
+                                    Button(role: .destructive) {
                                         confirmation = Command(title: "Remove schedule",
                                                                detail: "Remove \(clock(schedule.onMinute))–\(clock(schedule.offMinute)) from \(machine.name).",
                                                                method: "DELETE", path: ["wake-ups", schedule.id], fields: nil,
                                                                key: "remove-" + schedule.id)
-                                    }.disabled(!canChange)
+                                    } label: {
+                                        PullBusyLabel(busy: waiting("remove-" + schedule.id)) { Text("Remove schedule") }
+                                    }
+                                    .disabled(!canChange)
                                 }
                             }
                         }
                     }
-                    Button("Add wake-up schedule") { scheduling = true }.disabled(!canChange)
+                    Button { scheduling = true } label: {
+                        PullBusyLabel(busy: waiting("add-schedule")) { Text("Add wake-up schedule") }
+                    }
+                    .disabled(!canChange)
                 }
             }
         }
@@ -641,7 +694,9 @@ struct PullMachineSettings: View {
         if let pre, let mode = pre.mode {
             Section("Pre-extraction") {
                 let fresh = pre.error == nil && pre.at.map { abs($0 - now.timeIntervalSince1970) < 300 } == true
-                choice("Mode", value: mode, options: fresh ? pre.modes ?? [] : []) { updatePre(["mode": $0]) }
+                choice("Mode", key: "pre_mode", value: mode, options: fresh ? pre.modes ?? [] : []) {
+                    updatePre(["mode": $0], key: "pre_mode")
+                }
                 if let step = pre.step, fresh {
                     if mode == "PreBrewing", let times = pre.prebrew, let limits = pre.limits?.prebrew {
                         preTime("Water on", value: times.secondsIn, bounds: limits.secondsIn, step: step, group: "prebrew", key: "in")
@@ -658,9 +713,7 @@ struct PullMachineSettings: View {
     @ViewBuilder private func preTime(_ title: String, value: Double?, bounds: [Double]?, step: Double,
                                      group: String, key: String) -> some View {
         if let value, let bounds, bounds.count == 2 {
-            numberRow(title, value: value, lower: bounds[0], upper: bounds[1], step: step, unit: "s") {
-                updatePre([group: [key: $0]])
-            }
+            numberRow(title, key: group + "." + key, value: value, lower: bounds[0], upper: bounds[1], step: step, unit: "s")
         }
     }
 
@@ -693,7 +746,8 @@ struct PullMachineSettings: View {
         }
     }
 
-    @ViewBuilder private func choice(_ label: String, value: String, options: [String], select: @escaping (String) -> Void) -> some View {
+    @ViewBuilder private func choice(_ label: String, key: String, value: String, options: [String],
+                                     select: @escaping (String) -> Void) -> some View {
         if options.isEmpty {
             LabeledContent(label, value: machineText(value))
         } else {
@@ -702,7 +756,14 @@ struct PullMachineSettings: View {
                     Button(machineText(option)) { select(option) }.disabled(option == value)
                 }
             } label: {
-                LabeledContent(label, value: machineText(value))
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        if waiting(key) { ProgressView().controlSize(.mini) }
+                        Text(machineText(value))
+                    }
+                } label: {
+                    Text(label)
+                }
             }
             .disabled(!canChange)
         }
@@ -712,14 +773,14 @@ struct PullMachineSettings: View {
     /// choices, a segmented control.
     @ViewBuilder private func countFrom(_ after: String, options: [String]) -> some View {
         if options.count < 2 || options.count > 3 {
-            choice("Count from", value: after, options: options) {
+            choice("Count from", key: "smart_standby_after", value: after, options: options) {
                 set(["smart_standby": ["after": $0]], key: "smart_standby_after")
             }
         } else {
             PullSegmentedRow {
                 HStack(spacing: 6) {
                     Text("Count from")
-                    if sending == "smart_standby_after" { ProgressView().controlSize(.mini) }
+                    if waiting("smart_standby_after") { ProgressView().controlSize(.mini) }
                 }
             } control: {
                 Picker("Count from", selection: Binding(get: { after }, set: { picked in
@@ -734,21 +795,108 @@ struct PullMachineSettings: View {
         }
     }
 
-    @ViewBuilder private func numberRow(_ title: String, value: Double, lower: Double?, upper: Double?,
-                                        step: Double?, unit: String, save: @escaping (Double) -> Void) -> some View {
-        let display = value.formatted(.number.precision(.fractionLength(0...2))) + " " + unit
+    /// A number on the machine, changed on the row: each tap shows at once
+    /// and one command goes out 0.8 s after the last (`MachineEdits`).
+    /// Without a usable range from the machine it is read only.
+    @ViewBuilder private func numberRow(_ title: String, key: String, value: Double, lower: Double?, upper: Double?,
+                                        step: Double?, unit: String) -> some View {
+        let shown = edits.shown(key, confirmed: value)
+        let text = shown.formatted(.number.precision(.fractionLength(0...2)))
         if let lower, let upper, let step, lower <= value, value <= upper, step > 0, upper > lower {
-            Button {
-                numberEdit = NumberEdit(title: title, value: value, range: lower...upper, step: step, unit: unit, commit: save)
-            } label: { LabeledContent(title, value: display) }
-            .disabled(!canChange)
+            PullStepperRow(title: title,
+                           value: Binding(get: { shown }, set: { tap(key, value: $0, confirmed: value) }),
+                           range: lower...upper, step: step, text: text, unit: unit,
+                           busy: edits.isSending(key))
+                .disabled(!canChange)
+                .accessibilityIdentifier("machine-number-" + key)
         } else {
-            LabeledContent(title, value: display)
+            LabeledContent(title, value: text + " " + unit)
+        }
+    }
+
+    /// What the machine reports for a number row.
+    private func confirmed(_ key: String) -> Double? {
+        switch key {
+        case "coffee_target": cloud?.coffeeBoiler?.target
+        case "smart_standby_minutes": cloud?.smartStandby?.minutes.map(Double.init)
+        case "prebrew.in": pre?.prebrew?.secondsIn
+        case "prebrew.out": pre?.prebrew?.secondsOut
+        case "preinfusion.out": pre?.preinfusion?.secondsOut
+        default: nil
+        }
+    }
+
+    /// Whether a control's change waits or is on its way (its spinner).
+    private func waiting(_ key: String) -> Bool {
+        for job in [edits.sending].compactMap({ $0 }) + edits.queue {
+            if case let .other(change) = job, change.key == key { return true }
+        }
+        return false
+    }
+
+    private func tap(_ key: String, value: Double, confirmed: Double) {
+        edits.tap(key, value: value, confirmed: confirmed, at: .now)
+        arm()
+        pumpQueue()
+    }
+
+    /// Leaving the page or the app: what waits goes out now.
+    private func sendNow() {
+        edits.flush()
+        arm()
+        pumpQueue()
+    }
+
+    private func arm() {
+        timer?.cancel()
+        timer = nil
+        guard let due = edits.due else { return }
+        timer = Task {
+            try? await Task.sleep(for: .seconds(max(0, due.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            edits.ripen(at: due)
+            pumpQueue()
+        }
+    }
+
+    /// Sends what is due, one at a time. A read in progress holds it; the
+    /// read picks it up when it is done.
+    private func pumpQueue() {
+        guard pump == nil, !operation.busy, !edits.queue.isEmpty else { return }
+        pump = Task {
+            // Finishes in the background too (leaving for the home screen).
+            let background = UIApplication.shared.beginBackgroundTask(withName: "Machine setting")
+            defer {
+                UIApplication.shared.endBackgroundTask(background)
+                pump = nil
+            }
+            while !operation.busy, let job = edits.start(confirmed: confirmed) {
+                await send(job)
+                edits.finished()
+            }
+        }
+    }
+
+    private func send(_ job: MachineEdits<Change>.Job) async {
+        switch job {
+        case let .number(key, value):
+            switch key {
+            case "coffee_target": await perform(settings(["coffee_target": value], key: key))
+            case "smart_standby_minutes": await perform(settings(["smart_standby": ["minutes": Int(value.rounded())]], key: key))
+            case "prebrew.in": await performPre(["prebrew": ["in": value]])
+            case "prebrew.out": await performPre(["prebrew": ["out": value]])
+            case "preinfusion.out": await performPre(["preinfusion": ["out": value]])
+            default: break
+            }
+        case let .other(.command(command)): await perform(command)
+        case let .other(.pre(fields, _)): await performPre(fields)
         }
     }
 
     private func read() async {
-        guard !operation.busy, machine.lmUsername != nil else { return }
+        guard !operation.busy, !reading, machine.lmUsername != nil else { return }
+        reading = true
+        held = Shown(connection: connection, live: canChange)
         canUseReadback = false
         await operation.run(library, session: session) { credential in
             let current: WebMachine.Cloud? = try await PullWebAPI.settingsValue(
@@ -763,48 +911,68 @@ struct PullMachineSettings: View {
             now = .now
             canUseReadback = true
         }
+        held = nil
+        reading = false
+        pumpQueue()
+    }
+
+    private func settings(_ fields: [String: Any], key: String) -> Command {
+        Command(title: "", detail: "", method: "PUT", path: ["settings"], fields: fields, key: key)
     }
 
     private func set(_ fields: [String: Any], key: String) {
-        issue(Command(title: "", detail: "", method: "PUT", path: ["settings"], fields: fields, key: key))
+        issue(settings(fields, key: key))
     }
 
+    /// After whatever waits (a number row's value goes first).
     private func issue(_ command: Command) {
-        Task {
-            guard canChange, cloud?.isCurrent(at: .now) == true else { return }
-            if command.path == ["backflush"], let cloud, !canStartBackflush(cloud) { return }
-            canUseReadback = false
-            sending = command.key
-            defer { sending = nil }
-            await operation.run(library, session: session, notice: command.notice) { credential in
-                let base = try PullWebAPI.machinePath(machine.id)
-                let updated: WebMachine.Cloud? = try await PullWebAPI.updateSettings(
-                    credential, path: base + command.path, method: command.method, fields: command.fields)
-                guard let updated else { throw PullWebError.invalidResponse }
-                return updated
-            } apply: { updated in
-                cloud = updated
-                now = .now
-                canUseReadback = command.path != ["backflush"]
-            }
+        edits.add(.command(command))
+        arm()
+        pumpQueue()
+    }
+
+    private func updatePre(_ fields: [String: Any], key: String) {
+        edits.add(.pre(fields, key: key))
+        arm()
+        pumpQueue()
+    }
+
+    /// The guards apply when it goes out; a refused one is dropped and its
+    /// row shows the machine's value again.
+    private func perform(_ command: Command) async {
+        guard canChange, cloud?.isCurrent(at: .now) == true else { return }
+        if command.path == ["backflush"], let cloud, !canStartBackflush(cloud) { return }
+        held = Shown(connection: connection, live: canChange)
+        defer { held = nil }
+        canUseReadback = false
+        await operation.run(library, session: session, notice: command.notice) { credential in
+            let base = try PullWebAPI.machinePath(machine.id)
+            let updated: WebMachine.Cloud? = try await PullWebAPI.updateSettings(
+                credential, path: base + command.path, method: command.method, fields: command.fields)
+            guard let updated else { throw PullWebError.invalidResponse }
+            return updated
+        } apply: { updated in
+            cloud = updated
+            now = .now
+            canUseReadback = command.path != ["backflush"]
         }
     }
 
-    private func updatePre(_ fields: [String: Any]) {
-        Task {
-            guard canChange, cloud?.isCurrent(at: .now) == true,
-                  let extraction = pre, extraction.error == nil,
-                  extraction.at.map({ abs($0 - Date.now.timeIntervalSince1970) < 300 }) == true else { return }
-            canUseReadback = false
-            await operation.run(library, session: session, notice: "Machine confirmed pre-extraction.") { credential in
-                let updated: WebMachine.PreExtraction = try await PullWebAPI.updateSettings(
-                    credential, path: try PullWebAPI.machinePath(machine.id, "pre-extraction"), method: "PUT", fields: fields)
-                return updated
-            } apply: { (updated: WebMachine.PreExtraction) in
-                pre = updated
-                now = .now
-                canUseReadback = true
-            }
+    private func performPre(_ fields: [String: Any]) async {
+        guard canChange, cloud?.isCurrent(at: .now) == true,
+              let extraction = pre, extraction.error == nil,
+              extraction.at.map({ abs($0 - Date.now.timeIntervalSince1970) < 300 }) == true else { return }
+        held = Shown(connection: connection, live: canChange)
+        defer { held = nil }
+        canUseReadback = false
+        await operation.run(library, session: session, notice: "Machine confirmed pre-extraction.") { credential in
+            let updated: WebMachine.PreExtraction = try await PullWebAPI.updateSettings(
+                credential, path: try PullWebAPI.machinePath(machine.id, "pre-extraction"), method: "PUT", fields: fields)
+            return updated
+        } apply: { (updated: WebMachine.PreExtraction) in
+            pre = updated
+            now = .now
+            canUseReadback = true
         }
     }
 

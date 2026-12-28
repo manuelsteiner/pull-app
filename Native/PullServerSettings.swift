@@ -105,15 +105,19 @@ struct PullTimeZoneSettings: View {
     @State private var zones: [WebSettingsZone] = []
     @State private var choosingZone = false
     @State private var query = ""
+    /// What runs, for its spinner ("load", "save").
+    @State private var running: String?
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: settings == nil)
             if let settings {
                 Section {
                     Button { query = ""; choosingZone = true } label: { LabeledContent("Time zone", value: zone) }
-                    Button("Save time zone", systemImage: "checkmark") { save() }
-                        .disabled(zone == settings.timeZone)
+                    Button { save() } label: {
+                        PullBusyLabel(busy: running == "save") { Label("Save time zone", systemImage: "checkmark") }
+                    }
+                    .disabled(zone == settings.timeZone)
                 }
             }
         }
@@ -121,7 +125,13 @@ struct PullTimeZoneSettings: View {
         .navigationTitle("Time zone")
         .task { await load() }
         .refreshable { await load() }
-        .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(operation.busy) }
+        .toolbar {
+            if running == "load" && settings != nil {
+                ProgressView()
+            } else {
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(operation.busy)
+            }
+        }
         .sheet(isPresented: $choosingZone) {
             NavigationStack {
                 List(zones.filter { query.isEmpty || ("\($0.name) \($0.city) \($0.region)").localizedCaseInsensitiveContains(query) }) { item in
@@ -146,6 +156,9 @@ struct PullTimeZoneSettings: View {
 
     private func load() async {
         struct Zones: Decodable { let timeZones: [WebSettingsZone] }
+        guard !operation.busy else { return }
+        running = "load"
+        defer { running = nil }
         await operation.run(library, session: session) { credential in
             async let general: WebGeneralSettings = PullWebAPI.settingsValue(credential, path: ["settings"])
             async let options: Zones = PullWebAPI.settingsValue(credential, path: ["time-zones"])
@@ -159,7 +172,10 @@ struct PullTimeZoneSettings: View {
 
     private func save() {
         let requested = zone
+        guard !operation.busy else { return }
         Task {
+            running = "save"
+            defer { running = nil }
             await operation.run(library, session: session, notice: "Settings saved.") {
                 try await PullWebAPI.updateSettings($0, path: ["settings"], method: "PATCH",
                                                     fields: ["time_zone": requested])
@@ -193,10 +209,12 @@ private struct PullSettingsInventory: View {
     @State private var loaded = false
     @State private var editor: WebInventoryDraft?
     @State private var deviceToRevoke: WebSettingsRoster.Entry?
+    /// Refresh or the device being revoked, for its spinner.
+    @State private var running: String?
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: !loaded)
             if loaded {
                 switch kind {
                 case .hubs:
@@ -274,7 +292,13 @@ private struct PullSettingsInventory: View {
         .navigationTitle(kind.title)
         .task { await load() }
         .refreshable { await load() }
-        .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(operation.busy) }
+        .toolbar {
+            if running == "load" && loaded {
+                ProgressView()
+            } else {
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(operation.busy)
+            }
+        }
     }
 
     @ViewBuilder private func rows(_ entries: [WebSettingsRoster.Entry], resource: WebInventoryDraft.Resource) -> some View {
@@ -297,6 +321,7 @@ private struct PullSettingsInventory: View {
             row(device, currentDevice: current)
             if canRevoke(device) {
                 Spacer()
+                if running == "revoke-" + device.id { ProgressView().controlSize(.mini) }
                 Menu {
                     Button("Revoke access", role: .destructive) { deviceToRevoke = device }
                 } label: {
@@ -360,7 +385,9 @@ private struct PullSettingsInventory: View {
     }
 
     private func revoke(_ device: WebSettingsRoster.Entry) async {
-        guard canRevoke(device), entries.contains(where: { $0.id == device.id }) else { return }
+        guard canRevoke(device), entries.contains(where: { $0.id == device.id }), !operation.busy else { return }
+        running = "revoke-" + device.id
+        defer { running = nil }
         await operation.run(library, session: session, notice: "Device access revoked.") { credential in
             try await PullWebAPI.revokeDevice(credential, id: device.id)
         } apply: { _ in
@@ -373,6 +400,9 @@ private struct PullSettingsInventory: View {
     }
 
     private func load() async {
+        guard !operation.busy else { return }
+        running = "load"
+        defer { running = nil }
         await operation.run(library, session: session) { credential in
             switch kind {
             case .hubs:

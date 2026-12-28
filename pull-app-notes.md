@@ -655,6 +655,20 @@ is built:
   reads the boiler's status (and keeps an unusual standby state, such as
   no water). Segmented choices sit trailing like switches
   (`PullSegmentedRow`) and stack only when they don't fit.
+- **Machine numbers on the row (28 Dec 2026).** Coffee target, Standby
+  after and the pre-extraction times are steppers on their rows, as on the
+  kettle page (`PullStepperRow`, shared); no sheet, no Save. Each tap shows
+  at once; one command goes out 0.8 s after the last tap, none if the row
+  is back at the machine's value (`MachineEdits`, tested in
+  scripts/check-machines.swift). Another row or a switch first sends the
+  waiting number, then itself, one at a time; leaving the page or the app
+  sends it at once. While it is on its way the row has a mini spinner; a
+  refusal puts the row back at the confirmed value. Settings pages no
+  longer say "Contacting Pull Web…": an empty page shows a plain spinner,
+  a page with content shows progress in the row that waits (Read again,
+  Save, the setting), and the last notice or error stays until the next
+  result, so nothing moves. While a read or command runs, Connection and
+  the status rows keep what they said.
 - **Testing without the machine.** `scripts/stand-in-machine.py`, a stand-in for Pull Web's machine API
   (`-PullDebugOrigin http://127.0.0.1:8099` on the iPhone, iPad and watch;
   on the watch with `-BrewSnapshot machine`) answers machines, settings,

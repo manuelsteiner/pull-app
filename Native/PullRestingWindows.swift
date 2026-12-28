@@ -8,6 +8,8 @@ struct PullRestingWindows: View {
     @State private var saved: [String: [Int]]?
     @State private var drafts: [String: [String]] = [:]
     @State private var resetting = false
+    /// Save or Reset on its way, for its spinner.
+    @State private var writing: String?
     @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focused: Field?
 
@@ -24,7 +26,7 @@ struct PullRestingWindows: View {
             Section {
                 Text("Set when beans are best for espresso, in days off roast. A bag can have its own window.")
                     .foregroundStyle(Palette.muted)
-                if saved == nil { WebSettingsFeedback(operation: operation) }
+                if saved == nil { WebSettingsFeedback(operation: operation, empty: true) }
             }
             if let saved {
                 Section("Days off roast") {
@@ -34,9 +36,14 @@ struct PullRestingWindows: View {
                 }
                 Section {
                     WebSettingsFeedback(operation: operation)
-                    Button("Save", action: save).disabled(changes?.isEmpty != false)
-                    if saved != suggested {
-                        Button("Reset to suggested") { resetting = true }
+                    Button(action: save) {
+                        PullBusyLabel(busy: writing == "save") { Text("Save") }
+                    }
+                    .disabled(changes?.isEmpty != false)
+                    if saved != suggested || writing == "reset" {
+                        Button { resetting = true } label: {
+                            PullBusyLabel(busy: writing == "reset") { Text("Reset to suggested") }
+                        }
                     }
                 } footer: {
                     if saved != suggested {
@@ -65,7 +72,7 @@ struct PullRestingWindows: View {
         }
         .task { await load() }
         .confirmationDialog("Reset all three resting windows?", isPresented: $resetting, titleVisibility: .visible) {
-            Button("Reset to suggested", role: .destructive) { write(NSNull()) }
+            Button("Reset to suggested", role: .destructive) { write(NSNull(), key: "reset") }
         }
     }
 
@@ -184,11 +191,14 @@ struct PullRestingWindows: View {
 
     private func save() {
         guard let changes, !changes.isEmpty else { return }
-        write(changes)
+        write(changes, key: "save")
     }
 
-    private func write(_ value: Any) {
+    private func write(_ value: Any, key: String) {
+        guard !operation.busy else { return }
         Task {
+            writing = key
+            defer { writing = nil }
             await operation.run(library, session: session, notice: "Resting windows saved.") { credential in
                 let result: WebGeneralSettings = try await PullWebAPI.updateSettings(
                     credential, path: ["settings"], method: "PATCH", fields: ["rest_windows": value])

@@ -43,7 +43,7 @@ struct PullKettlesSettings: View {
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: !loaded)
             if loaded {
                 Section {
                     if active.isEmpty { Text("No kettles yet.").foregroundStyle(Palette.muted) }
@@ -135,6 +135,8 @@ struct PullKettlePage: View {
     @State private var settings: WebKettleSettings?
     @State private var edited: WebKettleSettings?
     @State private var savingSettings = false
+    /// Read again (button or pull to refresh) is on its way.
+    @State private var reading = false
     @State private var settingsError: String?
     @State private var settingsNotice: String?
 
@@ -171,6 +173,8 @@ struct PullKettlePage: View {
                     .font(.headline).lineLimit(1)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                // Default, archive or delete on its way.
+                if operation.busy { ProgressView() }
                 Button("Edit", systemImage: "pencil") { editing = true }
                 if kettle.archivedAt == nil {
                     if kettle.isDefault {
@@ -278,7 +282,10 @@ struct PullKettlePage: View {
                 .accessibilityIdentifier("kettle-power")
             }
             // As on a machine's page: read now, errors at the top.
-            Button("Read again") { Task { await readAgain() } }.disabled(operation.busy)
+            Button { Task { await readAgain() } } label: {
+                PullBusyLabel(busy: reading, trailing: true) { Text("Read again") }
+            }
+            .disabled(operation.busy || reading)
         }
         .monospacedDigit()
     }
@@ -291,25 +298,12 @@ struct PullKettlePage: View {
                 target = next
                 link.sendTarget(credential, id: kettle.id, celsius: next)
             })
-            HStack(spacing: 8) {
-                Text("Target").lineLimit(1)
-                Spacer(minLength: 4)
-                if link.settingTarget { ProgressView().controlSize(.mini) }
-                Text(target.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–")
-                    .monospacedDigit()
-                Text("°C").foregroundStyle(Palette.muted)
-                Stepper("Target", value: value, in: KettleText.targetRange, step: 0.5).labelsHidden().fixedSize()
-            }
-            .disabled(offline || target == nil)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(target.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) degrees" } ?? "Unknown")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: value.wrappedValue = (target ?? 93) + 0.5
-                case .decrement: value.wrappedValue = (target ?? 93) - 0.5
-                @unknown default: break
-                }
-            }
+            PullStepperRow(title: "Target", value: value, range: KettleText.targetRange, step: 0.5,
+                           text: target.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–",
+                           unit: "°C",
+                           spoken: target.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) degrees" } ?? "Unknown",
+                           busy: link.settingTarget)
+                .disabled(offline || target == nil)
         } header: {
             Text("Temperature")
         } footer: {
@@ -354,22 +348,11 @@ struct PullKettlePage: View {
 
     private func stepperRow(_ title: String, value: Binding<Int>, range: ClosedRange<Int>, unit: String,
                             step: Int = 1) -> some View {
-        HStack(spacing: 8) {
-            Text(title).lineLimit(1)
-            Spacer(minLength: 4)
-            Text(settings == nil ? "–" : value.wrappedValue.formatted()).monospacedDigit()
-            Text(unit).foregroundStyle(Palette.muted)
-            Stepper(title, value: value, in: range, step: step).labelsHidden().fixedSize()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityValue("\(value.wrappedValue) \(unit)")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: value.wrappedValue = min(value.wrappedValue + step, range.upperBound)
-            case .decrement: value.wrappedValue = max(value.wrappedValue - step, range.lowerBound)
-            @unknown default: break
-            }
-        }
+        PullStepperRow(title: title,
+                       value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = Int($0.rounded()) }),
+                       range: Double(range.lowerBound)...Double(range.upperBound), step: Double(step),
+                       text: settings == nil ? "–" : value.wrappedValue.formatted(), unit: unit,
+                       spoken: "\(value.wrappedValue) \(unit)")
     }
 
     private func segmented<Value: Hashable>(_ title: String, selection: Binding<Value>,
@@ -400,7 +383,9 @@ struct PullKettlePage: View {
 
     /// Read again (the button, or a pull): the status, and the menu while it answers.
     private func readAgain() async {
-        guard live, let credential = library.credential else { return }
+        guard live, !reading, let credential = library.credential else { return }
+        reading = true
+        defer { reading = false }
         await link.read(credential, id: kettle.id)
         if !offline { await readSettings(keepEdits: menuChanges.isEmpty ? false : true) }
     }
@@ -589,8 +574,12 @@ struct PullKettleForm: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(operation.busy) }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(original == nil ? "Add" : "Save", action: save)
-                    .disabled(!valid || fields.isEmpty || operation.busy)
+                if operation.busy {
+                    ProgressView()
+                } else {
+                    Button(original == nil ? "Add" : "Save", action: save)
+                        .disabled(!valid || fields.isEmpty)
+                }
             }
         }
         .interactiveDismissDisabled(operation.busy)

@@ -1,11 +1,19 @@
 #if os(iOS)
 import SwiftUI
 
+/// A settings page's error and notice. While it loads, a page with nothing
+/// to show yet (`empty`) gets a plain spinner; a page with content shows
+/// progress in the row that waits (Read again, Save), so nothing moves.
 struct WebSettingsFeedback: View {
     let operation: WebSettingsOperation
+    var empty = false
 
     var body: some View {
-        if operation.busy { ProgressView("Contacting Pull Web…") }
+        if operation.busy && empty {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+        }
         if let message = operation.error {
             Text(message).font(.footnote).foregroundStyle(Palette.muted)
         }
@@ -15,32 +23,72 @@ struct WebSettingsFeedback: View {
     }
 }
 
-struct MachineNumberForm: View {
-    let title: String
-    @State var value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-    let unit: String
-    let save: (Double) -> Void
-    @Environment(\.dismiss) private var dismiss
+/// A button's label with a mini spinner while what it started runs.
+/// `trailing` puts it at the row's end (Read again).
+struct PullBusyLabel<Label: View>: View {
+    let busy: Bool
+    var trailing = false
+    @ViewBuilder let label: Label
 
     var body: some View {
-        NavigationStack {
-            PullForm {
-                Stepper(value: $value, in: range, step: step) {
-                    Text(value.formatted(.number.precision(.fractionLength(0...2))) + " " + unit)
-                }
+        HStack(spacing: 8) {
+            label
+            if trailing { Spacer(minLength: 4) }
+            if busy { ProgressView().controlSize(.mini) }
+        }
+    }
+}
+
+/// A number with a stepper on the row: title, value, muted unit, stepper
+/// (the kettle's target and menu, the machine's numbers). At large text
+/// sizes the value and stepper go under the title. VoiceOver reads one
+/// element: the title, the value, and swipes up or down to adjust.
+struct PullStepperRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    /// The value as shown ("–" when unknown).
+    let text: String
+    let unit: String
+    /// What VoiceOver says for the value, if not the text and unit.
+    var spoken: String?
+    /// The value is on its way.
+    var busy = false
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 4)
+                trailing
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save((value * 100).rounded() / 100); dismiss() }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    trailing
                 }
             }
         }
-        .presentationDetents([.medium])
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(spoken ?? text + " " + unit)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(value + step, range.upperBound)
+            case .decrement: value = max(value - step, range.lowerBound)
+            @unknown default: break
+            }
+        }
+    }
+
+    private var trailing: some View {
+        HStack(spacing: 8) {
+            if busy { ProgressView().controlSize(.mini) }
+            Text(text).monospacedDigit().fixedSize()
+            Text(unit).foregroundStyle(Palette.muted).fixedSize()
+            Stepper(title, value: $value, in: range, step: step).labelsHidden().fixedSize()
+        }
     }
 }
 
@@ -104,12 +152,14 @@ struct PullMachineCare: View {
     @State private var kind = "backflush"
     @State private var note = ""
     @State private var logging = false
+    /// What runs, for its button's spinner ("load", "save", "log").
+    @State private var running: String?
 
     private let kinds = ["backflush", "detergent", "flush", "water_filter", "gasket", "shower_screen", "descale", "other"]
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: care == nil)
             if let care {
                 Section("Reminders") {
                     if let due = care.due.backflush { dueRow("Backflush", due) }
@@ -129,7 +179,10 @@ struct PullMachineCare: View {
                     PullFieldRow(title: "Detergent every", text: $detergent, prompt: "Off", unit: unit == "days" ? "days" : "shots")
                         .keyboardType(.numberPad)
                     Text("Leave an interval blank to turn its reminder off.").font(.footnote).foregroundStyle(Palette.muted)
-                    Button("Save reminders", action: save).disabled(!validInterval(water) || !validInterval(detergent))
+                    Button(action: save) {
+                        PullBusyLabel(busy: running == "save") { Text("Save reminders") }
+                    }
+                    .disabled(!validInterval(water) || !validInterval(detergent))
                 }
                 Section("Care history") {
                     if care.log?.isEmpty == true { Text("No care logged yet.").foregroundStyle(Palette.muted) }
@@ -141,7 +194,9 @@ struct PullMachineCare: View {
                             if let note = entry.note, !note.isEmpty { Text(note) }
                         }
                     }
-                    Button("Log completed care") { logging = true }
+                    Button { logging = true } label: {
+                        PullBusyLabel(busy: running == "log") { Text("Log completed care") }
+                    }
                     if let url = webSettingsURL(library, path: "/settings/machines/" + machineID) {
                         Link("Edit care history in Pull Web", destination: url)
                     }
@@ -152,7 +207,13 @@ struct PullMachineCare: View {
         .navigationTitle("Machine care")
         .task { await load() }
         .refreshable { await load() }
-        .toolbar { Button("Refresh") { Task { await load() } }.disabled(operation.busy) }
+        .toolbar {
+            if running == "load" && care != nil {
+                ProgressView()
+            } else {
+                Button("Refresh") { Task { await load() } }.disabled(operation.busy)
+            }
+        }
         .sheet(isPresented: $logging) {
             NavigationStack {
                 PullForm {
@@ -181,6 +242,9 @@ struct PullMachineCare: View {
     private func validInterval(_ value: String) -> Bool { value.isEmpty || Int(value).map { (1...1000).contains($0) } == true }
 
     private func load() async {
+        guard !operation.busy else { return }
+        if running == nil { running = "load" }
+        defer { if running == "load" { running = nil } }
         await operation.run(library, session: session) { try await careValue($0) } apply: { accept($0) }
     }
 
@@ -200,7 +264,10 @@ struct PullMachineCare: View {
         guard validInterval(water), validInterval(detergent) else { return }
         let fields: [String: Any] = ["unit": unit, "backflush_every": Int(water).map { $0 as Any } ?? NSNull(),
                                      "detergent_every": Int(detergent).map { $0 as Any } ?? NSNull()]
+        guard !operation.busy else { return }
         Task {
+            running = "save"
+            defer { running = nil }
             await operation.run(library, session: session, notice: "Care reminders saved.") {
                 let updated: WebCare = try await PullWebAPI.updateSettings(
                     $0, path: try PullWebAPI.machinePath(machineID, "care"), method: "PUT", fields: fields)
@@ -216,7 +283,10 @@ struct PullMachineCare: View {
     private func logCare() {
         struct Created: Decodable { let id: String }
         let fields = ["kind": kind, "note": note]
+        guard !operation.busy else { return }
         Task {
+            running = "log"
+            defer { running = nil }
             await operation.run(library, session: session, notice: "Care logged.") {
                 let _: Created = try await PullWebAPI.updateSettings(
                     $0, path: try PullWebAPI.machinePath(machineID, "care"), method: "POST", fields: fields)

@@ -2,20 +2,30 @@
 `python3 scripts/stand-in-machine.py 8099`, then launch with
 `-PullDebugOrigin http://127.0.0.1:8099`.
 
-PUT /settings waits DELAY seconds, then applies the change (or fails if
-the file `fail` sits next to this script). Every request is logged.
+PUT /settings and /pre-extraction wait DELAY seconds, then apply the
+change (or fail if the file `fail` sits next to this script). A fresh read
+of /settings waits READ_DELAY seconds. Every request is logged.
 """
 import json, os, sys, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DELAY = float(os.environ.get("DELAY", "3"))
+READ_DELAY = float(os.environ.get("READ_DELAY", "0"))
 MID = "abcdefghij12345"
 lock = threading.Lock()
 state = {
     "mode": "StandBy", "steam": False, "level": "Level2", "plumb": True,
     "standby": True, "minutes": 30, "after": "LastBrewing", "early": False, "target": 93.0,
+    "pre_mode": "PreBrewing", "prebrew": {"in": 2.0, "out": 1.5}, "preinfusion": {"out": 4.0},
 }
+
+
+def pre():
+    return {"mode": state["pre_mode"], "modes": ["PreBrewing", "PreInfusion", "Disabled"],
+            "prebrew": dict(state["prebrew"]), "preinfusion": dict(state["preinfusion"]),
+            "limits": {"prebrew": {"in": [0, 9], "out": [0, 9]}, "preinfusion": {"out": [0, 9]}},
+            "step": 0.1, "error": None, "at": time.time()}
 
 
 def cloud():
@@ -66,6 +76,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/v1/machines":
             return self.send(200, [machine()])
         if path == f"/api/v1/machines/{MID}/settings":
+            if method == "GET" and "fresh=true" in self.path:
+                time.sleep(READ_DELAY)
             if method == "PUT":
                 time.sleep(DELAY)
                 if os.path.exists(os.path.join(HERE, "fail")):
@@ -83,8 +95,16 @@ class H(BaseHTTPRequestHandler):
                     if "after" in ss: state["after"] = ss["after"]
             return self.send(200, cloud())
         if path == f"/api/v1/machines/{MID}/pre-extraction":
-            return self.send(200, {"mode": "PreBrewing", "modes": ["PreBrewing", "PreInfusion", "Disabled"],
-                                   "error": None, "at": time.time()})
+            if method == "PUT":
+                time.sleep(DELAY)
+                if os.path.exists(os.path.join(HERE, "fail")):
+                    return self.send(502, {"error": "timeout"})
+                with lock:
+                    if "mode" in body: state["pre_mode"] = body["mode"]
+                    for group in ("prebrew", "preinfusion"):
+                        for key, value in (body.get(group) or {}).items():
+                            state[group][key] = value
+            return self.send(200, pre())
         if path == f"/api/v1/machines/{MID}/care":
             return self.send(200, {"unit": "shots", "backflush_every": 40, "detergent_every": 200,
                                    "due": {"backflush": {"due": False, "left": 12, "unit": "shots"},

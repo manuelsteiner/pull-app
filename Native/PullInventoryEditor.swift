@@ -141,7 +141,11 @@ struct WebInventoryEditor: View {
                     Button("Cancel") { dismiss() }.disabled(operation.busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(!valid || fields.isEmpty || operation.busy)
+                    if operation.busy {
+                        ProgressView()
+                    } else {
+                        Button("Save", action: save).disabled(!valid || fields.isEmpty)
+                    }
                 }
             }
         }

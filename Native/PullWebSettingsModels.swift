@@ -239,18 +239,22 @@ final class WebSettingsOperation {
                     request: (PullWebCredential) async throws -> Value,
                     apply: (Value) -> Void) async {
         guard !busy, session == library.sessionID, let credential = library.credential else { return }
+        // The last error or notice stays until this result replaces it, so
+        // the page doesn't move while it loads or saves.
         busy = true
-        error = nil
-        self.notice = nil
         defer { busy = false }
         do {
             let result = try await request(credential)
             guard !Task.isCancelled, session == library.sessionID else { return }
             apply(result)
+            error = nil
             self.notice = notice
         } catch {
             guard !Task.isCancelled, session == library.sessionID else { return }
-            if !library.handleRevocation(error, credential: credential) {
+            self.notice = nil
+            if library.handleRevocation(error, credential: credential) {
+                self.error = nil
+            } else {
                 self.error = (error as? WebMachineFailure)?.errorDescription ?? PullWebError.message(error)
             }
         }

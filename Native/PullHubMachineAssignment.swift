@@ -57,10 +57,12 @@ struct PullHubMachineAssignment: View {
     @State private var choice = WebHubAssignment.Machine.unavailable
     @State private var machines: [WebMachine] = []
     @State private var feedback: String?
+    /// What runs, for its spinner ("load", "save").
+    @State private var running: String?
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: saved == nil)
             if let feedback { Text(feedback).font(.footnote) }
             if saved == .unavailable {
                 Text("This Pull Web server doesn’t report saved machine assignments. Manage assignments in Pull Web.")
@@ -76,7 +78,9 @@ struct PullHubMachineAssignment: View {
                             Text("Unavailable machine").tag(saved)
                         }
                     }
-                    Button("Save assignment") { Task { await save(expected: saved, requested: choice) } }
+                    Button { Task { await save(expected: saved, requested: choice) } } label: {
+                        PullBusyLabel(busy: running == "save") { Text("Save assignment") }
+                    }
                         .disabled(choice == saved || choice == .unavailable)
                 } header: {
                     Text(hubName)
@@ -88,7 +92,13 @@ struct PullHubMachineAssignment: View {
         .disabled(operation.busy)
         .navigationTitle("Machine assignment")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Refresh") { Task { await load() } }.disabled(operation.busy) }
+        .toolbar {
+            if running == "load" && saved != nil {
+                ProgressView()
+            } else {
+                Button("Refresh") { Task { await load() } }.disabled(operation.busy)
+            }
+        }
         .task { await load() }
     }
 
@@ -101,7 +111,10 @@ struct PullHubMachineAssignment: View {
     }
 
     private func load() async {
+        guard !operation.busy else { return }
         feedback = nil
+        running = "load"
+        defer { running = nil }
         await operation.run(library, session: session) { credential in
             let hub = try await WebHubAssignment.fetch(credential, hubID: hubID)
             let options: [WebMachine] = hub.machine == .unavailable ? [] :
@@ -121,19 +134,24 @@ struct PullHubMachineAssignment: View {
     private func save(expected: WebHubAssignment.Machine, requested: WebHubAssignment.Machine) async {
         guard !operation.busy, library.sessionID == session else { return }
         feedback = nil
-        // Require a refresh after a lost response before the user can retry.
-        saved = nil
+        running = "save"
+        defer { running = nil }
+        // The form stays while it saves (the controls are disabled); without
+        // an answer it needs a refresh before the user can retry.
+        var answered = false
         await operation.run(library, session: session) { credential in
             let current = try await WebHubAssignment.fetch(credential, hubID: hubID)
             guard current.machine == expected else { return (current, false) }
             _ = try await WebHubAssignment.save(credential, hubID: hubID, machine: requested)
             return (try await WebHubAssignment.fetch(credential, hubID: hubID), true)
         } apply: { result in
+            answered = true
             saved = result.0.machine
             choice = result.0.machine
             feedback = result.1 && result.0.machine == requested
                 ? "Assignment saved." : "The server’s assignment changed. Review it before saving again."
         }
+        if !answered { saved = nil }
         if saved == nil, operation.error != nil { feedback = "Refresh to confirm the hub’s saved assignment." }
     }
 }

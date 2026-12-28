@@ -53,7 +53,7 @@ struct PullBrewersSettings: View {
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: !loaded)
             if loaded {
                 Section {
                     if active.isEmpty { Text("No brewers yet.").foregroundStyle(Palette.muted) }
@@ -131,6 +131,8 @@ struct PullBrewerEditor: View {
     @State private var pictures: GearPictureList?
     @State private var choosingPicture = false
     @State private var confirmingDelete = false
+    /// The button whose request runs ("save", "archive", "delete").
+    @State private var running: String?
     /// The server refused the delete (a brew uses it): offer Archive.
     @State private var offeringArchive: String?
 
@@ -170,15 +172,24 @@ struct PullBrewerEditor: View {
                     if brewer.archivedAt != nil { LabeledContent("Status", value: "Archived") }
                 }
                 Section {
-                    Button("Save", systemImage: "checkmark", action: save).disabled(!valid || fields.isEmpty)
+                    Button(action: save) {
+                        PullBusyLabel(busy: running == "save") { Label("Save", systemImage: "checkmark") }
+                    }
+                    .disabled(!valid || fields.isEmpty)
                 }
                 Section {
-                    Button(brewer.archivedAt == nil ? "Archive" : "Unarchive",
-                           systemImage: brewer.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
+                    Button {
                         setArchived(brewer.archivedAt == nil)
+                    } label: {
+                        PullBusyLabel(busy: running == "archive") {
+                            Label(brewer.archivedAt == nil ? "Archive" : "Unarchive",
+                                  systemImage: brewer.archivedAt == nil ? "archivebox" : "arrow.up.bin")
+                        }
                     }
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
-                        .disabled((brewer.brews ?? 0) > 0)
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        PullBusyLabel(busy: running == "delete") { Label("Delete", systemImage: "trash") }
+                    }
+                    .disabled((brewer.brews ?? 0) > 0)
                 } footer: {
                     if let brews = brewer.brews, brews > 0 {
                         Text("Used in \(brewCount(brews)), so it can’t be deleted. Archive it to take it out of Brew mode; its brews keep it.")
@@ -202,7 +213,11 @@ struct PullBrewerEditor: View {
             if original == nil {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(operation.busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: save).disabled(!valid || operation.busy)
+                    if operation.busy {
+                        ProgressView()
+                    } else {
+                        Button("Add", action: save).disabled(!valid)
+                    }
                 }
             }
         }
@@ -242,16 +257,18 @@ struct PullBrewerEditor: View {
         return fields
     }
 
-    private func save() { send(fields, notice: "Brewer saved.") }
+    private func save() { send(fields, notice: "Brewer saved.", action: "save") }
 
     private func setArchived(_ archived: Bool) {
-        send(["archived": archived], notice: archived ? "Brewer archived." : "Brewer unarchived.")
+        send(["archived": archived], notice: archived ? "Brewer archived." : "Brewer unarchived.", action: "archive")
     }
 
-    private func send(_ fields: [String: Any], notice: String) {
-        guard !fields.isEmpty else { return }
+    private func send(_ fields: [String: Any], notice: String, action: String) {
+        guard !fields.isEmpty, !operation.busy else { return }
         let id = brewer?.id
         Task {
+            running = action
+            defer { running = nil }
             await operation.run(library, session: session, notice: id == nil ? nil : notice) { credential in
                 let saved: WebBrewer = try await PullWebAPI.saveGear(credential, resource: "brewers", id: id, fields: fields)
                 if let id, saved.id != id { throw PullWebError.invalidResponse }
@@ -270,8 +287,10 @@ struct PullBrewerEditor: View {
     }
 
     private func delete() {
-        guard let brewer else { return }
+        guard let brewer, !operation.busy else { return }
         Task {
+            running = "delete"
+            defer { running = nil }
             var refused: String?
             await operation.run(library, session: session) { credential in
                 do {
@@ -311,7 +330,7 @@ struct PullRecipesSettings: View {
 
     var body: some View {
         PullForm {
-            WebSettingsFeedback(operation: operation)
+            WebSettingsFeedback(operation: operation, empty: !loaded)
             if loaded {
                 Section {
                     if active.isEmpty { Text("No recipes yet.").foregroundStyle(Palette.muted) }
@@ -398,6 +417,8 @@ struct PullRecipeEditor: View {
     @State private var text = ""
     @State private var inputError: String?
     @State private var confirmingDelete = false
+    /// The button whose request runs ("save", "archive", "delete").
+    @State private var running: String?
 
     init(library: PullWebLibrary, session: UUID, recipe: WebRecipe?, changed: @escaping (WebRecipe?) -> Void) {
         self.library = library
@@ -501,15 +522,24 @@ struct PullRecipeEditor: View {
                     if recipe.archivedAt != nil { LabeledContent("Status", value: "Archived") }
                 }
                 Section {
-                    Button("Save", systemImage: "checkmark", action: save).disabled(!changedForm)
+                    Button(action: save) {
+                        PullBusyLabel(busy: running == "save") { Label("Save", systemImage: "checkmark") }
+                    }
+                    .disabled(!changedForm)
                 }
                 Section {
-                    Button(recipe.archivedAt == nil ? "Archive" : "Unarchive",
-                           systemImage: recipe.archivedAt == nil ? "archivebox" : "arrow.up.bin") {
+                    Button {
                         send(["archived": recipe.archivedAt == nil],
-                             notice: recipe.archivedAt == nil ? "Recipe archived." : "Recipe unarchived.")
+                             notice: recipe.archivedAt == nil ? "Recipe archived." : "Recipe unarchived.", action: "archive")
+                    } label: {
+                        PullBusyLabel(busy: running == "archive") {
+                            Label(recipe.archivedAt == nil ? "Archive" : "Unarchive",
+                                  systemImage: recipe.archivedAt == nil ? "archivebox" : "arrow.up.bin")
+                        }
                     }
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        PullBusyLabel(busy: running == "delete") { Label("Delete", systemImage: "trash") }
+                    }
                 } footer: {
                     Text("Archived recipes leave Brew mode’s picker. Deleting keeps the recipe text in the brews made with it.")
                 }
@@ -522,7 +552,11 @@ struct PullRecipeEditor: View {
             if original == nil {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(operation.busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || operation.busy)
+                    if operation.busy {
+                        ProgressView()
+                    } else {
+                        Button("Add", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
                 }
             }
         }
@@ -593,16 +627,18 @@ struct PullRecipeEditor: View {
         do {
             let fields = try fields()
             inputError = nil
-            send(fields, notice: "Recipe saved.")
+            send(fields, notice: "Recipe saved.", action: "save")
         } catch {
             inputError = error.localizedDescription
         }
     }
 
-    private func send(_ fields: [String: Any], notice: String) {
-        guard !fields.isEmpty else { return }
+    private func send(_ fields: [String: Any], notice: String, action: String) {
+        guard !fields.isEmpty, !operation.busy else { return }
         let id = recipe?.id
         Task {
+            running = action
+            defer { running = nil }
             await operation.run(library, session: session, notice: id == nil ? nil : notice) { credential in
                 let saved: WebRecipe = try await PullWebAPI.saveGear(credential, resource: "recipes", id: id, fields: fields)
                 if let id, saved.id != id { throw PullWebError.invalidResponse }
@@ -620,8 +656,10 @@ struct PullRecipeEditor: View {
     }
 
     private func delete() {
-        guard let recipe else { return }
+        guard let recipe, !operation.busy else { return }
         Task {
+            running = "delete"
+            defer { running = nil }
             await operation.run(library, session: session) { credential in
                 try await PullWebAPI.deleteGear(credential, resource: "recipes", id: recipe.id)
             } apply: { _ in
